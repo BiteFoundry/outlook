@@ -1,7 +1,12 @@
 //! Semantic multi-depth color & style tokens for the Microsoft Outlook TUI.
 //!
-//! Supports Truecolor (`Midnight Dark` / `Daylight Light`), `Ansi256`, `Ansi16`, and `NO_COLOR`.
+//! Supports `bitefoundry-theme` (14 curated built-in themes + Terminal Inherit `default` +
+//! user drop-in `.toml` themes) alongside legacy Truecolor (`Midnight Dark` / `Daylight Light`),
+//! `Ansi256`, `Ansi16`, and `NO_COLOR`.
 
+use std::path::{Path, PathBuf};
+
+use bitefoundry_theme::ThemeTokens;
 use ratatui::style::{Color, Modifier, Style};
 
 use crate::config::ThemePreset;
@@ -60,6 +65,140 @@ impl Default for Theme {
 }
 
 impl Theme {
+    /// Builds an Outlook TUI [`Theme`] from shared [`bitefoundry_theme::ThemeTokens`].
+    pub fn from_tokens(t: &ThemeTokens) -> Self {
+        let (bg_mention_me, bg_reaction_me, fg_mention_me) = if t.no_color {
+            (Color::Reset, Color::Reset, Color::Reset)
+        } else if t.ansi16_only {
+            (Color::Yellow, Color::Blue, Color::Black)
+        } else if t.is_light {
+            (
+                Color::Rgb(255, 243, 205),
+                Color::Rgb(215, 231, 255),
+                Color::Rgb(124, 45, 18),
+            )
+        } else {
+            (Color::Rgb(59, 46, 30), Color::Rgb(36, 52, 77), t.warning)
+        };
+        let toast = if t.is_light { t.accent } else { t.accent_soft };
+        Self {
+            no_color: t.no_color,
+            ansi16_only: t.ansi16_only,
+            bg_canvas: t.bg_canvas,
+            bg_sidebar: t.bg_sidebar,
+            bg_header: t.bg_header,
+            bg_composer: t.bg_composer,
+            bg_elevated: t.bg_elevated,
+            bg_selected: t.bg_selected,
+            bg_code: t.bg_code,
+            bg_card: t.bg_card,
+            bg_mention_me,
+            bg_reaction_me,
+            fg_primary: t.fg_primary,
+            fg_secondary: t.fg_secondary,
+            fg_muted: t.fg_muted,
+            fg_subtle: t.fg_subtle,
+            accent: t.accent,
+            accent_soft: t.accent_soft,
+            own: t.accent_soft,
+            success: t.success,
+            warning: t.warning,
+            error: t.error,
+            unread: t.tag_fg,
+            unread_divider: t.error,
+            fg_mention_me,
+            code_fg: t.code_fg,
+            reply: t.accent,
+            fg: t.fg_primary,
+            muted: t.fg_muted,
+            border: t.border,
+            border_focus: t.border_focus,
+            selection_bg: t.selection_bg,
+            selection_fg: t.selection_fg,
+            date_separator: t.divider,
+            divider: t.divider,
+            toast,
+            code_bg: t.bg_code,
+            subject: t.accent_soft,
+            author_palette: t.author_palette,
+        }
+    }
+
+    /// Projects this [`Theme`] back into [`bitefoundry_theme::ThemeTokens`] (e.g. for rendering
+    /// the live-preview `ThemePicker` modal).
+    pub fn to_tokens(&self) -> ThemeTokens {
+        let is_light = matches!(
+            self.fg_primary,
+            Color::Rgb(r, g, b) if ((r as u32) * 299 + (g as u32) * 587 + (b as u32) * 114) / 1000 < 128
+        );
+        ThemeTokens {
+            is_light,
+            no_color: self.no_color,
+            ansi16_only: self.ansi16_only,
+            bg_canvas: self.bg_canvas,
+            bg_sidebar: self.bg_sidebar,
+            bg_header: self.bg_header,
+            bg_composer: self.bg_composer,
+            bg_elevated: self.bg_elevated,
+            bg_selected: self.bg_selected,
+            bg_code: self.bg_code,
+            bg_card: self.bg_card,
+            fg_primary: self.fg_primary,
+            fg_secondary: self.fg_secondary,
+            fg_muted: self.fg_muted,
+            fg_subtle: self.fg_subtle,
+            accent: self.accent,
+            accent_deep: self.accent,
+            accent_soft: self.accent_soft,
+            success: self.success,
+            warning: self.warning,
+            error: self.error,
+            info: self.accent_soft,
+            code_fg: self.code_fg,
+            tag_fg: self.unread,
+            tag_bg: self.bg_elevated,
+            border: self.border,
+            border_focus: self.border_focus,
+            selection_bg: self.selection_bg,
+            selection_fg: self.selection_fg,
+            divider: self.divider,
+            author_palette: self.author_palette,
+        }
+    }
+
+    /// Resolves the active theme with precedence:
+    /// 1. `NO_COLOR` env var (if set and non-empty)
+    /// 2. `cli_override` (`--theme <name>`)
+    /// 3. `theme_name` (`config.toml` `theme_name`)
+    /// 4. Legacy `preset` via [`Theme::detect`]
+    pub fn resolve_theme(
+        preset: ThemePreset,
+        theme_name: Option<&str>,
+        cli_override: Option<&str>,
+        config_dir: &Path,
+    ) -> Self {
+        if std::env::var("NO_COLOR").is_ok_and(|v| !v.trim().is_empty()) {
+            return Self::no_color();
+        }
+        let dirs: Vec<PathBuf> = bitefoundry_theme::default_theme_dirs(config_dir);
+        let dir_refs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
+
+        for candidate in [cli_override, theme_name].into_iter().flatten() {
+            let norm = bitefoundry_theme::normalize_theme_id(candidate);
+            if norm.is_empty() {
+                continue;
+            }
+            if norm == "auto" {
+                return Self::detect(ThemePreset::Auto);
+            }
+            if let Some(tokens) = bitefoundry_theme::resolve_theme_by_name(&norm, &dir_refs) {
+                return Self::from_tokens(&tokens);
+            }
+        }
+
+        Self::detect(preset)
+    }
+
     /// Detects terminal color capabilities when `preset == ThemePreset::Auto`, or applies explicit preset.
     pub fn detect(preset: ThemePreset) -> Self {
         if preset == ThemePreset::NoColor
@@ -555,5 +694,97 @@ mod tests {
         assert!(!Theme::detect(ThemePreset::Ansi256).no_color);
         assert!(Theme::detect(ThemePreset::Ansi16).ansi16_only);
         assert!(Theme::detect(ThemePreset::NoColor).no_color);
+    }
+
+    #[test]
+    fn from_tokens_and_to_tokens_preserve_semantic_roles() {
+        let mocha_tokens = bitefoundry_theme::catppuccin_mocha();
+        let mocha = Theme::from_tokens(&mocha_tokens);
+        assert!(!mocha.no_color);
+        assert!(!mocha.ansi16_only);
+        assert_eq!(mocha.bg_canvas, mocha_tokens.bg_canvas);
+        assert_eq!(mocha.bg_sidebar, mocha_tokens.bg_sidebar);
+        assert_eq!(mocha.accent, mocha_tokens.accent);
+        assert_eq!(mocha.fg_primary, mocha_tokens.fg_primary);
+        assert_eq!(mocha.unread, mocha_tokens.tag_fg);
+        assert_eq!(mocha.toast, mocha_tokens.accent_soft);
+        let projected = mocha.to_tokens();
+        assert_eq!(projected.bg_canvas, mocha_tokens.bg_canvas);
+        assert_eq!(projected.accent, mocha_tokens.accent);
+        assert_eq!(projected.fg_primary, mocha_tokens.fg_primary);
+        assert!(!projected.is_light);
+
+        let paper_tokens = bitefoundry_theme::warm_paper();
+        let paper = Theme::from_tokens(&paper_tokens);
+        assert_eq!(paper.toast, paper_tokens.accent);
+        assert!(paper.to_tokens().is_light);
+
+        let term_tokens = bitefoundry_theme::terminal_default();
+        let term = Theme::from_tokens(&term_tokens);
+        assert!(!term.no_color);
+        assert_eq!(term.bg_canvas, Color::Reset);
+        assert_eq!(term.bg_sidebar, Color::Reset);
+        assert_eq!(term.fg_primary, Color::Reset);
+
+        let mono = Theme::from_tokens(&bitefoundry_theme::no_color());
+        assert!(mono.no_color);
+        assert_eq!(mono.bg_mention_me, Color::Reset);
+        assert_eq!(mono.fg_mention_me, Color::Reset);
+    }
+
+    #[test]
+    fn resolve_theme_supports_builtins_default_custom_toml_cli_override_and_no_color() {
+        let _lock = crate::config::TEST_ENV_LOCK.blocking_lock();
+        let _env = crate::config::EnvVarGuard::set(&[("NO_COLOR", None)]);
+
+        let dir = tempfile::tempdir().unwrap();
+        let themes_dir = dir.path().join("themes");
+        std::fs::create_dir_all(&themes_dir).unwrap();
+        std::fs::write(
+            themes_dir.join("solar-flare.toml"),
+            "name = \"Solar Flare\"\nbase = \"dracula\"\naccent = \"#ff9900\"\n",
+        )
+        .unwrap();
+
+        // 1. Built-in theme by canonical ID or alias
+        let tokyo = Theme::resolve_theme(ThemePreset::Auto, Some("tokyo_night"), None, dir.path());
+        assert_eq!(tokyo.accent, bitefoundry_theme::tokyo_night().accent);
+
+        // 2. Terminal Inherit `default`
+        let term = Theme::resolve_theme(ThemePreset::Dark, Some("default"), None, dir.path());
+        assert!(!term.no_color);
+        assert_eq!(term.bg_canvas, Color::Reset);
+        assert_eq!(term.bg_sidebar, Color::Reset);
+        assert_eq!(term.fg_primary, Color::Reset);
+
+        // 3. User drop-in `.toml` theme in tempdir
+        let custom = Theme::resolve_theme(ThemePreset::Dark, Some("solar-flare"), None, dir.path());
+        assert_eq!(custom.accent, Color::Rgb(255, 153, 0));
+        assert_eq!(custom.bg_canvas, bitefoundry_theme::dracula().bg_canvas);
+
+        // 4. `--theme` CLI override takes precedence over `config.theme_name`
+        let cli_wins = Theme::resolve_theme(
+            ThemePreset::Dark,
+            Some("solar-flare"),
+            Some("nord"),
+            dir.path(),
+        );
+        assert_eq!(cli_wins.accent, bitefoundry_theme::nord().accent);
+
+        // 5. Legacy preset fallback when neither `theme_name` nor `cli_override` is set
+        let legacy_dark = Theme::resolve_theme(ThemePreset::Dark, None, None, dir.path());
+        assert_eq!(legacy_dark.bg_canvas, Color::Reset);
+        assert_eq!(legacy_dark.bg_sidebar, Theme::midnight_dark().bg_sidebar);
+
+        // 6. `NO_COLOR` overrides everything
+        let _no_color = crate::config::EnvVarGuard::set(&[("NO_COLOR", Some("1"))]);
+        let mono = Theme::resolve_theme(
+            ThemePreset::Dark,
+            Some("solar-flare"),
+            Some("nord"),
+            dir.path(),
+        );
+        assert!(mono.no_color);
+        assert_eq!(mono.accent, Color::Reset);
     }
 }

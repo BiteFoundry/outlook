@@ -59,6 +59,15 @@ mod scope_tests {
 fn parses_default_tui_without_subcommand() {
     let cli = Cli::try_parse_from(["outlook"]).unwrap();
     assert!(cli.command.is_none());
+    assert!(cli.theme.is_none());
+
+    let themed = Cli::try_parse_from(["outlook", "--theme", "catppuccin-mocha"]).unwrap();
+    assert!(themed.command.is_none());
+    assert_eq!(themed.theme.as_deref(), Some("catppuccin-mocha"));
+
+    let themed_tui = Cli::try_parse_from(["outlook", "tui", "--theme", "default"]).unwrap();
+    assert!(matches!(themed_tui.command, Some(Command::Tui)));
+    assert_eq!(themed_tui.theme.as_deref(), Some("default"));
 }
 
 #[test]

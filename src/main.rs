@@ -9,16 +9,26 @@ where
 {
     let mut iter = args.into_iter();
     let _bin = iter.next();
-    match iter.next() {
-        None => true,
-        Some(arg) => match arg.as_ref().to_str() {
-            Some("tui" | "serve" | "api" | "mcp" | "mcp-server") => true,
-            Some("daemon") => matches!(
-                iter.next().as_ref().and_then(|s| s.as_ref().to_str()),
-                Some("run")
-            ),
-            _ => false,
-        },
+    let first = loop {
+        let Some(arg) = iter.next() else {
+            return true;
+        };
+        match arg.as_ref().to_str() {
+            Some("--theme") => {
+                let _ = iter.next();
+                continue;
+            }
+            Some(s) if s.starts_with("--theme=") => continue,
+            _ => break arg,
+        }
+    };
+    match first.as_ref().to_str() {
+        Some("tui" | "serve" | "api" | "mcp" | "mcp-server") => true,
+        Some("daemon") => matches!(
+            iter.next().as_ref().and_then(|s| s.as_ref().to_str()),
+            Some("run")
+        ),
+        _ => false,
     }
 }
 
@@ -66,6 +76,17 @@ mod tests {
     #[test]
     fn detects_multi_thread_commands_only_for_tui_serve_mcp_and_daemon_run() {
         assert!(needs_multi_thread_runtime(["outlook"]));
+        assert!(needs_multi_thread_runtime([
+            "outlook", "--theme", "dracula"
+        ]));
+        assert!(needs_multi_thread_runtime([
+            "outlook",
+            "--theme=nord",
+            "tui"
+        ]));
+        assert!(!needs_multi_thread_runtime([
+            "outlook", "--theme", "nord", "mail"
+        ]));
         assert!(needs_multi_thread_runtime(["outlook", "tui"]));
         assert!(needs_multi_thread_runtime(["outlook", "serve"]));
         assert!(needs_multi_thread_runtime(["outlook", "api"]));

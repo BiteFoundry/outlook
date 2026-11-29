@@ -2667,3 +2667,129 @@ fn select_mail_row_queues_bounded_adjacent_prefetch_for_uncached_rows() {
         "must prefetch next 2 uncached rows while skipping loaded m0, active m1, and out-of-window m4"
     );
 }
+
+#[test]
+fn theme_picker_live_previews_reverts_on_esc_and_saves_on_enter() {
+    use crate::ui::action::Action;
+    use crate::ui::overlays::OverlayKind;
+
+    let _lock = crate::config::TEST_ENV_LOCK.blocking_lock();
+    let dir = tempfile::tempdir().unwrap();
+    let dir_str = dir.path().to_string_lossy().to_string();
+    let _env = crate::config::EnvVarGuard::set(&[
+        ("OUTLOOK_CONFIG_DIR", Some(&dir_str)),
+        ("NO_COLOR", None),
+    ]);
+
+    let cfg = AppConfig {
+        theme: crate::config::ThemePreset::Dark,
+        ..AppConfig::default()
+    };
+    let auth = AuthManager::new(cfg.clone()).unwrap();
+    let graph = GraphClient::new(cfg.clone(), auth.clone()).unwrap();
+    let storage = Storage::open_in_memory().unwrap();
+    let (focus_tx, _) = tokio::sync::watch::channel(FocusTarget::default());
+    let (nudge_tx, _nudge_rx) = mpsc::unbounded_channel();
+    let sync_ctrl = SyncController::from_channels(focus_tx, nudge_tx);
+    let (ui_tx, _) = mpsc::unbounded_channel();
+    let mut app = AppState::new(cfg.clone(), auth, graph, storage, sync_ctrl, ui_tx);
+    let mut ui = UiState::from_config(&cfg);
+    let orig_bg_canvas = ui.theme.bg_canvas;
+    let orig_accent = ui.theme.accent;
+
+    // 1. Open ThemePicker -> MoveDown live previews next theme -> Esc reverts without saving
+    assert!(!crate::ui::action::dispatch(
+        Action::OpenOverlay(OverlayKind::ThemePicker),
+        &mut app,
+        &mut ui
+    ));
+    assert_eq!(ui.overlays.len(), 1);
+    assert!(!crate::ui::action::dispatch(
+        Action::MoveDown,
+        &mut app,
+        &mut ui
+    ));
+    assert_ne!(
+        ui.theme.accent, orig_accent,
+        "moving down in picker must live-preview the highlighted theme"
+    );
+
+    // Filter mode: `/` -> type `nord` -> live preview Nord -> first Esc clears filter, second Esc reverts
+    assert!(!crate::ui::action::dispatch(
+        Action::OpenSearch,
+        &mut app,
+        &mut ui
+    ));
+    assert!(ui.accepts_text_input());
+    for ch in "nord".chars() {
+        assert!(!crate::ui::action::dispatch(
+            Action::Input(ch),
+            &mut app,
+            &mut ui
+        ));
+    }
+    assert_eq!(ui.theme.accent, bitefoundry_theme::nord().accent);
+
+    assert!(!crate::ui::action::dispatch(
+        Action::CloseOverlay,
+        &mut app,
+        &mut ui
+    ));
+    assert_eq!(
+        ui.overlays.len(),
+        1,
+        "first Esc clears active filter without closing picker"
+    );
+    assert!(!ui.accepts_text_input());
+
+    assert!(!crate::ui::action::dispatch(
+        Action::CloseOverlay,
+        &mut app,
+        &mut ui
+    ));
+    assert!(ui.overlays.is_empty(), "second Esc closes picker");
+    assert_eq!(ui.theme.bg_canvas, orig_bg_canvas);
+    assert_eq!(ui.theme.accent, orig_accent);
+    assert_eq!(
+        app.config.theme_name, None,
+        "Esc must not modify config.theme_name"
+    );
+    assert!(
+        !crate::config::config_file_path().exists(),
+        "Esc must not write config.toml"
+    );
+
+    // 2. Reopen ThemePicker -> filter `dracula` -> Enter confirms, saves config.toml, shows toast
+    assert!(!crate::ui::action::dispatch(
+        Action::OpenOverlay(OverlayKind::ThemePicker),
+        &mut app,
+        &mut ui
+    ));
+    assert!(!crate::ui::action::dispatch(
+        Action::OpenSearch,
+        &mut app,
+        &mut ui
+    ));
+    for ch in "dracula".chars() {
+        assert!(!crate::ui::action::dispatch(
+            Action::Input(ch),
+            &mut app,
+            &mut ui
+        ));
+    }
+    assert!(!crate::ui::action::dispatch(
+        Action::Activate,
+        &mut app,
+        &mut ui
+    ));
+    assert!(ui.overlays.is_empty());
+    assert_eq!(app.config.theme_name.as_deref(), Some("dracula"));
+    assert_eq!(ui.active_theme_name.as_deref(), Some("dracula"));
+    assert_eq!(ui.theme.accent, bitefoundry_theme::dracula().accent);
+    assert!(ui
+        .toasts
+        .current()
+        .is_some_and(|t| t.message.contains("Dracula")));
+    let reloaded = AppConfig::load_from(&crate::config::config_file_path()).unwrap();
+    assert_eq!(reloaded.theme_name.as_deref(), Some("dracula"));
+}

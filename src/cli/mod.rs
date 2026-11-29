@@ -66,7 +66,23 @@ pub async fn run_from_env() -> Result<()> {
     let cli = parse_cli_from(std::env::args_os()).unwrap_or_else(|err| err.exit());
     let json_out = cli.command.as_ref().is_some_and(Command::json_requested);
     let mut cfg = AppConfig::load();
-    let res = Box::pin(dispatch_command(&mut cfg, persona, cli.command)).await;
+    let theme_override = cli.theme.or_else(|| {
+        ["OUTLOOK_THEME", "BITEFOUNDRY_THEME"]
+            .into_iter()
+            .find_map(|k| {
+                std::env::var(k)
+                    .ok()
+                    .map(|v| v.trim().to_string())
+                    .filter(|v| !v.is_empty())
+            })
+    });
+    let res = Box::pin(dispatch_command(
+        &mut cfg,
+        persona,
+        cli.command,
+        theme_override,
+    ))
+    .await;
     if let Err(ref err) = res {
         if json_out {
             if let Ok(serialized) = serde_json::to_string_pretty(&json_error_payload(err)) {
@@ -81,9 +97,10 @@ async fn dispatch_command(
     cfg: &mut AppConfig,
     persona: Persona,
     command: Option<Command>,
+    theme_override: Option<String>,
 ) -> Result<()> {
     match command {
-        None => Box::pin(cmd_tui(cfg, persona)).await,
+        None => Box::pin(cmd_tui(cfg, persona, theme_override)).await,
         Some(Command::Login {
             client_id,
             tenant_id,
@@ -555,7 +572,7 @@ async fn dispatch_command(
             repo,
             json,
         }) => Box::pin(cmd_update(cfg, check, force, repo.as_deref(), json)).await,
-        Some(Command::Tui) => Box::pin(cmd_tui(cfg, persona)).await,
+        Some(Command::Tui) => Box::pin(cmd_tui(cfg, persona, theme_override)).await,
         Some(Command::Serve {
             bind,
             port,

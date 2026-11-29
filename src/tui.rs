@@ -1278,15 +1278,44 @@ pub async fn run(
     graph: GraphClient,
     storage: Storage,
 ) -> Result<()> {
-    run_with_persona(config, Persona::detect(), auth, graph, storage).await
+    run_with_persona_and_theme(config, Persona::detect(), auth, graph, storage, None).await
+}
+
+pub async fn run_with_theme(
+    config: AppConfig,
+    auth: AuthManager,
+    graph: GraphClient,
+    storage: Storage,
+    theme_override: Option<String>,
+) -> Result<()> {
+    run_with_persona_and_theme(
+        config,
+        Persona::detect(),
+        auth,
+        graph,
+        storage,
+        theme_override,
+    )
+    .await
 }
 
 pub async fn run_with_persona(
+    config: AppConfig,
+    persona: Persona,
+    auth: AuthManager,
+    graph: GraphClient,
+    storage: Storage,
+) -> Result<()> {
+    run_with_persona_and_theme(config, persona, auth, graph, storage, None).await
+}
+
+pub async fn run_with_persona_and_theme(
     config: AppConfig,
     _persona: Persona,
     auth: AuthManager,
     graph: GraphClient,
     storage: Storage,
+    theme_override: Option<String>,
 ) -> Result<()> {
     // Enter raw mode, probe graphics caps BEFORE alternate screen / mouse capture,
     // and enforce Windows CONIN$ mouse capture.
@@ -1307,7 +1336,7 @@ pub async fn run_with_persona(
     // Drafts written before per-account draft files existed go to the first account that opens the TUI.
     crate::config::adopt_legacy_drafts(graph.my_user_id());
 
-    let mut ui = UiState::from_config(&config);
+    let mut ui = UiState::from_config_with_theme(&config, theme_override.as_deref());
     if let Ok(sz) = terminal.size() {
         ui.term_width = sz.width;
         ui.term_height = sz.height;

@@ -355,6 +355,10 @@ pub struct UiState {
     pub term_height: u16,
     pub density: DensityMode,
     pub theme_preset: ThemePreset,
+    /// Active named theme ID (from `--theme`, `config.theme_name`, or Theme Picker).
+    pub active_theme_name: Option<String>,
+    /// Snapshot of `theme` captured when opening the Theme Picker so `Esc` reverts losslessly.
+    pub theme_before_picker: Option<Theme>,
     pub kitty_keyboard_supported: bool,
     pub cal_range: CalendarRangeFilter,
     pub cal_month_cursor: NaiveDate,
@@ -411,6 +415,8 @@ impl UiState {
             term_height: 40,
             density: DensityMode::default(),
             theme_preset: ThemePreset::default(),
+            active_theme_name: None,
+            theme_before_picker: None,
             kitty_keyboard_supported: false,
             cal_range: CalendarRangeFilter::AllUpcoming,
             cal_month_cursor: today,
@@ -425,6 +431,10 @@ impl UiState {
     }
 
     pub fn from_config(config: &AppConfig) -> Self {
+        Self::from_config_with_theme(config, None)
+    }
+
+    pub fn from_config_with_theme(config: &AppConfig, cli_theme: Option<&str>) -> Self {
         let mut s = Self::new();
         s.show_nav_rail = config.show_nav_rail;
         s.group_threads = config.group_threads;
@@ -433,9 +443,40 @@ impl UiState {
         s.inline_images = config.inline_images;
         s.density = config.density;
         s.theme_preset = config.theme;
-        s.theme = Theme::detect(config.theme);
+        s.active_theme_name = cli_theme
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                config
+                    .theme_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_string)
+            });
+        s.theme = Theme::resolve_theme(
+            config.theme,
+            config.theme_name.as_deref(),
+            cli_theme,
+            &crate::config::config_dir(),
+        );
         s.graphics_caps = img_preview::detect_graphics_caps(config.image_protocol);
         s
+    }
+
+    /// Returns the canonical theme ID currently active (used to pre-select the Theme Picker).
+    pub fn current_theme_id(&self) -> String {
+        if let Some(ref name) = self.active_theme_name {
+            let trimmed = name.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+        match self.theme_preset {
+            ThemePreset::Auto => "midnight-dark".to_string(),
+            other => other.canonical_id().to_string(),
+        }
     }
 
     pub fn focus(&self) -> Focus {

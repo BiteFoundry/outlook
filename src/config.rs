@@ -84,6 +84,17 @@ impl ThemePreset {
             Self::NoColor => "No Color",
         }
     }
+
+    pub fn canonical_id(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Dark => "midnight-dark",
+            Self::Light => "daylight-light",
+            Self::Ansi256 => "ansi256",
+            Self::Ansi16 => "ansi16",
+            Self::NoColor => "no-color",
+        }
+    }
 }
 
 pub use bitefoundry_media::ImageProtocolPreference;
@@ -161,6 +172,10 @@ pub struct AppConfig {
     pub density: DensityMode,
     /// TUI color theme preset (`auto`, `dark`, `light`, `ansi256`, `ansi16`, `nocolor`).
     pub theme: ThemePreset,
+    /// Optional named color theme (`default`, `midnight-dark`, `catppuccin-mocha`, `tokyo-night`,
+    /// `nord`, `dracula`, or any custom `.toml` theme stem). Takes precedence over `theme` when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme_name: Option<String>,
     /// User-pinned mail folder IDs shown at the top of the Mail sidebar.
     pub favorite_folders: Vec<String>,
 }
@@ -228,6 +243,7 @@ impl Default for AppConfig {
                 .unwrap_or(false),
             density: DensityMode::default(),
             theme: ThemePreset::default(),
+            theme_name: None,
             favorite_folders: Vec::new(),
         }
     }
@@ -920,6 +936,18 @@ mod tests {
         assert!(!cfg.group_threads);
         assert!(cfg.focused_only);
         assert!(cfg.share_m365_auth);
+        assert_eq!(cfg.theme_name, None);
+
+        // `theme_name` is omitted from TOML when None and roundtrips cleanly when Some.
+        let serialized_default = toml::to_string_pretty(&cfg).unwrap();
+        assert!(!serialized_default.contains("theme_name"));
+        let mut with_named_theme = cfg.clone();
+        with_named_theme.theme_name = Some("catppuccin-mocha".to_string());
+        let named_path = dir.path().join("named_theme.toml");
+        with_named_theme.save_to(&named_path).unwrap();
+        let reloaded = AppConfig::load_from(&named_path).unwrap();
+        assert_eq!(reloaded.theme_name.as_deref(), Some("catppuccin-mocha"));
+        assert_eq!(reloaded.theme, cfg.theme);
     }
 
     #[test]
