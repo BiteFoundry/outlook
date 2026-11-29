@@ -1,0 +1,40 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ 1 Mail (3) · 2 Cal · 3 │ Inbox         [All] [Threads] [+Compose] │ [r] [R] [f] [e] [u] [g] [m] [Del] [H: HTML] [A]
+ Ctrl+K     [All] [+New]│ ● Elena Park                       09:15 │  Q4 Platform v2.4 Release Sign-Off & Benchmarks  ⚑
+ FAVORITES              │   Q4 Platform v2.4 Release Sign- 📎  ⚑ ❗  │  ❗ High
+▎▾ Inbox    ╭ New Email · Tab Next · Ctrl+Enter/Alt+Enter Send · Ctrl+S Draft · Esc Close ─────────────────╮1-19T09:15
+ ● Unread   │ To:      elena.park@acme.dev, marcus.chen@acme.dev                                           │v>, Marcus
+ ⚑ Flagged  │ Cc:      priya.patel@acme.dev                                                                │
+ ✎ Drafts   │ Bcc:                                                                                         │v>
+ ↗ Sent     │ Subject: Re: Q4 Platform v2.4 Release Sign-Off                                               │
+ ▣ Archive  │ Attach:  [FILE v24-load-test.pdf] [FILE latency-p99.png]                                     │──────────
+ ⌫ Trash    │─ Body (Markdown · Ctrl+V paste image · Ctrl+F attach · Ctrl+E $EDITOR) ──────────────────────│
+ FOLDERS    │ Approved from Platform SRE!                                                                  │re green
+ • Releases │                                                                                              │
+            │ Attached the final latency summary and rollback checklist.                                   │ 48ms)
+            │ Promoting to 100% at 14:00 UTC.                                                              │n
+            │                                                                                              │ak
+            │                                                                                              │rd and
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │                                                                                              │
+            │  [Send (Ctrl+Enter)]   [+ Attach (Ctrl+F)]   [Save Draft (Ctrl+S)]   [Cancel (Esc)]          │
+            ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+                        │                                          │
+                        │                                          │
+ [MODAL]  alex.rivera@acme.dev · Mail · Inbox · ✓ Synced                          ↑↓ Select · Enter Confirm · Esc Close
