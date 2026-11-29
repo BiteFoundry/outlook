@@ -1,6 +1,7 @@
 //! Terminal event (key / mouse) -> `Action` conversion.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEvent};
+use bitefoundry_tui_chrome::{is_actionable_key, normalize_ime_key, printable_text_char};
+use ratatui::crossterm::event::{KeyEvent, MouseEvent};
 
 use crate::ui::{action::Action, app::Focus, hitmap::HitMap, keymap::Keymap};
 
@@ -22,7 +23,7 @@ pub fn key_to_action_for_tab(
     keymap: &Keymap,
     text_input: bool,
 ) -> Option<Action> {
-    if key.kind != KeyEventKind::Press {
+    if !is_actionable_key(key) {
         return None;
     }
 
@@ -30,19 +31,21 @@ pub fn key_to_action_for_tab(
         if let Some(action) = keymap.resolve_scoped(focus, key) {
             return Some(action);
         }
-        if is_plain_text(key) {
-            if let KeyCode::Char(ch) = key.code {
-                return Some(Action::Input(ch));
-            }
+        if let Some(ch) = printable_text_char(key) {
+            return Some(Action::Input(ch));
         }
+        return keymap.resolve_for_tab(focus, active_nav_tab, key);
     }
 
-    if let Some(action) = keymap.resolve_for_tab(focus, active_nav_tab, key) {
+    // Command / browse mode: normalize Korean 2-beolsik Hangul jamo to physical ASCII keys.
+    let cmd_key = normalize_ime_key(key);
+
+    if let Some(action) = keymap.resolve_for_tab(focus, active_nav_tab, cmd_key) {
         return Some(action);
     }
 
-    if focus == Focus::Overlay && is_plain_text(key) {
-        if let KeyCode::Char(ch) = key.code {
+    if focus == Focus::Overlay {
+        if let Some(ch) = printable_text_char(cmd_key) {
             return Some(Action::Input(ch));
         }
     }
@@ -50,14 +53,8 @@ pub fn key_to_action_for_tab(
     None
 }
 
-fn is_plain_text(key: KeyEvent) -> bool {
-    !key.modifiers
-        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-        && matches!(key.code, KeyCode::Char(ch) if !ch.is_control())
-}
-
 pub fn mouse_to_action(mouse: MouseEvent, _hitmap: &HitMap) -> Option<Action> {
-    use crossterm::event::{MouseButton, MouseEventKind};
+    use ratatui::crossterm::event::{MouseButton, MouseEventKind};
 
     match mouse.kind {
         MouseEventKind::Down(MouseButton::Left) => Some(Action::Click {
@@ -96,10 +93,106 @@ pub fn mouse_to_action(mouse: MouseEvent, _hitmap: &HitMap) -> Option<Action> {
 
 #[cfg(test)]
 mod tests {
+    use ratatui::crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
+
     use super::*;
 
     fn press(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
         KeyEvent::new(code, modifiers)
+    }
+
+    #[test]
+    fn repeat_keys_fire_actions_and_release_keys_are_ignored() {
+        let keymap = Keymap::default_outlook();
+        let repeat_down =
+            KeyEvent::new_with_kind(KeyCode::Char('j'), KeyModifiers::NONE, KeyEventKind::Repeat);
+        assert_eq!(
+            key_to_action(repeat_down, Focus::List, &keymap, false),
+            Some(Action::MoveDown)
+        );
+        let release_down = KeyEvent::new_with_kind(
+            KeyCode::Char('j'),
+            KeyModifiers::NONE,
+            KeyEventKind::Release,
+        );
+        assert_eq!(
+            key_to_action(release_down, Focus::List, &keymap, false),
+            None
+        );
+        let repeat_char =
+            KeyEvent::new_with_kind(KeyCode::Char('a'), KeyModifiers::NONE, KeyEventKind::Repeat);
+        assert_eq!(
+            key_to_action(repeat_char, Focus::Overlay, &keymap, true),
+            Some(Action::Input('a'))
+        );
+    }
+
+    #[test]
+    fn altgr_symbols_and_korean_ime_behave_correctly_in_text_vs_command_modes() {
+        let keymap = Keymap::default_outlook();
+        let altgr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+
+        // Windows European AltGr symbols enter text inputs.
+        for ch in ['@', '€', '{', '}', '[', ']', '\\'] {
+            assert_eq!(
+                key_to_action(
+                    press(KeyCode::Char(ch), altgr),
+                    Focus::Overlay,
+                    &keymap,
+                    true
+                ),
+                Some(Action::Input(ch))
+            );
+        }
+
+        // Korean 2-beolsik IME normalizes in command mode...
+        assert_eq!(
+            key_to_action(
+                press(KeyCode::Char('ㄱ'), KeyModifiers::NONE),
+                Focus::List,
+                &keymap,
+                false,
+            ),
+            Some(Action::MailReply { reply_all: false })
+        );
+        assert_eq!(
+            key_to_action(
+                press(KeyCode::Char('ㅓ'), KeyModifiers::NONE),
+                Focus::List,
+                &keymap,
+                false,
+            ),
+            Some(Action::MoveDown)
+        );
+        assert_eq!(
+            key_to_action(
+                press(KeyCode::Char('ㅂ'), KeyModifiers::NONE),
+                Focus::Overlay,
+                &keymap,
+                false,
+            ),
+            Some(Action::Input('q'))
+        );
+
+        // ...but NEVER mutates characters during text typing!
+        assert_eq!(
+            key_to_action(
+                press(KeyCode::Char('ㄱ'), KeyModifiers::NONE),
+                Focus::Overlay,
+                &keymap,
+                true,
+            ),
+            Some(Action::Input('ㄱ'))
+        );
+        assert_eq!(
+            key_to_action(
+                press(KeyCode::Char('한'), KeyModifiers::NONE),
+                Focus::Overlay,
+                &keymap,
+                true,
+            ),
+            Some(Action::Input('한'))
+        );
     }
 
     #[test]

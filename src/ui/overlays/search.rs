@@ -7,7 +7,7 @@ use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Clear, Paragraph},
+    widgets::{Block, BorderType, Borders, Paragraph},
     Frame,
 };
 
@@ -112,7 +112,7 @@ impl SearchOverlay {
             area.width.saturating_sub(8).min(92),
             area.height.saturating_sub(4).min(22),
         );
-        frame.render_widget(Clear, rect);
+        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
         hitmap.add(rect, HitTarget::OverlayBody);
 
         let title = " Search Mail · Enter Jump · Tab/Ctrl+Enter Server Search · Esc Close ";

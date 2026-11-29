@@ -10,7 +10,7 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Clear, Paragraph},
+    widgets::{Block, BorderType, Borders, Paragraph},
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
@@ -630,7 +630,7 @@ impl MailComposeOverlay {
             area.width.saturating_sub(4).min(96),
             area.height.saturating_sub(2).min(30),
         );
-        frame.render_widget(Clear, rect);
+        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
         hitmap.add(rect, HitTarget::OverlayBody);
 
         let block = Block::default()
@@ -858,7 +858,7 @@ impl MailComposeOverlay {
             if drop_h >= 3 {
                 let drop_w = inner.width.saturating_sub(10).clamp(24, 68);
                 let drop_rect = Rect::new(inner.x.saturating_add(10), anchor_y, drop_w, drop_h);
-                frame.render_widget(Clear, drop_rect);
+                bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), drop_rect);
                 hitmap.add(drop_rect, HitTarget::OverlayBody);
                 let drop_block = Block::default()
                     .borders(Borders::ALL)

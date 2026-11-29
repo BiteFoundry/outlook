@@ -8,10 +8,35 @@
 use std::ops::Deref;
 use std::path::Path;
 
-use bitefoundry_theme::{NamedThemeResolution, SemanticStyles, TerminalColorTier, ThemeTokens};
+use bitefoundry_theme::{
+    BrandAccent, NamedThemeResolution, SemanticStyles, TerminalColorTier, ThemeTokens,
+};
 use ratatui::style::{Color, Style};
 
 use crate::config::ThemePreset;
+
+/// Microsoft Outlook native brand DNA overlay: Outlook Blue (`#0078D4` light / `#4BA0E8` dark)
+/// paired with Fluent Teal secondary and Fluent Indigo tertiary accents.
+pub const OUTLOOK_BRAND: BrandAccent = BrandAccent {
+    primary_light: Color::Rgb(0, 120, 212),
+    primary_dark: Color::Rgb(75, 160, 232),
+    secondary_light: Color::Rgb(0, 120, 123),
+    secondary_dark: Color::Rgb(79, 209, 197),
+    tertiary_light: Color::Rgb(92, 45, 145),
+    tertiary_dark: Color::Rgb(180, 160, 255),
+    pill_fg_light: Color::Rgb(0, 120, 212),
+    pill_bg_light: Color::Rgb(222, 236, 249),
+    pill_fg_dark: Color::Rgb(108, 184, 246),
+    pill_bg_dark: Color::Rgb(27, 52, 77),
+    pill_hover_fg_light: Color::Rgb(255, 255, 255),
+    pill_hover_bg_light: Color::Rgb(0, 120, 212),
+    pill_hover_fg_dark: Color::Rgb(15, 24, 36),
+    pill_hover_bg_dark: Color::Rgb(75, 160, 232),
+    selected_fg_light: Color::Rgb(0, 69, 120),
+    selected_bg_light: Color::Rgb(222, 236, 249),
+    selected_fg_dark: Color::Rgb(230, 242, 252),
+    selected_bg_dark: Color::Rgb(29, 57, 84),
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Theme {
@@ -47,36 +72,53 @@ impl Default for Theme {
 }
 
 impl Theme {
-    /// Builds an Outlook TUI [`Theme`] from shared [`bitefoundry_theme::ThemeTokens`].
+    /// Builds an Outlook TUI [`Theme`] from shared [`bitefoundry_theme::ThemeTokens`],
+    /// attaching [`OUTLOOK_BRAND`] DNA via [`SemanticStyles::with_brand_accent`].
     pub fn from_tokens(t: &ThemeTokens) -> Self {
-        let (bg_mention_me, bg_reaction_me, fg_mention_me) = if t.no_color {
+        let styles = SemanticStyles::with_brand_accent(t.clone(), OUTLOOK_BRAND);
+        let resolved = styles.tokens();
+        let (bg_mention_me, bg_reaction_me, fg_mention_me) = if resolved.no_color {
             (Color::Reset, Color::Reset, Color::Reset)
-        } else if t.ansi16_only {
+        } else if resolved.ansi16_only {
             (Color::Yellow, Color::Blue, Color::Black)
-        } else if t.is_light {
+        } else if resolved.is_light {
             (
                 Color::Rgb(255, 243, 205),
                 Color::Rgb(215, 231, 255),
                 Color::Rgb(124, 45, 18),
             )
         } else {
-            (Color::Rgb(59, 46, 30), Color::Rgb(36, 52, 77), t.warning)
+            (
+                Color::Rgb(59, 46, 30),
+                Color::Rgb(36, 52, 77),
+                resolved.warning,
+            )
         };
+        let own = resolved.accent_soft;
+        let unread = resolved.tag_fg;
+        let unread_divider = resolved.error;
+        let reply = resolved.accent;
+        let date_separator = resolved.divider;
+        let toast = resolved.toast_color();
+        let code_bg = resolved.bg_code;
+        let subject = resolved.accent_soft;
+        let fg = resolved.fg_primary;
+        let muted = resolved.fg_muted;
         Self {
-            styles: SemanticStyles::from_tokens(t),
+            styles,
             bg_mention_me,
             bg_reaction_me,
             fg_mention_me,
-            own: t.accent_soft,
-            unread: t.tag_fg,
-            unread_divider: t.error,
-            reply: t.accent,
-            date_separator: t.divider,
-            toast: t.toast_color(),
-            code_bg: t.bg_code,
-            subject: t.accent_soft,
-            fg: t.fg_primary,
-            muted: t.fg_muted,
+            own,
+            unread,
+            unread_divider,
+            reply,
+            date_separator,
+            toast,
+            code_bg,
+            subject,
+            fg,
+            muted,
         }
     }
 
@@ -321,5 +363,32 @@ mod tests {
         );
         assert!(mono.no_color);
         assert_eq!(mono.accent, Color::Reset);
+    }
+
+    #[test]
+    fn outlook_brand_accent_overlays_neutral_presets_and_preserves_colored_themes() {
+        let ed_light = Theme::from_tokens(&bitefoundry_theme::editorial_light());
+        assert_eq!(ed_light.accent, Color::Rgb(0, 120, 212));
+        assert_eq!(ed_light.border_focus, OUTLOOK_BRAND.primary_light);
+        assert_eq!(ed_light.styles.brand_accent(), Some(&OUTLOOK_BRAND));
+
+        let ed_dark = Theme::from_tokens(&bitefoundry_theme::editorial_dark());
+        assert_eq!(ed_dark.accent, Color::Rgb(75, 160, 232));
+        assert_eq!(ed_dark.border_focus, OUTLOOK_BRAND.primary_dark);
+        assert_eq!(ed_dark.styles.brand_accent(), Some(&OUTLOOK_BRAND));
+
+        let term = Theme::from_tokens(&bitefoundry_theme::terminal_default());
+        assert_eq!(term.accent, Color::Rgb(75, 160, 232));
+        assert_eq!(term.bg_canvas, Color::Reset);
+
+        // Full colored presets retain their native accents while still exposing OUTLOOK_BRAND helpers.
+        let tokyo_raw = bitefoundry_theme::tokyo_night();
+        let tokyo = Theme::from_tokens(&tokyo_raw);
+        assert_eq!(tokyo.accent, tokyo_raw.accent);
+        assert_eq!(tokyo.styles.brand_accent(), Some(&OUTLOOK_BRAND));
+
+        // Deterministic TrueColor default stays midnight_dark.
+        let dark = Theme::midnight_dark();
+        assert_eq!(dark.accent, bitefoundry_theme::midnight_dark().accent);
     }
 }

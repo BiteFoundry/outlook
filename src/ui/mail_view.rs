@@ -2542,7 +2542,7 @@ mod tests {
     fn search_jump_to_older_thread_message_opens_it_and_e_toggles_older_items() {
         use crate::models::MailSearchHit;
         use crate::ui::action::{dispatch, Action};
-        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
         let (mut app, mut ui) = make_reader_test_app();
         ui.group_threads = true;
