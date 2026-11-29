@@ -1,0 +1,345 @@
+//! Central `Action` enum and single `dispatch(action, app, ui) -> bool` reducer (`src/ui/action/`).
+
+mod calendar_todo;
+mod mail;
+mod mouse;
+mod navigation;
+mod overlays;
+
+pub use overlays::load_current_preview_image;
+
+use std::path::PathBuf;
+
+use chrono::NaiveDate;
+
+use crate::models::{EventRsvpAction, OutgoingEvent};
+
+use super::app::{AppState, Focus, NarrowPane, UiState};
+use super::overlays::mail_compose::MailComposeOverlay;
+use super::overlays::{Overlay, OverlayKind, OverlayOutcome};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    Quit,
+    QuitConfirm,
+    Noop,
+
+    // Focus & layout
+    Focus(Focus),
+    NextFocus,
+    PrevFocus,
+    ToggleNavRail,
+    SelectNarrowPane(NarrowPane),
+    ToggleNotify,
+    ToggleDensity,
+    CycleTheme,
+    ShowDownloadDir,
+
+    // Navigation & tabs
+    SelectNavTab(usize),
+    SelectNavRow(usize),
+    SelectCalendarDate(NaiveDate),
+    /// `←`/`h` in the folder pane: collapse the selected folder, else select its parent.
+    NavCollapseFolder,
+    /// `→`/`l` in the folder pane: expand the selected collapsed folder, else open the row.
+    NavExpandFolder,
+    /// `Space` in the folder pane: toggle the selected folder's subfolders.
+    NavToggleFolder,
+
+    // Movement, scrolling & context
+    MoveUp,
+    MoveDown,
+    ScrollPageUp,
+    ScrollPageDown,
+    ScrollTop,
+    ScrollBottom,
+    MouseScroll {
+        delta: i32,
+        column: u16,
+        row: u16,
+    },
+    Activate,
+    SpaceAction,
+    ContextNew,
+
+    // Mail actions
+    SelectMailFolder(String),
+    OpenMailCompose,
+    StartNewMailCompose,
+    ComposeTo(String),
+    MailReply {
+        reply_all: bool,
+    },
+    MailForward,
+    MailArchive,
+    DeleteItem,
+    MailToggleRead,
+    MailToggleFlag,
+    OpenFolderPicker,
+    MoveMailToFolder {
+        message_ids: Vec<String>,
+        destination_folder_id: String,
+        destination_name: String,
+    },
+    ToggleGroupThreads,
+    /// Expand (or, when all are open, collapse) the older messages of the active grouped thread.
+    ToggleThreadMessages,
+    ToggleFocusedOnly,
+    ToggleUnreadFilter,
+    ToggleQuotedHistory,
+    DownloadLatestAttachment,
+    DownloadMailAttachment {
+        msg_id: String,
+        attach_index: usize,
+    },
+    OpenActiveLink,
+    OpenLinkExtractor,
+    ToggleShowLinkUrls,
+    OpenUrl(String),
+    CopyUrlToClipboard(String),
+    LoadOlderMail,
+
+    // Mail compose & overlay text editing
+    SubmitMailCompose,
+    SaveDraft,
+    SaveMailDraft,
+    StashMailDraft(Box<MailComposeOverlay>),
+    OpenAttachPicker,
+    OpenFilePicker,
+    AttachComposeFile(PathBuf),
+    OpenExternalEditor,
+    PasteClipboard,
+    ClearPendingImages,
+    Input(char),
+    Paste(String),
+    Backspace,
+    DeleteWordBackward,
+    DeleteForward,
+    InsertNewline,
+    Tab,
+    CursorLeft,
+    CursorRight,
+    CursorUp,
+    CursorDown,
+    CursorHome,
+    CursorEnd,
+    SelectAll,
+    Undo,
+    Redo,
+
+    // Calendar actions
+    OpenEventForm,
+    SelectCalendarToday,
+    CreateCalendarEvent(OutgoingEvent),
+    DeleteCalendarEvent,
+    CalendarRsvp(EventRsvpAction),
+    JumpToCalendarEvent(String),
+
+    // Todo actions
+    OpenNewTodoList,
+    OpenNewTodoTask,
+    ToggleTodoHideCompleted,
+    CreateTodoList {
+        display_name: String,
+    },
+    CreateTodoTask {
+        list_id: String,
+        title: String,
+    },
+    ToggleTodoCompleted,
+    DeleteTodoTask,
+
+    // Search & sync
+    OpenSearch,
+    OpenSearchWithQuery(String),
+    SearchLocalMail(String),
+    SearchRemoteMail(String),
+    JumpToSearchHit(usize),
+    RefreshAll,
+
+    // Overlays & mouse
+    OpenOverlay(OverlayKind),
+    CloseOverlay,
+    OverlaySubmit,
+    OpenContextMenuAt {
+        column: u16,
+        row: u16,
+    },
+    Click {
+        column: u16,
+        row: u16,
+    },
+    ShowToast(String),
+
+    // Inline images, HTML preview & updater
+    ToggleInlineImages,
+    OpenImagePreview,
+    OpenMailImagePreview {
+        msg_id: String,
+        attach_index: Option<usize>,
+    },
+    LoadPreviewImage,
+    CycleImageProtocol,
+    DownloadPreviewImage,
+    OpenHtmlPreview,
+    OpenMailHtmlAttachment {
+        msg_id: String,
+        attach_index: usize,
+    },
+    ServeHtmlPreview,
+    CheckForUpdates,
+    ApplySelfUpdate,
+}
+
+/// Dispatches an `Action`, mutating `app` and `ui`.
+/// Returns `true` when the application should exit.
+pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
+    if matches!(action, Action::Quit) {
+        return quit_with_draft(app, ui);
+    }
+
+    if let Action::Click { column, row } = action {
+        return mouse::handle_click(column, row, app, ui);
+    }
+
+    if let Action::OpenContextMenuAt { column, row } = action {
+        if ui.overlays.is_empty() {
+            mouse::open_context_menu_at(column, row, app, ui);
+        } else if ui.overlays.len() == 1
+            && matches!(ui.overlays.last(), Some(Overlay::ContextMenu(_)))
+        {
+            ui.overlays.pop();
+            mouse::open_context_menu_at(column, row, app, ui);
+        }
+        return false;
+    }
+
+    // Top overlay handles actions first.
+    if let Some(mut top) = ui.overlays.pop() {
+        let outcome = if let Overlay::ThemePicker(ref mut picker) = top {
+            overlays::handle_theme_picker_action(picker, &action, app, ui)
+        } else {
+            let outcome = top.handle(&action, app, ui);
+            if let Overlay::MailCompose(ref mut compose) = top {
+                if matches!(outcome, OverlayOutcome::Handled) {
+                    app.sync_compose_contacts_if_needed(compose);
+                }
+            }
+            outcome
+        };
+        match outcome {
+            OverlayOutcome::Handled => {
+                ui.overlays.push(top);
+                return false;
+            }
+            OverlayOutcome::Close => {
+                return false;
+            }
+            OverlayOutcome::Dispatch(next) => {
+                ui.overlays.push(top);
+                return dispatch_core(next, app, ui);
+            }
+            OverlayOutcome::CloseAndDispatch(next) => {
+                return dispatch_core(next, app, ui);
+            }
+            OverlayOutcome::NotHandled => {
+                ui.overlays.push(top);
+            }
+        }
+    }
+
+    dispatch_core(action, app, ui)
+}
+
+pub(super) enum DispatchOutcome {
+    Handled(bool),
+    Unhandled(Action),
+}
+
+pub(super) fn dispatch_core(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
+    match action {
+        Action::Quit => quit_with_draft(app, ui),
+        Action::QuitConfirm => {
+            if let Some(Overlay::MailCompose(c)) = ui.overlays.last() {
+                if c.has_unsent_content() {
+                    ui.close_overlays_of(OverlayKind::Confirm);
+                    ui.push_overlay(Overlay::confirm(
+                        "Stash draft and quit Outlook?",
+                        Some(Action::Quit),
+                    ));
+                    return false;
+                }
+            }
+            quit_with_draft(app, ui)
+        }
+        Action::Noop => false,
+        action => {
+            let action = match navigation::try_dispatch(action, app, ui) {
+                DispatchOutcome::Handled(quit) => return quit,
+                DispatchOutcome::Unhandled(action) => action,
+            };
+            let action = match mail::try_dispatch(action, app, ui) {
+                DispatchOutcome::Handled(quit) => return quit,
+                DispatchOutcome::Unhandled(action) => action,
+            };
+            let action = match calendar_todo::try_dispatch(action, app, ui) {
+                DispatchOutcome::Handled(quit) => return quit,
+                DispatchOutcome::Unhandled(action) => action,
+            };
+            let action = match overlays::try_dispatch(action, app, ui) {
+                DispatchOutcome::Handled(quit) => return quit,
+                DispatchOutcome::Unhandled(action) => action,
+            };
+            let action = match mouse::try_dispatch(action, app, ui) {
+                DispatchOutcome::Handled(quit) => return quit,
+                DispatchOutcome::Unhandled(action) => action,
+            };
+
+            // Handled inside overlays; ignore outside.
+            match action {
+                Action::SaveDraft
+                | Action::OpenAttachPicker
+                | Action::ClearPendingImages
+                | Action::Input(_)
+                | Action::Paste(_)
+                | Action::Backspace
+                | Action::DeleteWordBackward
+                | Action::DeleteForward
+                | Action::InsertNewline
+                | Action::Tab
+                | Action::CursorLeft
+                | Action::CursorRight
+                | Action::CursorUp
+                | Action::CursorDown
+                | Action::CursorHome
+                | Action::CursorEnd
+                | Action::SelectAll
+                | Action::Undo
+                | Action::Redo
+                | Action::OverlaySubmit => false,
+                _ => false,
+            }
+        }
+    }
+}
+
+fn quit_with_draft(app: &mut AppState, ui: &mut UiState) -> bool {
+    if app.has_pending_draft_write() {
+        ui.info("Outlook is saving a draft. Quit after the save completes.");
+        return false;
+    }
+    if let Err(err) = stash_open_compose(app, ui) {
+        ui.error(format!("Cannot save draft locally: {err:#}"));
+        return false;
+    }
+    true
+}
+
+pub(super) fn stash_open_compose(app: &mut AppState, ui: &UiState) -> anyhow::Result<()> {
+    for ov in &ui.overlays {
+        if let Overlay::MailCompose(compose) = ov {
+            app.stash_compose_draft(compose)?;
+        }
+    }
+    Ok(())
+}

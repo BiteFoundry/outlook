@@ -6,12 +6,10 @@ use std::sync::Arc;
 
 use chrono::{Datelike, Duration, Local};
 
-use crate::models::{CalendarEvent, MailMessage, TodoTask};
+use crate::models::{find_folder_by_wellknown, CalendarEvent, MailMessage, TodoTask};
 use crate::sync::SyncCommand;
 
-use super::super::nav_pane::{
-    find_folder_by_wellknown, VIRTUAL_FLAGGED_FOLDER, VIRTUAL_UNREAD_FOLDER,
-};
+use super::super::nav_pane::{VIRTUAL_FLAGGED_FOLDER, VIRTUAL_UNREAD_FOLDER};
 use super::state::{VisibleMailRowsCache, VisibleMailRowsKey};
 use super::{AppState, CalendarRangeFilter, MailListRow, UiState};
 
@@ -337,20 +335,6 @@ impl AppState {
     pub fn active_mail(&self) -> Option<&MailMessage> {
         let id = self.active_mail_id.as_deref()?;
         self.mail_detail(id)
-    }
-
-    pub fn active_mail_mut(&mut self) -> Option<&mut MailMessage> {
-        let id = self.active_mail_id.as_deref()?.to_string();
-        if self.mail_detail_cache.contains_key(&id) {
-            return self.mail_detail_cache.get_mut(&id);
-        }
-        if self.pinned_mail.as_ref().is_some_and(|m| m.id == id) {
-            return self.pinned_mail.as_mut();
-        }
-        if let Some(idx) = self.mail_messages.iter().position(|m| m.id == id) {
-            return Some(&mut self.mail_messages[idx]);
-        }
-        None
     }
 
     pub(crate) fn clear_mail_detail_cache(&mut self) {

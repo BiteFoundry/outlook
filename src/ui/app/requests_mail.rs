@@ -7,11 +7,10 @@ use sha2::{Digest, Sha256};
 
 use crate::config::{MailDraftEntry, MailDraftFields};
 use crate::graph::mail::{rewrite_inline_image_cids, DraftSaveChange};
-use crate::models::{MailMessage, OutgoingMail};
+use crate::models::{find_folder_by_wellknown, MailMessage, OutgoingMail};
 use crate::parser;
 use crate::storage::Storage;
 
-use super::super::nav_pane::find_folder_by_wellknown;
 use super::super::overlays::mail_compose::{MailComposeMode, MailComposeOverlay};
 use super::super::overlays::Overlay;
 use super::super::toast::ToastKind;

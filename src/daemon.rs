@@ -357,15 +357,7 @@ async fn stop_daemon_at(paths: &DaemonPaths) -> Result<bool> {
     Ok(true)
 }
 
-/// Sends a single fire-and-forget `SyncCommand` (or optional focus update) to the running daemon.
-pub async fn nudge_daemon(
-    _cfg: &AppConfig,
-    cmd: Option<SyncCommand>,
-    focus: Option<FocusTarget>,
-) -> Result<bool> {
-    nudge_daemon_at(&current_daemon_paths(), cmd, focus).await
-}
-
+#[cfg(test)]
 async fn nudge_daemon_at(
     paths: &DaemonPaths,
     cmd: Option<SyncCommand>,

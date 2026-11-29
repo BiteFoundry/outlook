@@ -10,6 +10,7 @@
 mod args;
 mod calendar;
 mod catalog;
+mod context;
 mod mail;
 mod workspace;
 
@@ -25,9 +26,10 @@ use anyhow::Result;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, BufReader};
 
-use crate::{cli, config::AppConfig, graph::GraphClient, resolver, storage::Storage};
+use crate::{config::AppConfig, graph::GraphClient, storage::Storage};
 
-use args::{format_error, Args};
+use args::Args;
+use context::with_storage;
 
 const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18"];
 const LATEST_PROTOCOL_VERSION: &str = "2025-06-18";
@@ -97,70 +99,6 @@ async fn read_line_bounded<R: AsyncBufRead + Unpin>(
             reader.consume(len);
         }
     }
-}
-
-async fn with_storage<T, F>(storage: &Storage, f: F) -> Result<T>
-where
-    T: Send + 'static,
-    F: FnOnce(&Storage) -> Result<T> + Send + 'static,
-{
-    let storage = storage.clone();
-    tokio::task::spawn_blocking(move || f(&storage))
-        .await
-        .map_err(|err| anyhow::anyhow!("storage task panicked: {err}"))?
-}
-
-async fn map_graph_result<T>(graph: &GraphClient, res: Result<T>) -> Result<T, String> {
-    match res {
-        Ok(val) => Ok(val),
-        Err(err) => Err(format_error(
-            cli::wrap_graph_permission_error(graph, err).await,
-        )),
-    }
-}
-
-async fn resolve_mail_folder_mcp(
-    storage: &Storage,
-    graph: &GraphClient,
-    folder_query: &str,
-    offline: bool,
-) -> Result<crate::models::MailFolder, String> {
-    if offline {
-        let q = folder_query.to_string();
-        return with_storage(storage, move |s| {
-            resolver::resolve_mail_folder_cached(s, &q)
-        })
-        .await
-        .map_err(format_error);
-    }
-    map_graph_result(
-        graph,
-        resolver::resolve_mail_folder(graph, storage, folder_query, false).await,
-    )
-    .await
-}
-
-async fn resolve_todo_list_mcp(
-    storage: &Storage,
-    graph: &GraphClient,
-    list_query: Option<&str>,
-    offline: bool,
-) -> Result<crate::models::TodoList, String> {
-    let q = list_query
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("tasks")
-        .to_string();
-    if offline {
-        return with_storage(storage, move |s| resolver::resolve_todo_list_cached(s, &q))
-            .await
-            .map_err(format_error);
-    }
-    map_graph_result(
-        graph,
-        resolver::resolve_todo_list(graph, storage, &q, false).await,
-    )
-    .await
 }
 
 pub async fn run(config: AppConfig, graph: GraphClient, storage: Storage) -> Result<()> {

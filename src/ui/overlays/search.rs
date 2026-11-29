@@ -25,10 +25,6 @@ pub struct SearchOverlay {
 }
 
 impl SearchOverlay {
-    pub fn reset_selection(&mut self) {
-        self.selected = 0;
-    }
-
     pub fn select(&mut self, index: usize) {
         self.selected = index;
     }
@@ -125,7 +121,7 @@ impl SearchOverlay {
             .border_type(BorderType::Rounded)
             .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
             .title(Line::from(Span::styled(
-                crate::ui::truncate_width(title, rect.width.saturating_sub(2) as usize),
+                crate::ui::chrome::truncate_width(title, rect.width.saturating_sub(2) as usize),
                 theme.title(true),
             )))
             .border_style(theme.border_style(true));
@@ -201,7 +197,7 @@ impl SearchOverlay {
         };
         frame.render_widget(
             Paragraph::new(Span::styled(
-                crate::ui::truncate_width(&status, inner.width as usize),
+                crate::ui::chrome::truncate_width(&status, inner.width as usize),
                 status_style,
             )),
             Rect::new(inner.x, status_y, inner.width, 1),
@@ -241,7 +237,7 @@ impl SearchOverlay {
                 );
                 frame.render_widget(
                     Paragraph::new(Line::from(Span::styled(
-                        crate::ui::truncate_width(&text, inner.width as usize),
+                        crate::ui::chrome::truncate_width(&text, inner.width as usize),
                         style,
                     ))),
                     Rect::new(inner.x, y, inner.width, 1),
@@ -257,7 +253,7 @@ impl SearchOverlay {
                     format!("🔎 Search server for older mail matching '{trimmed_query}'");
                 frame.render_widget(
                     Paragraph::new(Line::from(Span::styled(
-                        crate::ui::truncate_width(&footer_text, inner.width as usize),
+                        crate::ui::chrome::truncate_width(&footer_text, inner.width as usize),
                         style,
                     ))),
                     Rect::new(inner.x, y, inner.width, 1),

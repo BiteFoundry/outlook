@@ -327,10 +327,6 @@ impl AuthManager {
         &self.config
     }
 
-    pub fn http_client(&self) -> &reqwest::Client {
-        &self.http
-    }
-
     fn has_refresh_cmd(&self) -> bool {
         !self.config.token_refresh_cmd.trim().is_empty()
     }

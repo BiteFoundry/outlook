@@ -30,8 +30,8 @@ pub(crate) use mail::{
     mail_message_public_json, mail_read_json, with_sync_complete_marker, MailListPage, Surface,
 };
 pub(crate) use runtime::{
-    check_recipient_addresses, cli_cache_ttl_secs, error_code, error_with_info, is_cursor_fresh,
-    json_error_payload, open_runtime, record_cli_sync_cursor, rsvp_action_to_graph_status,
+    check_recipient_addresses, cli_cache_ttl_secs, error_code, is_cursor_fresh, json_error_payload,
+    open_runtime, record_cli_sync_cursor, rsvp_action_to_graph_status,
 };
 pub(crate) use tasks_contacts::{directory_status_json, normalize_todo_edit_due};
 

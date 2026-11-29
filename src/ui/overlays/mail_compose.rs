@@ -638,7 +638,10 @@ impl MailComposeOverlay {
             .border_type(BorderType::Rounded)
             .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
             .title(Line::from(Span::styled(
-                crate::ui::truncate_width(self.title(), rect.width.saturating_sub(2) as usize),
+                crate::ui::chrome::truncate_width(
+                    self.title(),
+                    rect.width.saturating_sub(2) as usize,
+                ),
                 theme.title(true),
             )))
             .border_style(theme.border_style(true));
@@ -791,7 +794,10 @@ impl MailComposeOverlay {
             if y < inner.bottom().saturating_sub(1) {
                 frame.render_widget(
                     Paragraph::new(Span::styled(
-                        crate::ui::truncate_width(&format!(" Error: {err}"), inner.width as usize),
+                        crate::ui::chrome::truncate_width(
+                            &format!(" Error: {err}"),
+                            inner.width as usize,
+                        ),
                         Style::default().fg(theme.error),
                     )),
                     Rect::new(inner.x, y, inner.width, 1),
@@ -886,7 +892,7 @@ impl MailComposeOverlay {
                     let label = format!(" {} <{}> {tag}", contact.display_name, email);
                     frame.render_widget(
                         Paragraph::new(Span::styled(
-                            crate::ui::truncate_width(&label, drop_inner.width as usize),
+                            crate::ui::chrome::truncate_width(&label, drop_inner.width as usize),
                             style,
                         )),
                         Rect::new(drop_inner.x, ry, drop_inner.width, 1),

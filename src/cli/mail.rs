@@ -27,15 +27,15 @@ use super::{
         truncate_single_line, wrap_graph_permission_error, CursorPos, PageCursor,
         FILTER_SCAN_MAX_PAGES,
     },
-    ops::{default_preview_dimensions, print_rendered_preview},
     runtime::{
-        check_recipient_addresses, cli_cache_ttl_secs, is_cursor_fresh, open_runtime,
-        open_storage_only, record_cli_sync_cursor, resolve_daemon_warm,
+        check_recipient_addresses, cli_cache_ttl_secs, default_preview_dimensions, is_cursor_fresh,
+        open_runtime, open_storage_only, print_rendered_preview, record_cli_sync_cursor,
+        resolve_daemon_warm,
     },
 };
 
 pub(super) fn format_mail_folders_lines(folders: &[MailFolder]) -> Vec<String> {
-    let paths = crate::ui::nav_pane::folder_display_paths(folders);
+    let paths = crate::models::folder_display_paths(folders);
     let mut ordered: Vec<(&MailFolder, String)> = folders
         .iter()
         .map(|f| {

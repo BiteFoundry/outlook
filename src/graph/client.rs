@@ -213,10 +213,6 @@ impl GraphClient {
         self.resolve_my_user_id_inner().await.ok()
     }
 
-    pub async fn require_my_user_id(&self) -> Result<String> {
-        self.resolve_my_user_id_inner().await
-    }
-
     pub async fn get_json<T: DeserializeOwned>(&self, path_or_url: &str) -> Result<T> {
         self.get_json_with_headers(path_or_url, &[]).await
     }
@@ -424,25 +420,6 @@ impl GraphClient {
             serde_json::from_str(&text).unwrap_or(serde_json::Value::Null)
         };
         Ok((status, val))
-    }
-
-    pub async fn get_bytes(&self, path_or_url: &str) -> Result<Vec<u8>> {
-        let url = self.resolve_url(path_or_url);
-        let resp = self
-            .execute_with_retry(
-                Method::GET,
-                &url,
-                RequestBody::Empty,
-                &[],
-                true,
-                MEDIA_REQUEST_TIMEOUT,
-            )
-            .await?;
-        let bytes = resp
-            .bytes()
-            .await
-            .context("Failed to read Graph binary response")?;
-        Ok(bytes.to_vec())
     }
 
     pub(crate) async fn get_bytes_with_limit(

@@ -3,6 +3,7 @@
 //! IMPORTANT: Do NOT break existing field names or signatures in this file when working in a module,
 //! as all sibling modules compile against these exact types.
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use chrono::{DateTime, Local, NaiveDate};
@@ -241,14 +242,6 @@ impl EventRsvpAction {
             Self::Accept => "accept",
             Self::TentativelyAccept => "tentativelyAccept",
             Self::Decline => "decline",
-        }
-    }
-
-    pub fn as_graph_status(self) -> &'static str {
-        match self {
-            Self::Accept => "accepted",
-            Self::TentativelyAccept => "tentativelyAccepted",
-            Self::Decline => "declined",
         }
     }
 }
@@ -520,6 +513,91 @@ pub enum RichBlock {
 // ---------------------------------------------------------------------------
 
 pub use bitefoundry_runtime::updater::UpdateCheckResult;
+
+// ---------------------------------------------------------------------------
+// Shared Structured Error Metadata & Mail Folder Pure Lookups
+// ---------------------------------------------------------------------------
+
+#[derive(Debug)]
+pub(crate) struct ErrorInfo {
+    pub(crate) code: &'static str,
+    pub(crate) message: String,
+    pub(crate) details: Option<serde_json::Value>,
+}
+
+impl std::fmt::Display for ErrorInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ErrorInfo {}
+
+pub(crate) fn error_with_info(
+    code: &'static str,
+    message: impl Into<String>,
+    details: Option<serde_json::Value>,
+) -> anyhow::Error {
+    anyhow::Error::new(ErrorInfo {
+        code,
+        message: message.into(),
+        details,
+    })
+}
+
+pub(crate) fn find_error_info(err: &anyhow::Error) -> Option<&ErrorInfo> {
+    err.chain()
+        .find_map(|cause| cause.downcast_ref::<ErrorInfo>())
+}
+
+pub(crate) fn find_folder_by_wellknown<'a>(
+    folders: &'a [MailFolder],
+    well_known: &str,
+    fallback_names: &[&str],
+) -> Option<&'a MailFolder> {
+    folders
+        .iter()
+        .find(|f| {
+            f.well_known_name
+                .as_deref()
+                .is_some_and(|wk| wk.eq_ignore_ascii_case(well_known))
+        })
+        .or_else(|| {
+            folders.iter().find(|f| {
+                fallback_names
+                    .iter()
+                    .any(|n| f.display_name.eq_ignore_ascii_case(n))
+            })
+        })
+}
+
+/// Builds a map of `folder_id -> "Parent / Child / Leaf"` full hierarchical display paths.
+pub(crate) fn folder_display_paths(folders: &[MailFolder]) -> HashMap<String, String> {
+    let by_id: HashMap<&str, &MailFolder> = folders.iter().map(|f| (f.id.as_str(), f)).collect();
+    let mut out = HashMap::with_capacity(folders.len());
+    for folder in folders {
+        let mut parts = vec![folder.display_name.as_str()];
+        let mut visited = HashSet::new();
+        visited.insert(folder.id.as_str());
+        let mut cur_parent = folder.parent_folder_id.as_deref();
+        for _ in 0..32 {
+            let Some(pid) = cur_parent.map(str::trim).filter(|s| !s.is_empty()) else {
+                break;
+            };
+            if !visited.insert(pid) {
+                break;
+            }
+            let Some(parent) = by_id.get(pid) else {
+                break;
+            };
+            parts.push(parent.display_name.as_str());
+            cur_parent = parent.parent_folder_id.as_deref();
+        }
+        parts.reverse();
+        out.insert(folder.id.clone(), parts.join(" / "));
+    }
+    out
+}
 
 #[cfg(test)]
 mod tests {

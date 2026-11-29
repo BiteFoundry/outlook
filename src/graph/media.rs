@@ -1,38 +1,11 @@
 //! Shared attachment safety helpers (filename sanitization, deduplication, Bearer origin guard,
-//! image format sniffing) and re-exported Outlook mail attachment download helpers.
+//! image format sniffing).
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
 use tokio::io::AsyncReadExt;
 
-use super::GraphClient;
-use crate::models::{DownloadedFile, MailAttachment};
-
 pub(crate) const MAX_IN_MEMORY_ATTACHMENT_BYTES: usize = 32 * 1024 * 1024; // 32 MiB
-
-impl GraphClient {
-    /// Convenience alias delegating to `GraphClient::download_mail_attachment`.
-    pub async fn download_attachment(
-        &self,
-        message_id: &str,
-        attachment: &MailAttachment,
-        dest_dir: &Path,
-    ) -> Result<DownloadedFile> {
-        self.download_mail_attachment(message_id, attachment, dest_dir)
-            .await
-    }
-
-    /// Convenience alias delegating to `GraphClient::fetch_mail_attachment_bytes`.
-    pub async fn fetch_attachment_bytes(
-        &self,
-        message_id: &str,
-        attachment_id: &str,
-    ) -> Result<(String, String, Vec<u8>)> {
-        self.fetch_mail_attachment_bytes(message_id, attachment_id)
-            .await
-    }
-}
 
 pub fn should_send_bearer(graph_base_url: &str, target_url: &str) -> bool {
     let trimmed = target_url.trim();

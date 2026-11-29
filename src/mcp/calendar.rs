@@ -10,8 +10,8 @@ use crate::{
 };
 
 use super::{
-    args::{bounds, Args},
-    format_error, map_graph_result, with_storage,
+    args::{bounds, format_error, Args},
+    context::{map_graph_result, with_storage},
 };
 
 const COMPACT_EVENT_LIST_OMITTED_FIELDS: &[&str] = &["body_html", "recurrence"];

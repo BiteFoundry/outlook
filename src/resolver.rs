@@ -8,9 +8,8 @@ use anyhow::{bail, Result};
 use serde_json::json;
 
 use crate::{
-    cli,
     graph::GraphClient,
-    models::{CalendarEvent, MailFolder, MailMessage, TodoList},
+    models::{error_with_info, CalendarEvent, MailFolder, MailMessage, TodoList},
     storage::Storage,
 };
 
@@ -112,7 +111,7 @@ pub fn resolve_mail_folder_from_slice(
     if exact_name.len() == 1 {
         return Ok(exact_name[0].clone());
     } else if exact_name.len() > 1 {
-        return Err(cli::error_with_info(
+        return Err(error_with_info(
             "ambiguous",
             format!(
                 "Ambiguous mail folder '{q}' matches multiple folders exactly:\n{}",
@@ -129,7 +128,7 @@ pub fn resolve_mail_folder_from_slice(
     if prefix_matches.len() == 1 {
         return Ok(prefix_matches[0].clone());
     } else if prefix_matches.len() > 1 {
-        return Err(cli::error_with_info(
+        return Err(error_with_info(
             "ambiguous",
             format!(
                 "Ambiguous mail folder prefix '{q}' matches multiple folders:\n{}",
@@ -145,7 +144,7 @@ pub fn resolve_mail_folder_from_slice(
         .collect();
     match sub_matches.len() {
         1 => Ok(sub_matches[0].clone()),
-        n if n > 1 => Err(cli::error_with_info(
+        n if n > 1 => Err(error_with_info(
             "ambiguous",
             format!(
                 "Ambiguous mail folder '{q}' matches {n} folders:\n{}",
@@ -391,7 +390,7 @@ pub fn resolve_mail_message_from_slice(
     if id_prefixes.len() == 1 {
         return Ok(id_prefixes[0].clone());
     } else if id_prefixes.len() > 1 {
-        return Err(cli::error_with_info(
+        return Err(error_with_info(
             "ambiguous",
             format!(
                 "Ambiguous message ID prefix '{q}' matches {} messages.",
@@ -409,7 +408,7 @@ pub fn resolve_mail_message_from_slice(
     if subj_exact.len() == 1 {
         return Ok(subj_exact[0].clone());
     } else if subj_exact.len() > 1 {
-        return Err(cli::error_with_info(
+        return Err(error_with_info(
             "ambiguous",
             format!(
                 "Ambiguous message subject '{q}' matches {} messages.",
@@ -438,7 +437,7 @@ pub fn resolve_calendar_event_from_slice(
     if id_prefixes.len() == 1 {
         return Ok(id_prefixes[0].clone());
     } else if id_prefixes.len() > 1 {
-        return Err(cli::error_with_info(
+        return Err(error_with_info(
             "ambiguous",
             format!(
                 "Ambiguous event ID prefix '{q}' matches {} events.",
@@ -456,7 +455,7 @@ pub fn resolve_calendar_event_from_slice(
     if subj_exact.len() == 1 {
         return Ok(subj_exact[0].clone());
     } else if subj_exact.len() > 1 {
-        return Err(cli::error_with_info(
+        return Err(error_with_info(
             "ambiguous",
             format!(
                 "Ambiguous event subject '{q}' matches {} events.",
@@ -473,7 +472,7 @@ pub fn resolve_calendar_event_from_slice(
     if subj_prefix.len() == 1 {
         return Ok(subj_prefix[0].clone());
     } else if subj_prefix.len() > 1 {
-        return Err(cli::error_with_info(
+        return Err(error_with_info(
             "ambiguous",
             format!(
                 "Ambiguous event subject prefix '{q}' matches {} events.",
@@ -583,6 +582,7 @@ fn format_todo_list_candidates(candidates: &[&TodoList]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli;
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,

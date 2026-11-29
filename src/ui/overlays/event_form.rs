@@ -280,7 +280,7 @@ impl EventFormOverlay {
         let mut y = inner.y;
         for (idx, label, value) in rows.into_iter().skip(start).take(field_viewport_h) {
             let max_v = (inner.width as usize).saturating_sub(UnicodeWidthStr::width(label) + 3);
-            let shown = crate::ui::truncate_width(&value, max_v);
+            let shown = crate::ui::chrome::truncate_width(&value, max_v);
             let line = Line::from(vec![
                 Span::styled(format!(" {label}"), field_style(idx)),
                 Span::raw(shown),
@@ -301,7 +301,10 @@ impl EventFormOverlay {
                 let err_y = inner.bottom().saturating_sub(2);
                 frame.render_widget(
                     Paragraph::new(Span::styled(
-                        crate::ui::truncate_width(&format!(" Error: {err}"), inner.width as usize),
+                        crate::ui::chrome::truncate_width(
+                            &format!(" Error: {err}"),
+                            inner.width as usize,
+                        ),
                         Style::default().fg(theme.error),
                     )),
                     Rect::new(inner.x, err_y, inner.width, 1),

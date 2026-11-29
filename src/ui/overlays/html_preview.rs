@@ -518,7 +518,7 @@ impl HtmlPreviewOverlay {
             .border_type(BorderType::Rounded)
             .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
             .title(Line::from(Span::styled(
-                crate::ui::truncate_width(&title, title_budget),
+                crate::ui::chrome::truncate_width(&title, title_budget),
                 theme.title(true),
             )))
             .border_style(theme.border_style(true));
@@ -729,7 +729,7 @@ impl HtmlPreviewOverlay {
         };
         frame.render_widget(
             Paragraph::new(Span::styled(
-                crate::ui::truncate_width(&footer_text, footer_area.width as usize),
+                crate::ui::chrome::truncate_width(&footer_text, footer_area.width as usize),
                 footer_style,
             )),
             footer_area,

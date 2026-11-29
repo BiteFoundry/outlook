@@ -123,58 +123,7 @@ pub fn nav_row_count(app: &AppState, ui: &UiState) -> usize {
     build_nav_rows_cached(app, ui).len()
 }
 
-pub fn nav_row_at(app: &AppState, ui: &UiState, index: usize) -> Option<NavRow> {
-    build_nav_rows_cached(app, ui).get(index).cloned()
-}
-
-pub(crate) fn find_folder_by_wellknown<'a>(
-    folders: &'a [MailFolder],
-    well_known: &str,
-    fallback_names: &[&str],
-) -> Option<&'a MailFolder> {
-    folders
-        .iter()
-        .find(|f| {
-            f.well_known_name
-                .as_deref()
-                .is_some_and(|wk| wk.eq_ignore_ascii_case(well_known))
-        })
-        .or_else(|| {
-            folders.iter().find(|f| {
-                fallback_names
-                    .iter()
-                    .any(|n| f.display_name.eq_ignore_ascii_case(n))
-            })
-        })
-}
-
-/// Builds a map of `folder_id -> "Parent / Child / Leaf"` full hierarchical display paths.
-pub(crate) fn folder_display_paths(folders: &[MailFolder]) -> HashMap<String, String> {
-    let by_id: HashMap<&str, &MailFolder> = folders.iter().map(|f| (f.id.as_str(), f)).collect();
-    let mut out = HashMap::with_capacity(folders.len());
-    for folder in folders {
-        let mut parts = vec![folder.display_name.as_str()];
-        let mut visited = HashSet::new();
-        visited.insert(folder.id.as_str());
-        let mut cur_parent = folder.parent_folder_id.as_deref();
-        for _ in 0..32 {
-            let Some(pid) = cur_parent.map(str::trim).filter(|s| !s.is_empty()) else {
-                break;
-            };
-            if !visited.insert(pid) {
-                break;
-            }
-            let Some(parent) = by_id.get(pid) else {
-                break;
-            };
-            parts.push(parent.display_name.as_str());
-            cur_parent = parent.parent_folder_id.as_deref();
-        }
-        parts.reverse();
-        out.insert(folder.id.clone(), parts.join(" / "));
-    }
-    out
-}
+pub(crate) use crate::models::{find_folder_by_wellknown, folder_display_paths};
 
 /// Parent -> children index of the cached folder list, plus the user's collapsed folders.
 struct FolderTree<'a> {
