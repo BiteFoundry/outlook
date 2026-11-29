@@ -23,7 +23,11 @@ use super::{
     runtime::{open_runtime, record_cli_sync_cursor},
 };
 
-pub(super) fn print_daemon_status_text(header: &str, cfg: &AppConfig, status: &crate::daemon::DaemonStatus) {
+pub(super) fn print_daemon_status_text(
+    header: &str,
+    cfg: &AppConfig,
+    status: &crate::daemon::DaemonStatus,
+) {
     println!(
         "{header}: running={}, pid={}, transport={}, endpoint={}, attached_clients={}, auto_daemon={}",
         status.running,
@@ -111,7 +115,12 @@ pub(super) async fn dispatch_daemon_command(cfg: &AppConfig, command: DaemonComm
 // Runtime / Storage fast-open helpers
 // ---------------------------------------------------------------------------
 
-pub(super) async fn cmd_sync(cfg: &AppConfig, days: i64, limit: usize, json_out: bool) -> Result<()> {
+pub(super) async fn cmd_sync(
+    cfg: &AppConfig,
+    days: i64,
+    limit: usize,
+    json_out: bool,
+) -> Result<()> {
     let (_auth, graph, storage) = open_runtime(cfg, true).await?;
     let limit = clamp_limit(limit);
     let (start_iso, end_iso) = default_calendar_window(None, None, days)?;
@@ -169,7 +178,12 @@ pub(super) async fn cmd_sync(cfg: &AppConfig, days: i64, limit: usize, json_out:
             stream::iter(todo_lists_for_tasks.iter())
                 .map(|list| {
                     let g = &graph;
-                    async move { (list, g.list_todo_tasks_complete(&list.id, true, limit).await) }
+                    async move {
+                        (
+                            list,
+                            g.list_todo_tasks_complete(&list.id, true, limit).await,
+                        )
+                    }
                 })
                 .buffered(4)
                 .collect::<Vec<_>>()

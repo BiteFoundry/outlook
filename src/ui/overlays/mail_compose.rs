@@ -680,10 +680,7 @@ impl MailComposeOverlay {
                 Span::styled(format!(" {label}"), label_style(idx)),
                 Span::raw(shown),
             ]);
-            frame.render_widget(
-                Paragraph::new(line),
-                Rect::new(inner.x, y, inner.width, 1),
-            );
+            frame.render_widget(Paragraph::new(line), Rect::new(inner.x, y, inner.width, 1));
             hitmap.add_line(inner.x, y, inner.width, HitTarget::ComposeField(idx));
             if self.field == idx {
                 cursor_pos = Some((
@@ -701,10 +698,7 @@ impl MailComposeOverlay {
         if !self.attachments.is_empty() || !self.body.pending_images.is_empty() {
             let mut spans = vec![Span::styled(" Attach:  ", theme.muted_style())];
             for path in &self.attachments {
-                let name = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("file");
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
                 spans.push(Span::styled(
                     format!("[FILE {name}] "),
                     theme.accent_style().add_modifier(Modifier::BOLD),
@@ -853,7 +847,8 @@ impl MailComposeOverlay {
         let suggestions = self.matching_contacts(contacts);
         if self.field <= 2 && !suggestions.is_empty() {
             let anchor_y = inner.y + (self.field as u16) + 1;
-            let drop_h = (suggestions.len() as u16 + 2).min(inner.bottom().saturating_sub(anchor_y));
+            let drop_h =
+                (suggestions.len() as u16 + 2).min(inner.bottom().saturating_sub(anchor_y));
             if drop_h >= 3 {
                 let drop_w = inner.width.saturating_sub(10).clamp(24, 68);
                 let drop_rect = Rect::new(inner.x.saturating_add(10), anchor_y, drop_w, drop_h);
@@ -976,7 +971,10 @@ mod tests {
         assert_eq!(matches2.len(), 1);
         assert_eq!(matches2[0].1, "bob@contoso.com");
         compose.apply_contact_suggestion(matches2[0].1);
-        assert_eq!(compose.parsed_to(), vec!["alice@contoso.com", "bob@contoso.com"]);
+        assert_eq!(
+            compose.parsed_to(),
+            vec!["alice@contoso.com", "bob@contoso.com"]
+        );
     }
 
     #[test]

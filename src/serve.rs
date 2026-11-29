@@ -409,7 +409,10 @@ pub fn build_router_with_security(
             patch(patch_todo_task).delete(delete_todo_task),
         )
         .route("/v1/contacts", get(list_contacts))
-        .layer(middleware::from_fn_with_state(state.clone(), auth_middleware))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth_middleware,
+        ))
         .layer(cors)
         // Outermost, so a request from a foreign host or origin is refused before CORS or auth see it
         // (preflights included).
@@ -1186,11 +1189,14 @@ async fn patch_mail_message(
 
     let moved_result = if let Some(dest) = dest_query {
         let folder = resolve_mail_folder_for_api(&state, dest, false).await?;
-        let (moved, attachments_expanded) =
-            match state.graph.move_mail_message_with_meta(&id, &folder.id).await {
-                Ok(m) => m,
-                Err(err) => return Err(map_graph_error(&state.graph, err).await),
-            };
+        let (moved, attachments_expanded) = match state
+            .graph
+            .move_mail_message_with_meta(&id, &folder.id)
+            .await
+        {
+            Ok(m) => m,
+            Err(err) => return Err(map_graph_error(&state.graph, err).await),
+        };
         let moved_clone = moved.clone();
         let old_id_clone = id.clone();
         let persisted = with_storage(&state.storage, move |s| {
@@ -1280,8 +1286,17 @@ async fn search_mail(
         return Err(ApiError::bad_request("q must not be empty"));
     }
     let limit = cli::clamp_limit(query.limit.unwrap_or(30));
-    let folder_filter = match query.folder.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        Some(f) => Some(resolve_mail_folder_for_api(&state, f, !query.remote).await?.id),
+    let folder_filter = match query
+        .folder
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(f) => Some(
+            resolve_mail_folder_for_api(&state, f, !query.remote)
+                .await?
+                .id,
+        ),
         None => None,
     };
 
@@ -1715,7 +1730,11 @@ async fn list_contacts(
         })
         .await?
     } else if let Some(ref q_str) = q {
-        let fetched = match state.graph.search_contacts_and_directory(q_str, limit).await {
+        let fetched = match state
+            .graph
+            .search_contacts_and_directory(q_str, limit)
+            .await
+        {
             Ok(c) => c,
             Err(err) => return Err(map_graph_error(&state.graph, err).await),
         };
@@ -1751,22 +1770,66 @@ pub fn openapi_document() -> Value {
     let ops: &[(&str, &str, &str)] = &[
         ("/health", "get", "Health check (public)"),
         ("/openapi.json", "get", "OpenAPI 3.1 specification"),
-        ("/v1/whoami", "get", "Current user profile, auth source, and token status"),
+        (
+            "/v1/whoami",
+            "get",
+            "Current user profile, auth source, and token status",
+        ),
         ("/v1/mail/folders", "get", "List Outlook mail folders"),
         ("/v1/mail/messages", "get", "List messages in a folder"),
-        ("/v1/mail/messages/{id}", "get patch delete", "Read, update (read/flag/move), or delete a mail message"),
+        (
+            "/v1/mail/messages/{id}",
+            "get patch delete",
+            "Read, update (read/flag/move), or delete a mail message",
+        ),
         ("/v1/mail/send", "post", "Send a new email"),
-        ("/v1/mail/messages/{id}/reply", "post", "Reply to a mail message"),
-        ("/v1/mail/messages/{id}/forward", "post", "Forward a mail message"),
-        ("/v1/mail/messages/{id}/attachments/{att_id}/download", "post", "Download a mail attachment to disk"),
-        ("/v1/mail/search", "get", "Search mail messages locally (SQLite FTS5) or remotely (Graph KQL)"),
-        ("/v1/calendar/events", "get post", "List calendar events or create a new event"),
-        ("/v1/calendar/events/{id}", "get delete", "Read or delete a calendar event"),
-        ("/v1/calendar/events/{id}/rsvp", "post", "Respond (accept/tentative/decline) to a calendar event"),
+        (
+            "/v1/mail/messages/{id}/reply",
+            "post",
+            "Reply to a mail message",
+        ),
+        (
+            "/v1/mail/messages/{id}/forward",
+            "post",
+            "Forward a mail message",
+        ),
+        (
+            "/v1/mail/messages/{id}/attachments/{att_id}/download",
+            "post",
+            "Download a mail attachment to disk",
+        ),
+        (
+            "/v1/mail/search",
+            "get",
+            "Search mail messages locally (SQLite FTS5) or remotely (Graph KQL)",
+        ),
+        (
+            "/v1/calendar/events",
+            "get post",
+            "List calendar events or create a new event",
+        ),
+        (
+            "/v1/calendar/events/{id}",
+            "get delete",
+            "Read or delete a calendar event",
+        ),
+        (
+            "/v1/calendar/events/{id}/rsvp",
+            "post",
+            "Respond (accept/tentative/decline) to a calendar event",
+        ),
         ("/v1/todo/lists", "get", "List Microsoft To Do task lists"),
         ("/v1/todo/tasks", "get post", "List or create To Do tasks"),
-        ("/v1/todo/tasks/{id}", "patch delete", "Complete/reopen or delete a To Do task"),
-        ("/v1/contacts", "get", "List or search Outlook contacts and directory"),
+        (
+            "/v1/todo/tasks/{id}",
+            "patch delete",
+            "Complete/reopen or delete a To Do task",
+        ),
+        (
+            "/v1/contacts",
+            "get",
+            "List or search Outlook contacts and directory",
+        ),
     ];
 
     let mut paths = serde_json::Map::new();
@@ -1893,25 +1956,28 @@ mod tests {
         let graph_base = format!("http://{}/v1.0", graph_listener.local_addr().unwrap());
 
         let endless = |hits: Arc<AtomicUsize>, base: String, path: &'static str| {
-            get(move |AxumQuery(params): AxumQuery<HashMap<String, String>>| {
-                let hits = Arc::clone(&hits);
-                let base = base.clone();
-                async move {
-                    hits.fetch_add(1, Ordering::SeqCst);
-                    let page: usize = params.get("page").and_then(|v| v.parse().ok()).unwrap_or(1);
-                    Json(json!({
-                        "value": [{
-                            "id": format!("{path}-{page}"),
-                            "parentFolderId": "folder-inbox",
-                            "subject": format!("Mail {page}"),
-                            "receivedDateTime": "2026-11-20T05:00:00Z",
-                            "isRead": true,
-                            "flag": { "flagStatus": "notFlagged" }
-                        }],
-                        "@odata.nextLink": format!("{base}/me/mailFolders/folder-inbox/{path}?page={}", page + 1)
-                    }))
-                }
-            })
+            get(
+                move |AxumQuery(params): AxumQuery<HashMap<String, String>>| {
+                    let hits = Arc::clone(&hits);
+                    let base = base.clone();
+                    async move {
+                        hits.fetch_add(1, Ordering::SeqCst);
+                        let page: usize =
+                            params.get("page").and_then(|v| v.parse().ok()).unwrap_or(1);
+                        Json(json!({
+                            "value": [{
+                                "id": format!("{path}-{page}"),
+                                "parentFolderId": "folder-inbox",
+                                "subject": format!("Mail {page}"),
+                                "receivedDateTime": "2026-11-20T05:00:00Z",
+                                "isRead": true,
+                                "flag": { "flagStatus": "notFlagged" }
+                            }],
+                            "@odata.nextLink": format!("{base}/me/mailFolders/folder-inbox/{path}?page={}", page + 1)
+                        }))
+                    }
+                },
+            )
         };
         let graph_app = Router::new()
             .route(
@@ -1920,7 +1986,11 @@ mod tests {
             )
             .route(
                 "/v1.0/me/mailFolders/folder-inbox/messages/delta",
-                endless(Arc::clone(&delta_hits), graph_base.clone(), "messages/delta"),
+                endless(
+                    Arc::clone(&delta_hits),
+                    graph_base.clone(),
+                    "messages/delta",
+                ),
             );
         tokio::spawn(async move {
             axum::serve(graph_listener, graph_app).await.unwrap();
@@ -1977,7 +2047,10 @@ mod tests {
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
         let body: Value = res.json().await.unwrap();
-        assert_eq!(list_hits.swap(0, Ordering::SeqCst), cli::FILTER_SCAN_MAX_PAGES);
+        assert_eq!(
+            list_hits.swap(0, Ordering::SeqCst),
+            cli::FILTER_SCAN_MAX_PAGES
+        );
         assert_eq!(body["messages"].as_array().unwrap().len(), 0);
         assert!(body.as_object().unwrap().contains_key("has_more"));
         assert!(body["has_more"].is_null());
@@ -1986,7 +2059,9 @@ mod tests {
         // Unfiltered listing of a folder with no delta link: the first sync stops at the interactive
         // budget, says so, and still returns the newest messages from a plain listing.
         let res = client
-            .get(format!("{base}/v1/mail/messages?folder=inbox&limit=3&refresh=true"))
+            .get(format!(
+                "{base}/v1/mail/messages?folder=inbox&limit=3&refresh=true"
+            ))
             .send()
             .await
             .unwrap();
@@ -2202,7 +2277,11 @@ mod tests {
         assert_eq!(contacts_body["contacts"][0]["id"], "c-1");
 
         // OpenAPI 3.1 spec lists all Outlook v1 routes
-        let res = client.get(format!("{base}/openapi.json")).send().await.unwrap();
+        let res = client
+            .get(format!("{base}/openapi.json"))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
         let spec: Value = res.json().await.unwrap();
         assert_eq!(spec["openapi"], "3.1.0");

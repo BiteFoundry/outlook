@@ -163,7 +163,10 @@ pub(crate) async fn oauth_token_handler(
     .into_response()
 }
 
-pub(crate) async fn get_me_handler(State(st): State<Arc<MockGraphState>>, headers: HeaderMap) -> Response {
+pub(crate) async fn get_me_handler(
+    State(st): State<Arc<MockGraphState>>,
+    headers: HeaderMap,
+) -> Response {
     let expected = st.expected_token.read().unwrap().clone();
     if let Some(resp) = check_bearer(&headers, &expected) {
         return resp;
@@ -468,10 +471,7 @@ pub(crate) async fn patch_message_handler(
     if let Some(resp) = check_bearer(&headers, &expected) {
         return resp;
     }
-    st.patched_messages
-        .write()
-        .unwrap()
-        .push((msg_id, payload));
+    st.patched_messages.write().unwrap().push((msg_id, payload));
     StatusCode::OK.into_response()
 }
 
@@ -598,8 +598,17 @@ pub(crate) async fn move_mail_handler(
         .write()
         .unwrap()
         .push((msg_id.clone(), dest.clone()));
-    let mut moved = header_message_json(&msg_id, "Q4 Metrics & Architecture", "See Q4 latency table", true);
-    moved["parentFolderId"] = json!(if dest == "archive" { "folder-archive" } else { dest.as_str() });
+    let mut moved = header_message_json(
+        &msg_id,
+        "Q4 Metrics & Architecture",
+        "See Q4 latency table",
+        true,
+    );
+    moved["parentFolderId"] = json!(if dest == "archive" {
+        "folder-archive"
+    } else {
+        dest.as_str()
+    });
     Json(moved).into_response()
 }
 
@@ -956,7 +965,10 @@ pub(crate) async fn spawn_mock_graph_server(
         )
         .route("/v1.0/me/sendMail", post(send_mail_handler))
         .route("/v1.0/me/messages/{msg_id}/reply", post(reply_mail_handler))
-        .route("/v1.0/me/messages/{msg_id}/forward", post(forward_mail_handler))
+        .route(
+            "/v1.0/me/messages/{msg_id}/forward",
+            post(forward_mail_handler),
+        )
         .route("/v1.0/me/messages/{msg_id}/move", post(move_mail_handler))
         .route("/v1.0/me/calendarView", get(calendar_view_handler))
         .route("/v1.0/me/events", post(create_event_handler))
@@ -1034,7 +1046,8 @@ pub(crate) async fn call_mcp_tool_json(
     let text = resp["result"]["content"][0]["text"]
         .as_str()
         .unwrap_or_default();
-    let parsed = serde_json::from_str::<Value>(text).unwrap_or_else(|_| Value::String(text.to_string()));
+    let parsed =
+        serde_json::from_str::<Value>(text).unwrap_or_else(|_| Value::String(text.to_string()));
     (is_error, parsed)
 }
 
@@ -1074,7 +1087,11 @@ pub(crate) fn plan_cursor_scope(parts: &[&str]) -> String {
     format!("{h:08x}")
 }
 
-pub(crate) fn plan_mcp_runtime(dir: &TempDir, base_url: &str, token: &str) -> (AppConfig, GraphClient, Storage) {
+pub(crate) fn plan_mcp_runtime(
+    dir: &TempDir,
+    base_url: &str,
+    token: &str,
+) -> (AppConfig, GraphClient, Storage) {
     let cfg = test_config_for_server(base_url);
     let now = chrono::Utc::now().timestamp();
     let tok = StoredTokens {

@@ -570,11 +570,9 @@ fn dispatch_core(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
                         .and_then(|mr| mr.online_meeting_url.clone())
                         .or_else(|| m.web_link.clone())
                 }),
-                TAB_CALENDAR => app.active_event().and_then(|e| {
-                    e.online_meeting_url
-                        .clone()
-                        .or_else(|| e.web_link.clone())
-                }),
+                TAB_CALENDAR => app
+                    .active_event()
+                    .and_then(|e| e.online_meeting_url.clone().or_else(|| e.web_link.clone())),
                 _ => None,
             };
             if let Some(link) = url {
@@ -613,12 +611,12 @@ fn dispatch_core(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
             Ok(()) => ui.info(format!("Opened URL: {url}")),
             Err(e) => ui.error(format!("Failed to open URL: {e}")),
         },
-        Action::CopyUrlToClipboard(url) => match arboard::Clipboard::new()
-            .and_then(|mut cb| cb.set_text(url.clone()))
-        {
-            Ok(()) => ui.success(format!("Copied URL: {url}")),
-            Err(e) => ui.error(format!("Clipboard copy failed: {e}")),
-        },
+        Action::CopyUrlToClipboard(url) => {
+            match arboard::Clipboard::new().and_then(|mut cb| cb.set_text(url.clone())) {
+                Ok(()) => ui.success(format!("Copied URL: {url}")),
+                Err(e) => ui.error(format!("Clipboard copy failed: {e}")),
+            }
+        }
         Action::LoadOlderMail => {
             app.maybe_autoload_older_mail();
         }
@@ -804,7 +802,8 @@ fn dispatch_core(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
                     }
                     app.pinned_mail = Some(msg.clone());
                     if !app.mail_messages.iter().any(|m| m.id == msg.id) {
-                        app.mail_messages.insert(0, AppState::mail_summary_from(&msg));
+                        app.mail_messages
+                            .insert(0, AppState::mail_summary_from(&msg));
                     }
                     app.cache_loaded_mail_detail(msg);
                 }
@@ -905,10 +904,18 @@ fn dispatch_core(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
         Action::CycleImageProtocol => {
             ui.graphics_caps.protocol = ui.graphics_caps.protocol.next_manual();
             app.config.image_protocol = match ui.graphics_caps.protocol {
-                img_preview::TerminalImageProtocol::Kitty => crate::config::ImageProtocolPreference::Kitty,
-                img_preview::TerminalImageProtocol::ITerm2 => crate::config::ImageProtocolPreference::Iterm2,
-                img_preview::TerminalImageProtocol::Sixel => crate::config::ImageProtocolPreference::Sixel,
-                img_preview::TerminalImageProtocol::Halfblock => crate::config::ImageProtocolPreference::Halfblock,
+                img_preview::TerminalImageProtocol::Kitty => {
+                    crate::config::ImageProtocolPreference::Kitty
+                }
+                img_preview::TerminalImageProtocol::ITerm2 => {
+                    crate::config::ImageProtocolPreference::Iterm2
+                }
+                img_preview::TerminalImageProtocol::Sixel => {
+                    crate::config::ImageProtocolPreference::Sixel
+                }
+                img_preview::TerminalImageProtocol::Halfblock => {
+                    crate::config::ImageProtocolPreference::Halfblock
+                }
             };
             let _ = app.config.save();
             ui.info(format!(
@@ -1239,7 +1246,11 @@ fn move_selection(app: &mut AppState, ui: &mut UiState, delta: i32) {
             let mut idx = ui.nav_selected.min(rows.len() - 1);
             for _ in 0..rows.len() {
                 idx = if delta < 0 {
-                    if idx == 0 { rows.len() - 1 } else { idx - 1 }
+                    if idx == 0 {
+                        rows.len() - 1
+                    } else {
+                        idx - 1
+                    }
                 } else {
                     (idx + 1) % rows.len()
                 };
@@ -1726,9 +1737,11 @@ fn handle_button(btn: ButtonId, app: &mut AppState, ui: &mut UiState) -> bool {
         ButtonId::NewEvent => dispatch(Action::OpenEventForm, app, ui),
         ButtonId::JoinMeeting => dispatch(Action::OpenActiveLink, app, ui),
         ButtonId::RsvpAccept => dispatch(Action::CalendarRsvp(EventRsvpAction::Accept), app, ui),
-        ButtonId::RsvpTentative => {
-            dispatch(Action::CalendarRsvp(EventRsvpAction::TentativelyAccept), app, ui)
-        }
+        ButtonId::RsvpTentative => dispatch(
+            Action::CalendarRsvp(EventRsvpAction::TentativelyAccept),
+            app,
+            ui,
+        ),
         ButtonId::RsvpDecline => dispatch(Action::CalendarRsvp(EventRsvpAction::Decline), app, ui),
         ButtonId::DeleteEvent => dispatch(Action::DeleteCalendarEvent, app, ui),
         ButtonId::NewTodoList => dispatch(Action::OpenNewTodoList, app, ui),

@@ -96,11 +96,7 @@ fn collect_inline_image_attachments(
                     let fname = filename_from_src(src)
                         .unwrap_or_else(|| format!("inline-image-{}.png", index + 1));
                     let mime = if let Some(rest) = lower_src.strip_prefix("data:") {
-                        let data_mime = rest
-                            .split([';', ','])
-                            .next()
-                            .map(str::trim)
-                            .unwrap_or("");
+                        let data_mime = rest.split([';', ',']).next().map(str::trim).unwrap_or("");
                         if !data_mime.is_empty() {
                             data_mime.to_string()
                         } else {

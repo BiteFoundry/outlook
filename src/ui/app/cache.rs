@@ -107,12 +107,7 @@ impl AppState {
     pub fn unread_inbox_count(&self) -> i32 {
         find_folder_by_wellknown(&self.mail_folders, "inbox", &["Inbox", "받은 편지함"])
             .map(|f| f.unread_item_count.max(0))
-            .unwrap_or_else(|| {
-                self.mail_messages
-                    .iter()
-                    .filter(|m| !m.is_read)
-                    .count() as i32
-            })
+            .unwrap_or_else(|| self.mail_messages.iter().filter(|m| !m.is_read).count() as i32)
     }
 
     /// Mailbox-wide unread count across all non-Deleted-Items folders (never limited to the loaded slice).
@@ -416,9 +411,7 @@ impl AppState {
             }
         }
         for msg in thread_refs {
-            if self.expanded_thread_ids.contains(&msg.id)
-                && !ids.iter().any(|id| id == &msg.id)
-            {
+            if self.expanded_thread_ids.contains(&msg.id) && !ids.iter().any(|id| id == &msg.id) {
                 ids.push(msg.id.clone());
             }
         }

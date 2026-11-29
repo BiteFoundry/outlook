@@ -127,7 +127,10 @@ pub fn draw_list(
     let height = list_area.height as usize;
     ui.cal_list_scroll.total_lines = lines.len();
     let sel_line = item_line_starts.get(selected_idx).copied().unwrap_or(0);
-    let mut off = ui.cal_list_scroll.offset.min(lines.len().saturating_sub(height));
+    let mut off = ui
+        .cal_list_scroll
+        .offset
+        .min(lines.len().saturating_sub(height));
     if sel_line < off {
         off = sel_line.saturating_sub(1);
     } else if sel_line >= off + height {
@@ -407,7 +410,11 @@ pub fn build_event_detail_lines(
     }
 
     let when = if ev.is_all_day {
-        format!("When:      {} (All Day · {})", format_date_only(ev), ev.time_zone)
+        format!(
+            "When:      {} (All Day · {})",
+            format_date_only(ev),
+            ev.time_zone
+        )
     } else {
         // Hours are shown in the machine's zone, so label them with its offset, not the event's storage zone.
         format!(
@@ -428,7 +435,10 @@ pub fn build_event_detail_lines(
 
     if let Some(ref loc) = ev.location.as_deref().filter(|s| !s.trim().is_empty()) {
         for line in wrap_styled_spans(
-            &[Span::styled(format!("Location:  {loc}"), theme.muted_style())],
+            &[Span::styled(
+                format!("Location:  {loc}"),
+                theme.muted_style(),
+            )],
             width,
             hanging,
         ) {
@@ -507,7 +517,10 @@ pub fn build_event_detail_lines(
             } else {
                 format!("{name} <{}> ({})", att.address, att.attendee_type)
             };
-            let att_first = [Span::raw("    "), Span::styled(format!("{ag} "), Style::default().fg(ac))];
+            let att_first = [
+                Span::raw("    "),
+                Span::styled(format!("{ag} "), Style::default().fg(ac)),
+            ];
             for line in wrap_styled_spans(
                 &[Span::styled(text, Style::default().fg(theme.fg_secondary))],
                 width,
@@ -652,10 +665,34 @@ mod tests {
     #[test]
     fn conflicts_are_detected_for_offsetless_graph_utc_times() {
         let events = [
-            event("a", "2026-11-23T05:00:00.0000000", "2026-11-23T06:00:00.0000000", "UTC", false),
-            event("b", "2026-11-23T05:30:00.0000000", "2026-11-23T06:30:00.0000000", "UTC", false),
-            event("c", "2026-11-23T07:00:00.0000000", "2026-11-23T08:00:00.0000000", "UTC", false),
-            event("d", "2026-11-23T00:00:00.0000000", "2026-11-24T00:00:00.0000000", "UTC", true),
+            event(
+                "a",
+                "2026-11-23T05:00:00.0000000",
+                "2026-11-23T06:00:00.0000000",
+                "UTC",
+                false,
+            ),
+            event(
+                "b",
+                "2026-11-23T05:30:00.0000000",
+                "2026-11-23T06:30:00.0000000",
+                "UTC",
+                false,
+            ),
+            event(
+                "c",
+                "2026-11-23T07:00:00.0000000",
+                "2026-11-23T08:00:00.0000000",
+                "UTC",
+                false,
+            ),
+            event(
+                "d",
+                "2026-11-23T00:00:00.0000000",
+                "2026-11-24T00:00:00.0000000",
+                "UTC",
+                true,
+            ),
         ];
         assert_eq!(detect_conflicts(&events), vec![true, true, false, false]);
     }
@@ -668,20 +705,35 @@ mod tests {
             instant.with_timezone(&Local).format("%H:%M").to_string()
         );
 
-        let late = event("late", "2026-11-23T23:30:00.0000000", "2026-11-24T00:30:00.0000000", "UTC", false);
+        let late = event(
+            "late",
+            "2026-11-23T23:30:00.0000000",
+            "2026-11-24T00:30:00.0000000",
+            "UTC",
+            false,
+        );
         let expected = Utc
             .with_ymd_and_hms(2026, 11, 23, 23, 30, 0)
             .unwrap()
             .with_timezone(&Local)
             .date_naive();
         assert_eq!(event_local_date(&late), Some(expected));
-        assert_eq!(format_date_only(&late), expected.format("%a, %b %d %Y").to_string());
+        assert_eq!(
+            format_date_only(&late),
+            expected.format("%a, %b %d %Y").to_string()
+        );
     }
 
     #[test]
     fn all_day_events_keep_their_floating_date_in_every_offset() {
         let day = NaiveDate::from_ymd_opt(2026, 11, 23).unwrap();
-        let floating = event("x", "2026-11-23T00:00:00.0000000", "2026-11-24T00:00:00.0000000", "UTC", true);
+        let floating = event(
+            "x",
+            "2026-11-23T00:00:00.0000000",
+            "2026-11-24T00:00:00.0000000",
+            "UTC",
+            true,
+        );
         assert_eq!(event_local_date(&floating), Some(day));
         assert_eq!(format_date_only(&floating), "Mon, Nov 23 2026");
 

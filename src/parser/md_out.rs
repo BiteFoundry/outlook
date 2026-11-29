@@ -14,8 +14,7 @@ const TH_STYLE: &str =
 const TD_STYLE: &str = "border:1px solid #d0d7de;padding:4px 8px;";
 const BLOCKQUOTE_STYLE: &str =
     "border-left:3px solid #d0d7de;margin:8px 0;padding:4px 12px;color:#57606a;";
-const PRE_STYLE: &str =
-    "background:#f6f8fa;padding:8px 12px;border-radius:4px;overflow-x:auto;";
+const PRE_STYLE: &str = "background:#f6f8fa;padding:8px 12px;border-radius:4px;overflow-x:auto;";
 
 /// Compiles GitHub-Flavored Markdown, inline `cid:` images, and an optional quoted reply HTML block
 /// into clean, email-client-safe HTML.
@@ -28,11 +27,7 @@ pub fn compile_outgoing_mail_html(
     for img in inline_images {
         let cid = normalize_content_id(&img.content_id);
         let temp_id = normalize_content_id(&img.temp_id);
-        let canonical = if cid.is_empty() {
-            temp_id.clone()
-        } else {
-            cid
-        };
+        let canonical = if cid.is_empty() { temp_id.clone() } else { cid };
         if canonical.is_empty() {
             continue;
         }
@@ -71,7 +66,9 @@ pub fn compile_outgoing_mail_html(
     }
 
     if let Some(quoted) = quoted_reply_html.map(str::trim).filter(|s| !s.is_empty()) {
-        out.push_str("<div id=\"appendonsend\"></div><hr tabindex=\"-1\"><div id=\"divRplyFwdMsg\">");
+        out.push_str(
+            "<div id=\"appendonsend\"></div><hr tabindex=\"-1\"><div id=\"divRplyFwdMsg\">",
+        );
         out.push_str(quoted);
         out.push_str("</div>");
     }
@@ -205,9 +202,7 @@ fn render_markdown_to_html(
                         Some(Alignment::Right) => "text-align:right;",
                         _ => "",
                     };
-                    out.push_str(&format!(
-                        "<{tag_name} style=\"{base_style}{align_css}\">"
-                    ));
+                    out.push_str(&format!("<{tag_name} style=\"{base_style}{align_css}\">"));
                 }
                 Tag::Strong => out.push_str("<strong>"),
                 Tag::Emphasis => out.push_str("<em>"),
@@ -354,16 +349,12 @@ fn resolve_image_src(
 
 fn is_safe_url(url: &str) -> bool {
     let lower = url.trim().to_ascii_lowercase();
-    lower.starts_with("https://")
-        || lower.starts_with("http://")
-        || lower.starts_with("mailto:")
+    lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:")
 }
 
 fn is_safe_image_url(url: &str) -> bool {
     let lower = url.trim().to_ascii_lowercase();
-    lower.starts_with("cid:")
-        || lower.starts_with("https://")
-        || lower.starts_with("http://")
+    lower.starts_with("cid:") || lower.starts_with("https://") || lower.starts_with("http://")
 }
 
 fn push_escaped_char(out: &mut String, ch: char) {

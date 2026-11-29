@@ -1,4 +1,3 @@
-use std::sync::{atomic::{AtomicUsize, Ordering}, Arc, RwLock};
 use axum::{
     extract::{Path, RawQuery},
     http::{header, StatusCode},
@@ -7,17 +6,20 @@ use axum::{
     Json, Router,
 };
 use base64::{engine::general_purpose::STANDARD as B64_STANDARD, Engine as _};
-use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
-use tokio::net::TcpListener;
 use outlook_cli::{
     auth::{AuthManager, StoredTokens},
     graph::GraphClient,
     models::{InlineImageUpload, MailMessage, OutgoingMail},
-    parser,
-    serve,
+    parser, serve,
     storage::Storage,
 };
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, RwLock,
+};
+use tokio::net::TcpListener;
 
 use crate::server::*;
 
@@ -244,7 +246,14 @@ async fn regression_outlook_outlook_08_remote_search_scopes_to_folder() {
         &dir,
         &base_url,
         &token,
-        &["search", "Budget 2026", "--remote", "--limit", "5", "--json"],
+        &[
+            "search",
+            "Budget 2026",
+            "--remote",
+            "--limit",
+            "5",
+            "--json",
+        ],
     );
     assert!(out_all.status.success());
     let all_val: Value = serde_json::from_slice(&out_all.stdout).unwrap();
@@ -438,12 +447,7 @@ async fn regression_outlook_outlook_09_resolves_unicode_folder_names() {
         ("Übersicht", "f-ubersicht"),
         ("Проект", "f-proekt"),
     ] {
-        let out = run_outlook_cli(
-            &dir,
-            &base_url,
-            &token,
-            &["move", "m-mv", query, "--json"],
-        );
+        let out = run_outlook_cli(&dir, &base_url, &token, &["move", "m-mv", query, "--json"]);
         assert!(
             out.status.success(),
             "move to '{query}' failed: {}",
@@ -461,7 +465,10 @@ async fn regression_outlook_outlook_09_resolves_unicode_folder_names() {
             &token,
             &["mail", "--folder", dup_q, "--json"],
         );
-        assert!(!out.status.success(), "duplicate folder '{dup_q}' must fail");
+        assert!(
+            !out.status.success(),
+            "duplicate folder '{dup_q}' must fail"
+        );
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(
             stderr.contains("Ambiguous"),
@@ -713,7 +720,14 @@ async fn regression_outlook_outlook_10_recovers_recreated_folder_id_on_404() {
         &dir,
         &base_url,
         &token,
-        &["mail", "--folder", "Sprint", "--unread", "--refresh", "--json"],
+        &[
+            "mail",
+            "--folder",
+            "Sprint",
+            "--unread",
+            "--refresh",
+            "--json",
+        ],
     );
     assert!(
         out_flt.status.success(),
@@ -908,12 +922,8 @@ async fn regression_outlook_outlook_11_separates_html_table_cells_and_reindexes(
         "compact HTML table cells must be separated by a single space with row newline preserved"
     );
 
-    let search_compact = run_outlook_cli(
-        &dir,
-        &base_url,
-        &token,
-        &["search", "Widget 42", "--json"],
-    );
+    let search_compact =
+        run_outlook_cli(&dir, &base_url, &token, &["search", "Widget 42", "--json"]);
     assert!(search_compact.status.success());
     let hits_compact: Value = serde_json::from_slice(&search_compact.stdout).unwrap();
     let hit_ids: Vec<&str> = hits_compact["hits"]
@@ -928,19 +938,15 @@ async fn regression_outlook_outlook_11_separates_html_table_cells_and_reindexes(
     );
 
     // 2. Control 1: cells already separated by space or newline do not duplicate or concatenate words
-    let out_spaced = run_outlook_cli(
-        &dir,
-        &base_url,
-        &token,
-        &["read", "m-tbl-spaced", "--json"],
-    );
+    let out_spaced = run_outlook_cli(&dir, &base_url, &token, &["read", "m-tbl-spaced", "--json"]);
     assert!(out_spaced.status.success());
     let spaced_val: Value = serde_json::from_slice(&out_spaced.stdout).unwrap();
     assert_eq!(
         spaced_val["message"]["body_plain"].as_str().unwrap(),
         "Item Qty Price\nGadget 77 $50.00"
     );
-    let search_spaced = run_outlook_cli(&dir, &base_url, &token, &["search", "Gadget 77", "--json"]);
+    let search_spaced =
+        run_outlook_cli(&dir, &base_url, &token, &["search", "Gadget 77", "--json"]);
     assert!(search_spaced.status.success());
     let hits_spaced: Value = serde_json::from_slice(&search_spaced.stdout).unwrap();
     assert!(hits_spaced["hits"]
@@ -978,15 +984,13 @@ async fn regression_outlook_outlook_11_separates_html_table_cells_and_reindexes(
         "pre-upgrade stale cache row should not yet match 'Widget 42'"
     );
 
-    let out_reread = run_outlook_cli(
-        &dir,
-        &base_url,
-        &token,
-        &["read", "m-tbl-stale", "--json"],
-    );
+    let out_reread = run_outlook_cli(&dir, &base_url, &token, &["read", "m-tbl-stale", "--json"]);
     assert!(out_reread.status.success());
     let refreshed_cached = storage.get_mail_message("m-tbl-stale").unwrap().unwrap();
-    assert_eq!(refreshed_cached.body_plain, "Item Qty Price\nWidget 42 $99.00");
+    assert_eq!(
+        refreshed_cached.body_plain,
+        "Item Qty Price\nWidget 42 $99.00"
+    );
     assert!(
         storage
             .search_mail("Widget 42", None, 20)
@@ -1301,9 +1305,7 @@ async fn regression_outlook_outlook_13_prevents_duplicate_inline_images() {
         );
         let payloads = sent_payloads.read().unwrap();
         assert_eq!(payloads.len(), 1);
-        let html = payloads[0]["message"]["body"]["content"]
-            .as_str()
-            .unwrap();
+        let html = payloads[0]["message"]["body"]["content"].as_str().unwrap();
         let atts = payloads[0]["message"]["attachments"].as_array().unwrap();
         assert_eq!(atts.len(), 1, "{label}: expected 1 attachment");
         assert_eq!(
@@ -1350,8 +1352,11 @@ async fn regression_outlook_outlook_13_prevents_duplicate_inline_images() {
             bytes: png_bytes.clone(),
         },
     ];
-    let compiled_two =
-        parser::compile_outgoing_mail_html("First ![one](cid:1) and tenth ![ten](cid:10)", &two_inlines, None);
+    let compiled_two = parser::compile_outgoing_mail_html(
+        "First ![one](cid:1) and tenth ![ten](cid:10)",
+        &two_inlines,
+        None,
+    );
     sent_payloads.write().unwrap().clear();
     graph
         .send_mail(&OutgoingMail {
@@ -1405,8 +1410,7 @@ async fn regression_outlook_outlook_13_prevents_duplicate_inline_images() {
         let payloads = sent_payloads.read().unwrap();
         let html = payloads[0]["message"]["body"]["content"].as_str().unwrap();
         assert_eq!(
-            html,
-            "<p><img src=\"cid:alpha-one@contoso\"><img src=\"cid:beta-ten@contoso\"></p>",
+            html, "<p><img src=\"cid:alpha-one@contoso\"><img src=\"cid:beta-ten@contoso\"></p>",
             "raw HTML cid:1 must not corrupt cid:10"
         );
     }

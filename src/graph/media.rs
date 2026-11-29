@@ -282,30 +282,53 @@ mod tests {
     #[test]
     fn test_should_send_bearer_origin_guard() {
         let base = "https://graph.microsoft.com/v1.0";
-        assert!(should_send_bearer(base, "/me/messages/1/attachments/a/$value"));
+        assert!(should_send_bearer(
+            base,
+            "/me/messages/1/attachments/a/$value"
+        ));
         assert!(should_send_bearer(
             base,
             "https://graph.microsoft.com/v1.0/me/messages"
         ));
-        assert!(should_send_bearer(base, "https://cdn.microsoft.com/file.bin"));
+        assert!(should_send_bearer(
+            base,
+            "https://cdn.microsoft.com/file.bin"
+        ));
         assert!(!should_send_bearer(base, "https://evil.example.com/steal"));
         assert!(!should_send_bearer(base, "//evil.example.com/x.png"));
-        assert!(!should_send_bearer(base, "http://graph.microsoft.com/v1.0/me"));
+        assert!(!should_send_bearer(
+            base,
+            "http://graph.microsoft.com/v1.0/me"
+        ));
 
         let mock_base = "http://127.0.0.1:4567/v1.0";
-        assert!(should_send_bearer(mock_base, "http://127.0.0.1:4567/files/a.bin"));
-        assert!(should_send_bearer(mock_base, "http://localhost:4567/files/a.bin"));
-        assert!(!should_send_bearer(mock_base, "http://127.0.0.1:9999/files/a.bin"));
+        assert!(should_send_bearer(
+            mock_base,
+            "http://127.0.0.1:4567/files/a.bin"
+        ));
+        assert!(should_send_bearer(
+            mock_base,
+            "http://localhost:4567/files/a.bin"
+        ));
+        assert!(!should_send_bearer(
+            mock_base,
+            "http://127.0.0.1:9999/files/a.bin"
+        ));
     }
 
     #[test]
     fn test_sniff_image_extension_and_guess_mime_type() {
-        let jpeg_hdr = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 0x01];
+        let jpeg_hdr = [
+            0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 0x01,
+        ];
         assert_eq!(sniff_image_extension(&jpeg_hdr), Some("jpg"));
         let png_hdr = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
         assert_eq!(sniff_image_extension(&png_hdr), Some("png"));
         assert_eq!(sniff_image_extension(b"plain text"), None);
-        assert_eq!(guess_mime_type(Path::new("deck.pptx")), "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+        assert_eq!(
+            guess_mime_type(Path::new("deck.pptx")),
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        );
         assert_eq!(guess_mime_type(Path::new("photo.PNG")), "image/png");
     }
 }

@@ -68,9 +68,8 @@ fn make_test_app() -> (AppState, UiState) {
 }
 
 fn make_event_at(id: &str, start: chrono::DateTime<chrono::Utc>) -> CalendarEvent {
-    let fmt = |t: chrono::DateTime<chrono::Utc>| {
-        t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-    };
+    let fmt =
+        |t: chrono::DateTime<chrono::Utc>| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     CalendarEvent {
         id: id.into(),
         subject: id.into(),
@@ -122,28 +121,39 @@ async fn older_pages_extend_folder_and_survive_new_mail_at_the_head() {
         // Equal timestamps exercise SQLite's ID tie-breaker at the history boundary.
         make_mail(&id, &id, "2026-11-19T08:00:00Z", true, false)
     };
-    app.storage.upsert_mail_messages(&(101..600).map(mail).collect::<Vec<_>>()).unwrap();
+    app.storage
+        .upsert_mail_messages(&(101..600).map(mail).collect::<Vec<_>>())
+        .unwrap();
     app.select_mail_folder(&mut ui, "inbox".into());
     assert_eq!(app.mail_messages.len(), 150);
 
-    for (rows, expected_selected, has_more) in [
-        (51..101, "m450", true),
-        (1..51, "m100", false),
-    ] {
+    for (rows, expected_selected, has_more) in [(51..101, "m450", true), (1..51, "m100", false)] {
         let last_row = app.mail_messages.len() - 1;
         app.select_mail_row(&mut ui, last_row);
         assert_eq!(app.active_mail_id.as_deref(), Some(expected_selected));
         assert!(app.loading_older_mail);
-        app.handle_core_event(&mut ui, CoreEvent::MailMessagesUpdated {
-            folder_id: "inbox".into(), messages: vec![], notify_candidate: None,
-        });
+        app.handle_core_event(
+            &mut ui,
+            CoreEvent::MailMessagesUpdated {
+                folder_id: "inbox".into(),
+                messages: vec![],
+                notify_candidate: None,
+            },
+        );
         assert!(app.loading_older_mail);
 
-        app.storage.upsert_mail_messages(&rows.map(mail).collect::<Vec<_>>()).unwrap();
+        app.storage
+            .upsert_mail_messages(&rows.map(mail).collect::<Vec<_>>())
+            .unwrap();
         let seq = app.mail_history_seq;
-        app.handle_core_event(&mut ui, CoreEvent::MailHistoryPageFinished {
-            folder_id: "inbox".into(), has_more: Some(has_more), seq,
-        });
+        app.handle_core_event(
+            &mut ui,
+            CoreEvent::MailHistoryPageFinished {
+                folder_id: "inbox".into(),
+                has_more: Some(has_more),
+                seq,
+            },
+        );
         assert!(!app.loading_older_mail);
         assert_eq!(ui.mail_list_scroll.selected_idx, Some(last_row));
         assert_eq!(app.active_mail_id.as_deref(), Some(expected_selected));
@@ -153,18 +163,28 @@ async fn older_pages_extend_folder_and_survive_new_mail_at_the_head() {
     app.select_mail_row(&mut ui, 549);
     assert_eq!(app.active_mail_id.as_deref(), Some("m050"));
     app.storage.upsert_mail_messages(&[mail(600)]).unwrap();
-    app.handle_core_event(&mut ui, CoreEvent::MailMessagesUpdated {
-        folder_id: "inbox".into(), messages: vec![], notify_candidate: None,
-    });
+    app.handle_core_event(
+        &mut ui,
+        CoreEvent::MailMessagesUpdated {
+            folder_id: "inbox".into(),
+            messages: vec![],
+            notify_candidate: None,
+        },
+    );
     assert_eq!(app.mail_messages.len(), 551);
     assert_eq!(app.active_mail_id.as_deref(), Some("m050"));
     assert_eq!(ui.mail_list_scroll.selected_idx, Some(550));
 
     // An exhausted Graph cursor still allows paging through the remaining local rows.
     let seq = app.mail_history_seq;
-    app.handle_core_event(&mut ui, CoreEvent::MailHistoryPageFinished {
-        folder_id: "inbox".into(), has_more: Some(false), seq,
-    });
+    app.handle_core_event(
+        &mut ui,
+        CoreEvent::MailHistoryPageFinished {
+            folder_id: "inbox".into(),
+            has_more: Some(false),
+            seq,
+        },
+    );
     assert_eq!(app.mail_messages.len(), 600);
     assert!(app.mail_oldest_reached);
 }
@@ -176,7 +196,9 @@ async fn mail_thread_grouping_and_optimistic_triage() {
     let m2 = make_mail("m2", "conv-A", "2026-11-19T10:00:00Z", false, false);
     let m3 = make_mail("m3", "conv-B", "2026-11-19T09:00:00Z", false, true);
     app.mail_messages = vec![m1, m2, m3];
-    app.storage.upsert_mail_messages(&app.mail_messages).unwrap();
+    app.storage
+        .upsert_mail_messages(&app.mail_messages)
+        .unwrap();
 
     // Thread grouping ON -> 2 rows (conv-A with count 2, conv-B with count 1)
     ui.group_threads = true;
@@ -311,8 +333,7 @@ fn jump_to_search_hit_preserves_pinned_mail_across_updates_and_triggers_hydratio
 
     let mut saw_hydrate_old = false;
     while let Ok(cmd) = cmd_rx.try_recv() {
-        if matches!(cmd, SyncCommand::HydrateMessage { ref message_id } if message_id == "m-old")
-        {
+        if matches!(cmd, SyncCommand::HydrateMessage { ref message_id } if message_id == "m-old") {
             saw_hydrate_old = true;
         }
     }
@@ -350,7 +371,8 @@ fn jump_to_search_hit_preserves_pinned_mail_across_updates_and_triggers_hydratio
     hydrated.body_plain = "Full older body".into();
     app.handle_core_event(&mut ui, CoreEvent::MailMessageHydrated(Box::new(hydrated)));
     assert_eq!(
-        app.active_mail().map(|m| (m.body_loaded, m.body_plain.as_str())),
+        app.active_mail()
+            .map(|m| (m.body_loaded, m.body_plain.as_str())),
         Some((true, "Full older body"))
     );
     assert_eq!(
@@ -390,10 +412,7 @@ fn bootstrap_and_folders_updated_resolve_inbox_and_hydrate_cached_active_mail() 
         unread_item_count: 1,
         total_item_count: 1,
     };
-    app.handle_core_event(
-        &mut ui,
-        CoreEvent::MailFoldersUpdated(vec![inbox_folder]),
-    );
+    app.handle_core_event(&mut ui, CoreEvent::MailFoldersUpdated(vec![inbox_folder]));
 
     assert_eq!(app.active_folder_id, "f-inbox-real");
     let mut hydrated_req = false;
@@ -508,21 +527,18 @@ fn summary_list_lazy_loads_displayed_conversation_and_expanded_messages() {
         ])
         .unwrap();
 
-    let mut t1_unhydrated =
-        make_mail("m-t1", "conv-thread", "2026-11-19T08:00:00Z", true, false);
+    let mut t1_unhydrated = make_mail("m-t1", "conv-thread", "2026-11-19T08:00:00Z", true, false);
     t1_unhydrated.folder_id = Some("f-inbox".into());
     t1_unhydrated.body_loaded = false;
     t1_unhydrated.body_html.clear();
     t1_unhydrated.body_plain.clear();
 
-    let mut t2_local =
-        make_mail("m-t2", "conv-thread", "2026-11-19T09:00:00Z", true, false);
+    let mut t2_local = make_mail("m-t2", "conv-thread", "2026-11-19T09:00:00Z", true, false);
     t2_local.folder_id = Some("f-inbox".into());
     t2_local.body_html = "<p>Local middle body</p>".into();
     t2_local.body_plain = "Local middle body".into();
 
-    let mut t3_latest =
-        make_mail("m-t3", "conv-thread", "2026-11-19T11:00:00Z", false, true);
+    let mut t3_latest = make_mail("m-t3", "conv-thread", "2026-11-19T11:00:00Z", false, true);
     t3_latest.folder_id = Some("f-inbox".into());
     t3_latest.body_html = "<p>Latest thread body</p>".into();
     t3_latest.body_plain = "Latest thread body".into();
@@ -579,12 +595,14 @@ fn summary_list_lazy_loads_displayed_conversation_and_expanded_messages() {
     app.sync_displayed_mail_details(true, true);
     let mut requested_t1 = false;
     while let Ok(cmd) = cmd_rx.try_recv() {
-        if matches!(cmd, SyncCommand::HydrateMessage { ref message_id } if message_id == "m-t1")
-        {
+        if matches!(cmd, SyncCommand::HydrateMessage { ref message_id } if message_id == "m-t1") {
             requested_t1 = true;
         }
     }
-    assert!(requested_t1, "unhydrated expanded message must request Graph hydration");
+    assert!(
+        requested_t1,
+        "unhydrated expanded message must request Graph hydration"
+    );
 
     // Hydrating m-t1 caches full body in mail_detail_cache while mail_messages stays summary-only
     let mut t1_full = make_mail("m-t1", "conv-thread", "2026-11-19T08:00:00Z", true, false);
@@ -608,8 +626,7 @@ fn summary_list_lazy_loads_displayed_conversation_and_expanded_messages() {
     );
 
     // Background hydration of an undisplayed message must NOT retain its body in RAM
-    let mut other_full =
-        make_mail("m-other", "conv-other", "2026-11-19T10:00:00Z", true, false);
+    let mut other_full = make_mail("m-other", "conv-other", "2026-11-19T10:00:00Z", true, false);
     other_full.folder_id = Some("f-inbox".into());
     other_full.body_html = "<p>Prefetched undisplayed body</p>".into();
     app.handle_core_event(
@@ -648,7 +665,10 @@ fn summary_list_lazy_loads_displayed_conversation_and_expanded_messages() {
     assert_eq!(app.mail_messages.len(), 1);
     assert_eq!(app.mail_messages[0].id, "m-t3");
     assert!(app.mail_messages[0].body_html.is_empty());
-    assert_eq!(app.active_mail().unwrap().body_html, "<p>Latest thread body</p>");
+    assert_eq!(
+        app.active_mail().unwrap().body_html,
+        "<p>Latest thread body</p>"
+    );
 
     app.select_mail_folder(&mut ui, VIRTUAL_FLAGGED_FOLDER.into());
     assert_eq!(app.mail_messages.len(), 1);
@@ -695,12 +715,24 @@ fn summary_detail_cache_invalidates_and_stays_consistent_on_edits_and_sync() {
 
     // Read & flag toggles update summary list, detail cache, and SQLite together
     app.toggle_mail_read(&mut ui);
-    assert!(app.mail_messages.iter().find(|m| m.id == "m2").unwrap().is_read);
+    assert!(
+        app.mail_messages
+            .iter()
+            .find(|m| m.id == "m2")
+            .unwrap()
+            .is_read
+    );
     assert!(app.active_mail().unwrap().is_read);
     assert!(app.storage.get_mail_message("m2").unwrap().unwrap().is_read);
 
     app.toggle_mail_flag(&mut ui);
-    assert!(app.mail_messages.iter().find(|m| m.id == "m2").unwrap().flagged);
+    assert!(
+        app.mail_messages
+            .iter()
+            .find(|m| m.id == "m2")
+            .unwrap()
+            .flagged
+    );
     assert!(app.active_mail().unwrap().flagged);
     assert!(app.storage.get_mail_message("m2").unwrap().unwrap().flagged);
 
@@ -719,7 +751,10 @@ fn summary_detail_cache_invalidates_and_stays_consistent_on_edits_and_sync() {
         },
     );
     assert!(app.mail_messages.iter().all(|m| m.body_html.is_empty()));
-    assert_eq!(app.active_mail().unwrap().body_html, "<p>Body m2 edited</p>");
+    assert_eq!(
+        app.active_mail().unwrap().body_html,
+        "<p>Body m2 edited</p>"
+    );
 
     // Archiving removes old detail and lazily loads next message
     app.archive_selected_mail(&mut ui);
@@ -1049,7 +1084,10 @@ async fn tui_move_replaces_old_id_and_real_folder_and_empty_updates_work() {
             saw_hydrate = true;
         }
     }
-    assert!(saw_hydrate, "invalidated message must trigger HydrateMessage");
+    assert!(
+        saw_hydrate,
+        "invalidated message must trigger HydrateMessage"
+    );
 
     // Deleting last message remotely empties TUI list on MailMessagesUpdated
     app.storage
@@ -1161,7 +1199,10 @@ fn listed_ids(app: &AppState) -> Vec<&str> {
 }
 
 fn cached_folder(app: &AppState, id: &str) -> Option<String> {
-    app.storage.get_mail_message(id).unwrap().and_then(|m| m.folder_id)
+    app.storage
+        .get_mail_message(id)
+        .unwrap()
+        .and_then(|m| m.folder_id)
 }
 
 #[tokio::test]
@@ -1194,14 +1235,19 @@ async fn failed_move_keeps_completed_moves_and_restores_the_rest() {
         "f-archive".into(),
         "Archive".into(),
     );
-    assert!(app.mail_messages.is_empty(), "optimistic removal of all three");
+    assert!(
+        app.mail_messages.is_empty(),
+        "optimistic removal of all three"
+    );
 
     let moved = next_ui_msg(&mut ui_rx).await;
     assert!(matches!(moved, UiMsg::MailMoved { ref moves } if moves.len() == 1));
     app.handle_ui_msg(&mut ui, moved);
     let failure = next_ui_msg(&mut ui_rx).await;
     match &failure {
-        UiMsg::MailMoveFailed { restored, label, .. } => {
+        UiMsg::MailMoveFailed {
+            restored, label, ..
+        } => {
             assert_eq!(label, "Move email");
             let ids: Vec<&str> = restored.iter().map(|m| m.id.as_str()).collect();
             assert_eq!(ids, ["m-b", "m-c"]);
@@ -1211,9 +1257,15 @@ async fn failed_move_keeps_completed_moves_and_restores_the_rest() {
     app.handle_ui_msg(&mut ui, failure);
 
     assert_eq!(listed_ids(&app), ["m-b", "m-c"]);
-    assert!(app.active_mail_id.is_some(), "the emptied list gets a selection back");
+    assert!(
+        app.active_mail_id.is_some(),
+        "the emptied list gets a selection back"
+    );
     assert!(app.storage.get_mail_message("m-a").unwrap().is_none());
-    assert_eq!(cached_folder(&app, "m-a-moved").as_deref(), Some("f-archive"));
+    assert_eq!(
+        cached_folder(&app, "m-a-moved").as_deref(),
+        Some("f-archive")
+    );
     assert_eq!(cached_folder(&app, "m-b").as_deref(), Some("f-inbox"));
     assert_eq!(cached_folder(&app, "m-c").as_deref(), Some("f-inbox"));
 }
@@ -1244,21 +1296,38 @@ async fn failed_read_and_flag_toggles_are_rolled_back() {
     let state = |app: &AppState| {
         let listed = app.mail_messages.iter().find(|m| m.id == "m-a").unwrap();
         let cached = app.storage.get_mail_message("m-a").unwrap().unwrap();
-        ((listed.is_read, listed.flagged), (cached.is_read, cached.flagged))
+        (
+            (listed.is_read, listed.flagged),
+            (cached.is_read, cached.flagged),
+        )
     };
     assert_eq!(state(&app), ((false, false), (false, false)));
 
     app.toggle_mail_read(&mut ui);
     assert_eq!(state(&app).0, (true, false), "optimistic toggle");
     let failure = next_ui_msg(&mut ui_rx).await;
-    assert!(matches!(failure, UiMsg::MailFlagReverted { is_read: Some(false), flagged: None, .. }));
+    assert!(matches!(
+        failure,
+        UiMsg::MailFlagReverted {
+            is_read: Some(false),
+            flagged: None,
+            ..
+        }
+    ));
     app.handle_ui_msg(&mut ui, failure);
     assert_eq!(state(&app), ((false, false), (false, false)));
 
     app.toggle_mail_flag(&mut ui);
     assert_eq!(state(&app).0, (false, true), "optimistic toggle");
     let failure = next_ui_msg(&mut ui_rx).await;
-    assert!(matches!(failure, UiMsg::MailFlagReverted { is_read: None, flagged: Some(false), .. }));
+    assert!(matches!(
+        failure,
+        UiMsg::MailFlagReverted {
+            is_read: None,
+            flagged: Some(false),
+            ..
+        }
+    ));
     app.handle_ui_msg(&mut ui, failure);
     assert_eq!(state(&app), ((false, false), (false, false)));
 }
@@ -1405,12 +1474,7 @@ fn tab_switch_virtual_folders_compose_contacts_and_open_only_hydration() {
 
 #[tokio::test]
 async fn regression_outlook_outlook_14_removes_sent_draft_from_sqlite_and_ui() {
-    use axum::{
-        extract::Path as AxumPath,
-        http::StatusCode,
-        routing::post,
-        Json, Router,
-    };
+    use axum::{extract::Path as AxumPath, http::StatusCode, routing::post, Json, Router};
     use std::sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         Mutex,
@@ -1619,7 +1683,10 @@ async fn regression_outlook_outlook_14_removes_sent_draft_from_sqlite_and_ui() {
     // Open Drafts folder and populate search results containing draft-a
     app.select_mail_folder(&mut ui, "f-drafts".into());
     assert_eq!(app.mail_messages.len(), 2);
-    app.search_results = app.storage.search_mail("AlphaDraftToken", None, 10).unwrap();
+    app.search_results = app
+        .storage
+        .search_mail("AlphaDraftToken", None, 10)
+        .unwrap();
     assert_eq!(app.search_results.len(), 1);
     assert_eq!(app.search_results[0].id, "draft-a");
 
@@ -1642,7 +1709,11 @@ async fn regression_outlook_outlook_14_removes_sent_draft_from_sqlite_and_ui() {
         .stored_compose_key(&compose_a.mode.draft_key(), &compose_a.compose_id)
         .expect("draft-a must stay in draft_store for re-editing");
     assert!(
-        !app.draft_store.get_mail(&key_a).unwrap().synced.send_pending,
+        !app.draft_store
+            .get_mail(&key_a)
+            .unwrap()
+            .synced
+            .send_pending,
         "failed send must clear send_pending so draft-a can be edited and resent"
     );
 
@@ -1677,10 +1748,7 @@ async fn regression_outlook_outlook_14_removes_sent_draft_from_sqlite_and_ui() {
     let ui_draft_ids: Vec<&str> = app.mail_messages.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(ui_draft_ids, vec!["draft-b"]);
     assert_eq!(app.active_mail_id.as_deref(), Some("draft-b"));
-    assert_eq!(
-        app.active_mail().map(|m| m.id.as_str()),
-        Some("draft-b")
-    );
+    assert_eq!(app.active_mail().map(|m| m.id.as_str()), Some("draft-b"));
     assert!(
         app.storage
             .search_mail("AlphaDraftToken", None, 10)
@@ -1808,15 +1876,19 @@ async fn regression_outlook_outlook_07_smart_folder_delete_does_not_reinsert() {
 
     let mut u1 = make_mail("m-unread-del", "c-u1", "2026-11-21T10:00:00Z", false, false);
     u1.folder_id = Some("f-inbox".into());
-    let mut u2 = make_mail("m-unread-keep", "c-u2", "2026-11-21T09:00:00Z", false, false);
+    let mut u2 = make_mail(
+        "m-unread-keep",
+        "c-u2",
+        "2026-11-21T09:00:00Z",
+        false,
+        false,
+    );
     u2.folder_id = Some("f-inbox".into());
     let mut f1 = make_mail("m-flagged-del", "c-f1", "2026-11-21T08:00:00Z", true, true);
     f1.folder_id = Some("f-inbox".into());
     let mut f2 = make_mail("m-flagged-keep", "c-f2", "2026-11-21T07:00:00Z", true, true);
     f2.folder_id = Some("f-inbox".into());
-    app.storage
-        .upsert_mail_messages(&[u1, u2, f1, f2])
-        .unwrap();
+    app.storage.upsert_mail_messages(&[u1, u2, f1, f2]).unwrap();
 
     // 1. Control: delete request failure preserves original selection and badges
     app.select_mail_folder(&mut ui, VIRTUAL_UNREAD_FOLDER.into());
@@ -1882,8 +1954,7 @@ async fn regression_outlook_outlook_07_smart_folder_delete_does_not_reinsert() {
 
     // Re-enter Unread smart folder: deleted item still excluded
     app.select_mail_folder(&mut ui, VIRTUAL_UNREAD_FOLDER.into());
-    let unread_ids_reenter: Vec<&str> =
-        app.mail_messages.iter().map(|m| m.id.as_str()).collect();
+    let unread_ids_reenter: Vec<&str> = app.mail_messages.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(
         unread_ids_reenter,
         vec!["m-unread-keep"],
@@ -1906,8 +1977,7 @@ async fn regression_outlook_outlook_07_smart_folder_delete_does_not_reinsert() {
         .unwrap();
     app.handle_ui_msg(&mut ui, moved_flag_msg);
 
-    let flagged_ids_after: Vec<&str> =
-        app.mail_messages.iter().map(|m| m.id.as_str()).collect();
+    let flagged_ids_after: Vec<&str> = app.mail_messages.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(flagged_ids_after, vec!["m-flagged-keep"]);
     assert_eq!(app.active_mail_id.as_deref(), Some("m-flagged-keep"));
     assert_eq!(
@@ -1916,8 +1986,7 @@ async fn regression_outlook_outlook_07_smart_folder_delete_does_not_reinsert() {
     );
 
     app.select_mail_folder(&mut ui, VIRTUAL_FLAGGED_FOLDER.into());
-    let flagged_ids_reenter: Vec<&str> =
-        app.mail_messages.iter().map(|m| m.id.as_str()).collect();
+    let flagged_ids_reenter: Vec<&str> = app.mail_messages.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(flagged_ids_reenter, vec!["m-flagged-keep"]);
     assert_eq!(app.active_mail_id.as_deref(), Some("m-flagged-keep"));
     assert_eq!(
@@ -2375,7 +2444,12 @@ fn calendar_and_todo_optimistic_rollback_and_delete_selection_clamp() {
 
     app.active_todo_task_id = Some("t1".into());
     app.toggle_todo_completed(&mut ui);
-    assert!(app.todo_tasks.iter().find(|t| t.id == "t1").unwrap().is_completed());
+    assert!(app
+        .todo_tasks
+        .iter()
+        .find(|t| t.id == "t1")
+        .unwrap()
+        .is_completed());
     app.handle_ui_msg(
         &mut ui,
         UiMsg::TodoTaskToggleFailed {
@@ -2383,7 +2457,12 @@ fn calendar_and_todo_optimistic_rollback_and_delete_selection_clamp() {
             error: "500".into(),
         },
     );
-    assert!(!app.todo_tasks.iter().find(|t| t.id == "t1").unwrap().is_completed());
+    assert!(!app
+        .todo_tasks
+        .iter()
+        .find(|t| t.id == "t1")
+        .unwrap()
+        .is_completed());
 }
 
 #[tokio::test]

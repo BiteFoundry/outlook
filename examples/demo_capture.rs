@@ -36,11 +36,8 @@ use outlook_cli::{
         app::{AppState, CalendarRangeFilter, Focus, UiState},
         nav_pane::{TAB_CALENDAR, TAB_MAIL, TAB_TASKS},
         overlays::{
-            command_palette::CommandPalette,
-            links::LinkExtractorOverlay,
-            mail_compose::MailComposeOverlay,
-            settings::SettingsState,
-            Overlay,
+            command_palette::CommandPalette, links::LinkExtractorOverlay,
+            mail_compose::MailComposeOverlay, settings::SettingsState, Overlay,
         },
         theme::Theme,
     },
@@ -904,8 +901,12 @@ fn main() {
     compose.body.load_text(
         "Approved from Platform SRE!\n\nAttached the final latency summary and rollback checklist.\nPromoting to 100% at 14:00 UTC.",
     );
-    compose.attachments.push(PathBuf::from("/workspace/acme-platform/v24-load-test.pdf"));
-    compose.attachments.push(PathBuf::from("/workspace/acme-platform/latency-p99.png"));
+    compose
+        .attachments
+        .push(PathBuf::from("/workspace/acme-platform/v24-load-test.pdf"));
+    compose
+        .attachments
+        .push(PathBuf::from("/workspace/acme-platform/latency-p99.png"));
     compose.field = 4;
     compose.suggestion_dismissed = true;
     ui.push_overlay(Overlay::mail_compose(compose));

@@ -32,8 +32,8 @@ use crate::ui::{
         attachments::AttachmentsState, command_palette::CommandPalette, confirm::ConfirmDialog,
         context_menu::ContextMenu, event_form::EventFormOverlay, file_picker::FilePickerOverlay,
         folder_picker::FolderPickerOverlay, html_preview::HtmlPreviewOverlay,
-        image_preview::ImagePreviewOverlay,
-        links::LinkExtractorOverlay, mail_compose::MailComposeOverlay, path_input::PathInputState,
+        image_preview::ImagePreviewOverlay, links::LinkExtractorOverlay,
+        mail_compose::MailComposeOverlay, path_input::PathInputState,
         quick_input::QuickInputOverlay, search::SearchOverlay, settings::SettingsState,
     },
 };
@@ -386,7 +386,10 @@ const HELP_SECTIONS: [(&str, &[(&str, &str)]); 4] = [
             ("1 / 2 / 3 · Alt+1..3", "Switch Mail / Calendar / Tasks"),
             ("Ctrl+K", "Omni-Switcher (>cmd #folder @contact /search)"),
             ("/ / Ctrl+F", "Search mail (FTS5 local + Graph remote)"),
-            ("Tab / Enter / Esc", "Move focus Folders <-> List <-> Reader"),
+            (
+                "Tab / Enter / Esc",
+                "Move focus Folders <-> List <-> Reader",
+            ),
             ("j / k · ↑ / ↓", "Move selection / scroll reading pane"),
             ("← / → / Space (Folders)", "Collapse / expand folder tree"),
             ("Space / PgDn / PgUp", "Page-scroll reading pane from list"),
@@ -400,7 +403,10 @@ const HELP_SECTIONS: [(&str, &[(&str, &str)]); 4] = [
             ("c", "Compose new email"),
             ("r / R / f", "Reply / Reply All / Forward"),
             ("e / Del / #", "Archive / Delete email"),
-            ("u (List / Read) / g", "Toggle Read/Unread (List) / Links (Read) / Flag"),
+            (
+                "u (List / Read) / g",
+                "Toggle Read/Unread (List) / Links (Read) / Flag",
+            ),
             ("H / h", "Interactive HTML preview / toggle inline hrefs"),
             ("m", "Move email to folder"),
             ("t / F / U", "Thread grouping / Focused / Unread filter"),
@@ -414,9 +420,15 @@ const HELP_SECTIONS: [(&str, &[(&str, &str)]); 4] = [
         &[
             ("c / C", "Resume composition / start a separate draft"),
             ("Ctrl+Enter / Alt+Enter", "Send email"),
-            ("Tab / Enter (To/Cc/Bcc)", "Insert autocomplete contact chip"),
+            (
+                "Tab / Enter (To/Cc/Bcc)",
+                "Insert autocomplete contact chip",
+            ),
             ("Ctrl+V", "Paste text or clipboard image as PNG"),
-            ("Ctrl+F / Ctrl+A", "Browse & attach file (z for zoxide jump)"),
+            (
+                "Ctrl+F / Ctrl+A",
+                "Browse & attach file (z for zoxide jump)",
+            ),
             ("Ctrl+E", "Edit body in external $EDITOR"),
             ("Ctrl+S", "Save draft (Esc auto-stashes locally)"),
         ],

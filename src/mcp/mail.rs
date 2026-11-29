@@ -5,12 +5,7 @@ use std::path::PathBuf;
 use serde_json::{json, Value};
 
 use crate::{
-    cli,
-    config::AppConfig,
-    graph::GraphClient,
-    models::OutgoingMail,
-    resolver,
-    storage::Storage,
+    cli, config::AppConfig, graph::GraphClient, models::OutgoingMail, resolver, storage::Storage,
 };
 
 use super::{
@@ -59,10 +54,7 @@ fn with_compact_mail_list_metadata(mut payload: Value, compact: bool, tool_name:
     payload
 }
 
-fn project_mail_message_fields(
-    msg: &crate::models::MailMessage,
-    requested: &[String],
-) -> Value {
+fn project_mail_message_fields(msg: &crate::models::MailMessage, requested: &[String]) -> Value {
     let mut out = serde_json::Map::new();
     out.insert("id".into(), json!(msg.id));
     let mut matched_fields: Vec<String> = Vec::new();
@@ -254,14 +246,11 @@ pub(super) async fn handle_list_messages(
             }
             cli::CursorPos::Graph { skip, url } => {
                 if offline {
-                    return Err(
-                        "invalid cursor: this cursor needs online access".to_string()
-                    );
+                    return Err("invalid cursor: this cursor needs online access".to_string());
                 }
                 if !graph.owns_url(&url) {
                     return Err(
-                        "invalid cursor: url is not a Graph URL for this account"
-                            .to_string(),
+                        "invalid cursor: url is not a Graph URL for this account".to_string()
                     );
                 }
                 let filtered = map_graph_result(
@@ -329,15 +318,7 @@ pub(super) async fn handle_list_messages(
         let scope = cli::mail_cursor_scope(&fid, unread, flagged, focused);
         with_storage(storage, move |s| {
             cli::load_cached_mail_list(
-                s,
-                &fid,
-                unread,
-                flagged,
-                focused,
-                limit,
-                !compact,
-                None,
-                &scope,
+                s, &fid, unread, flagged, focused, limit, !compact, None, &scope,
             )
         })
         .await
@@ -374,12 +355,8 @@ pub(super) async fn handle_list_messages(
                 {
                     Some(new_folder) => {
                         resolved = new_folder;
-                        let new_scope = cli::mail_cursor_scope(
-                            &resolved.id,
-                            unread,
-                            flagged,
-                            focused,
-                        );
+                        let new_scope =
+                            cli::mail_cursor_scope(&resolved.id, unread, flagged, focused);
                         map_graph_result(
                             graph,
                             graph
@@ -406,7 +383,9 @@ pub(super) async fn handle_list_messages(
                 }
             }
             Err(err) => {
-                return Err(map_graph_result(graph, Err::<(), _>(err)).await.unwrap_err());
+                return Err(map_graph_result(graph, Err::<(), _>(err))
+                    .await
+                    .unwrap_err());
             }
         };
         let matched = filtered.matched;
@@ -431,69 +410,57 @@ pub(super) async fn handle_list_messages(
             sync_complete: true,
         }
     } else {
-        let outcome = match crate::sync::sync_mail_folder_for_listing(
-            &resolved.id,
-            graph,
-            storage,
-            limit,
-        )
-        .await
-        {
-            Ok(o) => o,
-            Err(err) if resolver::is_graph_not_found_error(&err) => {
-                match map_graph_result(
-                    graph,
-                    resolver::refresh_mail_folder_after_not_found(
+        let outcome =
+            match crate::sync::sync_mail_folder_for_listing(&resolved.id, graph, storage, limit)
+                .await
+            {
+                Ok(o) => o,
+                Err(err) if resolver::is_graph_not_found_error(&err) => {
+                    match map_graph_result(
                         graph,
-                        storage,
-                        &folder,
-                        &resolved.id,
-                    )
-                    .await,
-                )
-                .await?
-                {
-                    Some(new_folder) => {
-                        resolved = new_folder;
-                        map_graph_result(
+                        resolver::refresh_mail_folder_after_not_found(
                             graph,
-                            crate::sync::sync_mail_folder_for_listing(
-                                &resolved.id,
-                                graph,
-                                storage,
-                                limit,
-                            )
-                            .await,
+                            storage,
+                            &folder,
+                            &resolved.id,
                         )
-                        .await?
-                    }
-                    None => {
-                        return Err(map_graph_result(graph, Err::<(), _>(err))
-                            .await
-                            .unwrap_err());
+                        .await,
+                    )
+                    .await?
+                    {
+                        Some(new_folder) => {
+                            resolved = new_folder;
+                            map_graph_result(
+                                graph,
+                                crate::sync::sync_mail_folder_for_listing(
+                                    &resolved.id,
+                                    graph,
+                                    storage,
+                                    limit,
+                                )
+                                .await,
+                            )
+                            .await?
+                        }
+                        None => {
+                            return Err(map_graph_result(graph, Err::<(), _>(err))
+                                .await
+                                .unwrap_err());
+                        }
                     }
                 }
-            }
-            Err(err) => {
-                return Err(map_graph_result(graph, Err::<(), _>(err)).await.unwrap_err());
-            }
-        };
+                Err(err) => {
+                    return Err(map_graph_result(graph, Err::<(), _>(err))
+                        .await
+                        .unwrap_err());
+                }
+            };
         let fid = outcome.folder_id;
         let sync_complete = outcome.complete;
         let scope = cli::mail_cursor_scope(&fid, false, false, false);
         let mut page = with_storage(storage, move |s| {
             cli::record_cli_sync_cursor(s, &format!("cli:mail:{fid}"));
-            cli::load_cached_mail_list(
-                s,
-                &fid,
-                false,
-                false,
-                false,
-                limit,
-                !compact,
-                None,
-                &scope,
-            )
+            cli::load_cached_mail_list(s, &fid, false, false, false, limit, !compact, None, &scope)
         })
         .await
         .map_err(format_error)?;
@@ -535,8 +502,7 @@ pub(super) async fn handle_get_message(
             .map_err(format_error)?
             .ok_or_else(|| format!("mail message not found in cache: {message_id}"))?
     } else {
-        let fetched =
-            map_graph_result(graph, graph.get_mail_message(&message_id).await).await?;
+        let fetched = map_graph_result(graph, graph.get_mail_message(&message_id).await).await?;
         let fetched_clone = fetched.clone();
         let _ = with_storage(storage, move |s| {
             s.upsert_mail_messages(std::slice::from_ref(&fetched_clone))
@@ -559,10 +525,7 @@ pub(super) async fn handle_get_message(
     }
 }
 
-pub(super) async fn handle_send_mail(
-    graph: &GraphClient,
-    args: Args<'_>,
-) -> Result<Value, String> {
+pub(super) async fn handle_send_mail(graph: &GraphClient, args: Args<'_>) -> Result<Value, String> {
     let to = args.required_str_array("to")?;
     let subject = args.required_str("subject")?;
     let body = args.required_text("body")?;
@@ -581,7 +544,10 @@ pub(super) async fn handle_send_mail(
         .collect();
     for path in &attachments {
         if !path.is_file() {
-            return Err(format!("attachment file does not exist: {}", path.display()));
+            return Err(format!(
+                "attachment file does not exist: {}",
+                path.display()
+            ));
         }
     }
     let save_to_sent_items = args.optional_bool("save_to_sent_items")?.unwrap_or(true);
@@ -699,8 +665,7 @@ pub(super) async fn handle_update_message(
         .or(args.optional_str("move_to_folder")?);
     if is_read.is_none() && flagged.is_none() && dest_folder.is_none() {
         return Err(
-            "at least one of is_read, flagged, or destination_folder must be provided"
-                .to_string(),
+            "at least one of is_read, flagged, or destination_folder must be provided".to_string(),
         );
     }
 
@@ -734,13 +699,8 @@ pub(super) async fn handle_update_message(
             Err(err) if resolver::is_graph_not_found_error(&err) => {
                 match map_graph_result(
                     graph,
-                    resolver::refresh_mail_folder_after_not_found(
-                        graph,
-                        storage,
-                        dest,
-                        &folder.id,
-                    )
-                    .await,
+                    resolver::refresh_mail_folder_after_not_found(graph, storage, dest, &folder.id)
+                        .await,
                 )
                 .await?
                 {
@@ -762,7 +722,9 @@ pub(super) async fn handle_update_message(
                 }
             }
             Err(err) => {
-                return Err(map_graph_result(graph, Err::<(), _>(err)).await.unwrap_err());
+                return Err(map_graph_result(graph, Err::<(), _>(err))
+                    .await
+                    .unwrap_err());
             }
         };
         let moved_clone = moved.clone();
@@ -838,8 +800,7 @@ pub(super) async fn handle_download_attachment(
             .map_err(format_error)?
             .ok_or_else(|| format!("mail message not found in cache: {message_id}"))?
     } else {
-        let fetched =
-            map_graph_result(graph, graph.get_mail_message(&message_id).await).await?;
+        let fetched = map_graph_result(graph, graph.get_mail_message(&message_id).await).await?;
         let fetched_clone = fetched.clone();
         let _ = with_storage(storage, move |s| {
             s.upsert_mail_messages(std::slice::from_ref(&fetched_clone))
@@ -848,9 +809,8 @@ pub(super) async fn handle_download_attachment(
         fetched
     };
 
-    let selected =
-        cli::select_mail_attachment(&mail, attachment_index, attachment.as_deref())
-            .map_err(format_error)?;
+    let selected = cli::select_mail_attachment(&mail, attachment_index, attachment.as_deref())
+        .map_err(format_error)?;
     let downloaded = if offline {
         let _ = cli::load_mail_attachment_bytes(graph, &mail.id, selected, true)
             .await
@@ -912,11 +872,8 @@ pub(super) async fn handle_search_mail(
             }
             None => None,
         };
-        let scope = cli::cursor_scope(&[
-            "search",
-            folder_id.as_deref().unwrap_or(""),
-            query.trim(),
-        ]);
+        let scope =
+            cli::cursor_scope(&["search", folder_id.as_deref().unwrap_or(""), query.trim()]);
         parsed.require_scope(&scope).map_err(format_error)?;
         let cli::CursorPos::Graph { skip, url } = parsed.pos else {
             return Err("invalid cursor: not valid for this command".to_string());
@@ -925,9 +882,7 @@ pub(super) async fn handle_search_mail(
             return Err("invalid cursor: this cursor needs online access".to_string());
         }
         if !graph.owns_url(&url) {
-            return Err(
-                "invalid cursor: url is not a Graph URL for this account".to_string()
-            );
+            return Err("invalid cursor: url is not a Graph URL for this account".to_string());
         }
         let page = map_graph_result(
             graph,
@@ -958,7 +913,11 @@ pub(super) async fn handle_search_mail(
     }
 
     let folder_id = match folder.as_deref() {
-        Some(f) => Some(resolve_mail_folder_mcp(storage, graph, f, offline).await?.id),
+        Some(f) => Some(
+            resolve_mail_folder_mcp(storage, graph, f, offline)
+                .await?
+                .id,
+        ),
         None => None,
     };
 
@@ -972,11 +931,8 @@ pub(super) async fn handle_search_mail(
         .map_err(format_error)?;
         Ok(json!({ "query": query, "hits": hits }))
     } else {
-        let scope = cli::cursor_scope(&[
-            "search",
-            folder_id.as_deref().unwrap_or(""),
-            query.trim(),
-        ]);
+        let scope =
+            cli::cursor_scope(&["search", folder_id.as_deref().unwrap_or(""), query.trim()]);
         let page = map_graph_result(
             graph,
             graph

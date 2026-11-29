@@ -280,7 +280,10 @@ pub fn render_scrolled_lines(
 
 pub fn hyperlinks_enabled() -> bool {
     match std::env::var("OUTLOOK_HYPERLINKS") {
-        Ok(v) => !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no"),
+        Ok(v) => !matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "0" | "false" | "off" | "no"
+        ),
         Err(_) => true,
     }
 }
@@ -341,7 +344,11 @@ pub fn draw_list(
         return;
     }
 
-    let row_height: usize = if ui.density == DensityMode::Cozy { 2 } else { 1 };
+    let row_height: usize = if ui.density == DensityMode::Cozy {
+        2
+    } else {
+        1
+    };
     let total_rows = rows.len();
     let selected_idx = ui
         .mail_list_scroll
@@ -448,8 +455,16 @@ fn draw_list_header(
     );
 
     let folder_title = app.active_folder_display_name();
-    let focused_tag = if ui.focused_only { "[Focused]" } else { "[All]" };
-    let thread_tag = if ui.group_threads { "[Threads]" } else { "[Flat]" };
+    let focused_tag = if ui.focused_only {
+        "[Focused]"
+    } else {
+        "[All]"
+    };
+    let thread_tag = if ui.group_threads {
+        "[Threads]"
+    } else {
+        "[Flat]"
+    };
     let compose_tag = "[+Compose]";
 
     let right_pills = [
@@ -501,9 +516,7 @@ fn is_sent_or_drafts_folder(app: &AppState) -> bool {
         .iter()
         .find(|f| f.id == app.active_folder_id)
         .and_then(|f| f.well_known_name.as_deref())
-        .is_some_and(|w| {
-            w.eq_ignore_ascii_case("sentitems") || w.eq_ignore_ascii_case("drafts")
-        })
+        .is_some_and(|w| w.eq_ignore_ascii_case("sentitems") || w.eq_ignore_ascii_case("drafts"))
 }
 
 fn format_row_correspondent(msg: &MailMessage, is_sent_or_drafts: bool) -> String {
@@ -640,7 +653,11 @@ fn format_compact_row(
     let sender_padded = format!("{sender}{}", " ".repeat(12usize.saturating_sub(sender_w)));
     let subj_max = width.saturating_sub(3 + 12 + 3 + right_w);
     let subj = truncate(msg.effective_subject(), subj_max);
-    let used = 3 + UnicodeWidthStr::width(sender_padded.as_str()) + 3 + UnicodeWidthStr::width(subj.as_str()) + right_w;
+    let used = 3
+        + UnicodeWidthStr::width(sender_padded.as_str())
+        + 3
+        + UnicodeWidthStr::width(subj.as_str())
+        + right_w;
     let pad = width.saturating_sub(used);
 
     Line::from(vec![
@@ -1061,7 +1078,9 @@ fn build_reader_lines_with_selected(
     if latest.importance.eq_ignore_ascii_case("high") {
         subj_spans.push(Span::styled(
             "  ❗High",
-            Style::default().fg(theme.error).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(theme.error)
+                .add_modifier(Modifier::BOLD),
         ));
     }
     if total > 1 {
@@ -1204,8 +1223,7 @@ fn build_reader_lines_with_selected(
             let mut col = 2usize;
             let mut row_has_chip = false;
             for (att_idx, att) in eff_attachments.iter().enumerate() {
-                let is_img =
-                    img_preview::is_image_mime_or_name(&att.content_type, Some(&att.name));
+                let is_img = img_preview::is_image_mime_or_name(&att.content_type, Some(&att.name));
                 let is_html = !is_img
                     && crate::ui::overlays::html_preview::is_html_mime_or_name(
                         &att.content_type,
@@ -1334,12 +1352,9 @@ fn build_reader_lines_with_selected(
                 show_link_urls,
             );
             let has_visible_body = !blocks.is_empty()
-                && body_lines.iter().any(|l| {
-                    l.line
-                        .spans
-                        .iter()
-                        .any(|s| !s.content.trim().is_empty())
-                });
+                && body_lines
+                    .iter()
+                    .any(|l| l.line.spans.iter().any(|s| !s.content.trim().is_empty()));
             if has_visible_body {
                 out.extend(body_lines);
             } else {
@@ -1435,10 +1450,7 @@ fn render_meeting_invite_banner(
                     cont: &p2,
                 },
             ) {
-                let content_w = line
-                    .width()
-                    .saturating_sub(2)
-                    .min(width.saturating_sub(2)) as u16;
+                let content_w = line.width().saturating_sub(2).min(width.saturating_sub(2)) as u16;
                 out.push(RenderedLine::with_inline(
                     line,
                     Some(HitTarget::JoinMeetingUrl),
@@ -1459,11 +1471,7 @@ fn render_meeting_invite_banner(
         .unwrap_or("")
         .to_ascii_lowercase();
     let rsvp_btns = [
-        (
-            "[Accept (a)]",
-            EventRsvpAction::Accept,
-            resp == "accepted",
-        ),
+        ("[Accept (a)]", EventRsvpAction::Accept, resp == "accepted"),
         (
             "[Tentative (y)]",
             EventRsvpAction::TentativelyAccept,
@@ -1508,10 +1516,7 @@ fn render_meeting_invite_banner(
                     cont: &p2,
                 },
             ) {
-                let content_w = line
-                    .width()
-                    .saturating_sub(2)
-                    .min(width.saturating_sub(2)) as u16;
+                let content_w = line.width().saturating_sub(2).min(width.saturating_sub(2)) as u16;
                 out.push(RenderedLine::with_inline(
                     line,
                     Some(target),
@@ -1650,7 +1655,10 @@ fn render_email_blocks(
                 if let Some(bg) = code_bg {
                     let used = UnicodeWidthStr::width(header_trunc.as_str());
                     if used < body_w {
-                        top.push(Span::styled(" ".repeat(body_w - used), Style::default().bg(bg)));
+                        top.push(Span::styled(
+                            " ".repeat(body_w - used),
+                            Style::default().bg(bg),
+                        ));
                     }
                 }
                 out.push(RenderedLine::plain(Line::from(top)));
@@ -1689,7 +1697,10 @@ fn render_email_blocks(
                 ];
                 if let Some(bg) = code_bg {
                     if body_w > 2 {
-                        bot.push(Span::styled(" ".repeat(body_w - 2), Style::default().bg(bg)));
+                        bot.push(Span::styled(
+                            " ".repeat(body_w - 2),
+                            Style::default().bg(bg),
+                        ));
                     }
                 }
                 out.push(RenderedLine::plain(Line::from(bot)));
@@ -1972,9 +1983,7 @@ fn rich_spans_to_styled_spans(
             style = theme.code_style();
         }
         if piece.style.link_url.is_some() {
-            style = style
-                .fg(theme.accent)
-                .add_modifier(Modifier::UNDERLINED);
+            style = style.fg(theme.accent).add_modifier(Modifier::UNDERLINED);
             active_link_label.push_str(&piece.text);
         } else {
             active_link_label.clear();
@@ -1986,9 +1995,7 @@ fn rich_spans_to_styled_spans(
 
         if show_link_urls {
             if let Some(ref url) = piece.style.link_url {
-                let next_same = rich
-                    .get(idx + 1)
-                    .and_then(|n| n.style.link_url.as_deref())
+                let next_same = rich.get(idx + 1).and_then(|n| n.style.link_url.as_deref())
                     == Some(url.as_str());
                 if !next_same {
                     if should_append_inline_href(&active_link_label, url) {
@@ -2403,7 +2410,10 @@ mod tests {
 
         let compact = format_compact_row(&msg, &row, 60, &theme, Style::default(), false, true);
         let compact_str: String = compact.spans.iter().map(|s| s.content.as_ref()).collect();
-        assert!(compact_str.contains("To: Bob"), "compact row was: {compact_str:?}");
+        assert!(
+            compact_str.contains("To: Bob"),
+            "compact row was: {compact_str:?}"
+        );
 
         // Non-sent folder falls back to sender
         let inbox_cozy =
@@ -2591,10 +2601,16 @@ mod tests {
         assert_eq!(app.active_mail_id.as_deref(), Some("m-a"));
         assert_eq!(ui.focus(), Focus::Reader);
         let (jumped, _) = render_reader_text(&mut app, &mut ui);
-        assert!(jumped.contains("ALPHA_BODY_TOKEN"), "search hit must render expanded:\n{jumped}");
+        assert!(
+            jumped.contains("ALPHA_BODY_TOKEN"),
+            "search hit must render expanded:\n{jumped}"
+        );
         assert!(jumped.contains("CHARLIE_BODY_TOKEN"));
         assert!(!jumped.contains("BRAVO_BODY_TOKEN"));
-        assert!(jumped.contains("▸ Alice"), "other older item stays a collapsed header");
+        assert!(
+            jumped.contains("▸ Alice"),
+            "other older item stays a collapsed header"
+        );
 
         // `E` in the reader expands every collapsed older item; open ones show a `▾` fold marker.
         let press_e = |app: &mut AppState, ui: &mut UiState| {
@@ -2612,7 +2628,10 @@ mod tests {
         press_e(&mut app, &mut ui);
         let (expanded, _) = render_reader_text(&mut app, &mut ui);
         assert!(expanded.contains("ALPHA_BODY_TOKEN"));
-        assert!(expanded.contains("BRAVO_BODY_TOKEN"), "E must expand collapsed items:\n{expanded}");
+        assert!(
+            expanded.contains("BRAVO_BODY_TOKEN"),
+            "E must expand collapsed items:\n{expanded}"
+        );
         assert!(expanded.contains("CHARLIE_BODY_TOKEN"));
         assert!(expanded.contains("▾ From: Alice"));
 
@@ -2626,12 +2645,17 @@ mod tests {
 
     #[test]
     fn leaving_mail_keeps_the_layout_reused_on_return_at_the_same_scroll_offset() {
-        use crate::ui::{action::{dispatch, Action}, nav_pane::{TAB_CALENDAR, TAB_MAIL}};
+        use crate::ui::{
+            action::{dispatch, Action},
+            nav_pane::{TAB_CALENDAR, TAB_MAIL},
+        };
 
         let (mut app, mut ui) = make_reader_test_app();
         for i in 0..6 {
             let id = format!("mail-{i}");
-            let body: String = (0..1200).map(|j| format!("<p>Mail {i}, line {j}</p>")).collect();
+            let body: String = (0..1200)
+                .map(|j| format!("<p>Mail {i}, line {j}</p>"))
+                .collect();
             app.mail_messages.push(sample_mail(&id, &id, &body));
             app.select_mail_row(&mut ui, i);
             render_reader_text(&mut app, &mut ui);
@@ -2690,7 +2714,10 @@ mod tests {
         let quoted = r#"<div id="divRplyFwdMsg"><p>OLDER_QUOTED_TEXT</p></div>"#;
         let added = pad(format!("<p>Edited body</p>{quoted}"));
         mail.body_html = added;
-        app.handle_core_event(&mut ui, CoreEvent::MailMessageHydrated(Box::new(mail.clone())));
+        app.handle_core_event(
+            &mut ui,
+            CoreEvent::MailMessageHydrated(Box::new(mail.clone())),
+        );
         let (folded, hitmap) = render_reader_text(&mut app, &mut ui);
         assert!(hitmap.region_of(quote).is_some());
         assert!(!folded.contains("OLDER_QUOTED_TEXT"));
@@ -2747,8 +2774,15 @@ mod tests {
         // Direct plain-text path through `html_in::parse_message_blocks` also keeps 3 lines.
         let mut direct_msg = sample_mail("m-direct-3l", "c-direct-3l", "Line 1\nLine 2\nLine 3");
         direct_msg.meeting_request = None;
-        let direct_lines =
-            build_reader_lines(&[direct_msg], &expanded, &expanded, &theme, 60, None, (24, 8));
+        let direct_lines = build_reader_lines(
+            &[direct_msg],
+            &expanded,
+            &expanded,
+            &theme,
+            60,
+            None,
+            (24, 8),
+        );
         let direct_body: Vec<String> = direct_lines
             .iter()
             .skip_while(|l| !l.line.to_string().contains('─'))
@@ -2837,7 +2871,10 @@ mod tests {
             (4, vec!["Status", "Healthy", "Degraded"]),
             (
                 5,
-                vec!["Notes", "Zero", "packet", "loss", "observed", "Retry", "queue", "draining", "smoothly"],
+                vec![
+                    "Notes", "Zero", "packet", "loss", "observed", "Retry", "queue", "draining",
+                    "smoothly",
+                ],
             ),
         ] {
             for token in expected_tokens {

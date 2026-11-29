@@ -37,7 +37,11 @@ pub(super) async fn cmd_tui(cfg: &mut AppConfig, persona: Persona) -> Result<()>
     tui::run(cfg.clone(), auth, graph, storage).await
 }
 
-pub(super) async fn cmd_login(cfg: &mut AppConfig, opts: LoginOptions, json_out: bool) -> Result<()> {
+pub(super) async fn cmd_login(
+    cfg: &mut AppConfig,
+    opts: LoginOptions,
+    json_out: bool,
+) -> Result<()> {
     let mut config_changed = false;
     if let Some(ref cid) = opts.client_id {
         let trimmed = cid.trim();
@@ -329,7 +333,10 @@ pub(super) async fn cmd_whoami(cfg: &AppConfig, persona: Persona, json_out: bool
 
 /// Configured scopes the current access token does not carry, so `doctor` can tell existing users to
 /// sign in again after the default list grows. Empty when the token exposes no `scp` claim.
-pub(super) fn missing_configured_scopes(configured: &[String], token_scopes: &[String]) -> Vec<String> {
+pub(super) fn missing_configured_scopes(
+    configured: &[String],
+    token_scopes: &[String],
+) -> Vec<String> {
     if token_scopes.is_empty() {
         return Vec::new();
     }

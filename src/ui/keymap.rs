@@ -52,18 +52,58 @@ impl Keymap {
         map.bind(Some(Focus::Overlay), Tab, M::NONE, Action::Tab);
         map.bind(Some(Focus::Overlay), BackTab, M::SHIFT, Action::PrevFocus);
         map.bind(Some(Focus::Overlay), Enter, M::NONE, Action::Activate);
-        map.bind(Some(Focus::Overlay), Enter, M::CONTROL, Action::OverlaySubmit);
+        map.bind(
+            Some(Focus::Overlay),
+            Enter,
+            M::CONTROL,
+            Action::OverlaySubmit,
+        );
         map.bind(Some(Focus::Overlay), Enter, M::ALT, Action::OverlaySubmit);
         map.bind(Some(Focus::Overlay), Enter, M::SHIFT, Action::InsertNewline);
-        map.bind(Some(Focus::Overlay), Char('j'), M::CONTROL, Action::InsertNewline);
-        map.bind(Some(Focus::Overlay), Char('s'), M::CONTROL, Action::SaveDraft);
-        map.bind(Some(Focus::Overlay), Char('a'), M::CONTROL, Action::OpenAttachPicker);
-        map.bind(Some(Focus::Overlay), Char('f'), M::CONTROL, Action::OpenFilePicker);
-        map.bind(Some(Focus::Overlay), Char('e'), M::CONTROL, Action::OpenExternalEditor);
-        map.bind(Some(Focus::Overlay), Char('v'), M::CONTROL, Action::PasteClipboard);
+        map.bind(
+            Some(Focus::Overlay),
+            Char('j'),
+            M::CONTROL,
+            Action::InsertNewline,
+        );
+        map.bind(
+            Some(Focus::Overlay),
+            Char('s'),
+            M::CONTROL,
+            Action::SaveDraft,
+        );
+        map.bind(
+            Some(Focus::Overlay),
+            Char('a'),
+            M::CONTROL,
+            Action::OpenAttachPicker,
+        );
+        map.bind(
+            Some(Focus::Overlay),
+            Char('f'),
+            M::CONTROL,
+            Action::OpenFilePicker,
+        );
+        map.bind(
+            Some(Focus::Overlay),
+            Char('e'),
+            M::CONTROL,
+            Action::OpenExternalEditor,
+        );
+        map.bind(
+            Some(Focus::Overlay),
+            Char('v'),
+            M::CONTROL,
+            Action::PasteClipboard,
+        );
         map.bind(Some(Focus::Overlay), Char('z'), M::CONTROL, Action::Undo);
         map.bind(Some(Focus::Overlay), Char('y'), M::CONTROL, Action::Redo);
-        map.bind(Some(Focus::Overlay), Char('w'), M::CONTROL, Action::DeleteWordBackward);
+        map.bind(
+            Some(Focus::Overlay),
+            Char('w'),
+            M::CONTROL,
+            Action::DeleteWordBackward,
+        );
         map.bind(Some(Focus::Overlay), Backspace, M::NONE, Action::Backspace);
         map.bind(Some(Focus::Overlay), Delete, M::NONE, Action::DeleteForward);
         map.bind(
@@ -116,7 +156,12 @@ impl Keymap {
             map.bind(Some(focus), Char('H'), M::SHIFT, Action::OpenHtmlPreview);
             map.bind(Some(focus), Char('g'), M::NONE, Action::MailToggleFlag);
             map.bind(Some(focus), Char('m'), M::NONE, Action::OpenFolderPicker);
-            map.bind(Some(focus), Char('d'), M::NONE, Action::DownloadLatestAttachment);
+            map.bind(
+                Some(focus),
+                Char('d'),
+                M::NONE,
+                Action::DownloadLatestAttachment,
+            );
             map.bind(
                 Some(focus),
                 Char('A'),
@@ -164,11 +209,26 @@ impl Keymap {
             Action::StartNewMailCompose,
         );
         // Folder tree: ←/h collapse (or jump to parent), →/l expand (or open), Space toggles
-        map.bind(Some(Focus::Nav), Char('l'), M::NONE, Action::NavExpandFolder);
+        map.bind(
+            Some(Focus::Nav),
+            Char('l'),
+            M::NONE,
+            Action::NavExpandFolder,
+        );
         map.bind(Some(Focus::Nav), Right, M::NONE, Action::NavExpandFolder);
-        map.bind(Some(Focus::Nav), Char('h'), M::NONE, Action::NavCollapseFolder);
+        map.bind(
+            Some(Focus::Nav),
+            Char('h'),
+            M::NONE,
+            Action::NavCollapseFolder,
+        );
         map.bind(Some(Focus::Nav), Left, M::NONE, Action::NavCollapseFolder);
-        map.bind(Some(Focus::Nav), Char(' '), M::NONE, Action::NavToggleFolder);
+        map.bind(
+            Some(Focus::Nav),
+            Char(' '),
+            M::NONE,
+            Action::NavToggleFolder,
+        );
 
         // Reader: expand / collapse every older message of a grouped thread
         map.bind(
@@ -386,11 +446,7 @@ mod tests {
             Some(Action::OpenLinkExtractor)
         );
         assert_eq!(
-            map.resolve_for_tab(
-                Focus::List,
-                1,
-                key(KeyCode::Char('u'), KeyModifiers::NONE)
-            ),
+            map.resolve_for_tab(Focus::List, 1, key(KeyCode::Char('u'), KeyModifiers::NONE)),
             Some(Action::OpenLinkExtractor)
         );
         assert_eq!(
@@ -406,7 +462,10 @@ mod tests {
             Some(Action::OpenHtmlPreview)
         );
         assert_eq!(
-            map.resolve(Focus::Overlay, key(KeyCode::Char('f'), KeyModifiers::CONTROL)),
+            map.resolve(
+                Focus::Overlay,
+                key(KeyCode::Char('f'), KeyModifiers::CONTROL)
+            ),
             Some(Action::OpenFilePicker)
         );
     }

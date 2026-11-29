@@ -209,8 +209,8 @@ impl AppState {
             };
             let fetched: anyhow::Result<(Arc<[u8]>, Option<String>, bool)> = match cached_raw {
                 Some(bytes) => {
-                    let mime = (!att.content_type.trim().is_empty())
-                        .then(|| att.content_type.clone());
+                    let mime =
+                        (!att.content_type.trim().is_empty()).then(|| att.content_type.clone());
                     Ok((bytes, mime, false))
                 }
                 None => {
@@ -263,12 +263,10 @@ impl AppState {
                     } else {
                         match graph.fetch_mail_attachment_bytes(&msg_id, &att.id).await {
                             Ok((_, ct, bytes)) => {
-                                let mime = (!ct.trim().is_empty())
-                                    .then_some(ct)
-                                    .or_else(|| {
-                                        (!att.content_type.trim().is_empty())
-                                            .then(|| att.content_type.clone())
-                                    });
+                                let mime = (!ct.trim().is_empty()).then_some(ct).or_else(|| {
+                                    (!att.content_type.trim().is_empty())
+                                        .then(|| att.content_type.clone())
+                                });
                                 Ok((Arc::from(bytes), mime, true))
                             }
                             Err(err) => Err(err),
@@ -414,7 +412,10 @@ impl AppState {
             return;
         };
         let title = if att.name.trim().is_empty() {
-            if super::super::overlays::html_preview::is_markdown_mime_or_name(&att.content_type, None) {
+            if super::super::overlays::html_preview::is_markdown_mime_or_name(
+                &att.content_type,
+                None,
+            ) {
                 "attachment.md".to_string()
             } else {
                 "attachment.html".to_string()
@@ -485,41 +486,41 @@ impl AppState {
         let tx = self.ui_tx.clone();
         let att_content_type = att.content_type.clone();
         tokio::spawn(async move {
-            let res: anyhow::Result<(Option<String>, Vec<u8>)> =
-                if att.id.starts_with("https://") || att.id.starts_with("http://") {
-                    match graph.http().get(&att.id).send().await {
-                        Ok(resp) if resp.status().is_success() => {
-                            let mime = resp
-                                .headers()
-                                .get(reqwest::header::CONTENT_TYPE)
-                                .and_then(|v| v.to_str().ok())
-                                .map(str::to_string)
-                                .or_else(|| {
-                                    (!att_content_type.trim().is_empty())
-                                        .then(|| att_content_type.clone())
-                                });
-                            resp.bytes()
-                                .await
-                                .map(|b| (mime, b.to_vec()))
-                                .map_err(Into::into)
-                        }
-                        Ok(resp) => Err(anyhow::anyhow!("HTTP {}", resp.status())),
-                        Err(err) => Err(err.into()),
-                    }
-                } else {
-                    graph
-                        .fetch_mail_attachment_bytes(&msg_id, &att.id)
-                        .await
-                        .map(|(_, ct, b)| {
-                            let mime = if ct.trim().is_empty() {
+            let res: anyhow::Result<(Option<String>, Vec<u8>)> = if att.id.starts_with("https://")
+                || att.id.starts_with("http://")
+            {
+                match graph.http().get(&att.id).send().await {
+                    Ok(resp) if resp.status().is_success() => {
+                        let mime = resp
+                            .headers()
+                            .get(reqwest::header::CONTENT_TYPE)
+                            .and_then(|v| v.to_str().ok())
+                            .map(str::to_string)
+                            .or_else(|| {
                                 (!att_content_type.trim().is_empty())
                                     .then(|| att_content_type.clone())
-                            } else {
-                                Some(ct)
-                            };
-                            (mime, b)
-                        })
-                };
+                            });
+                        resp.bytes()
+                            .await
+                            .map(|b| (mime, b.to_vec()))
+                            .map_err(Into::into)
+                    }
+                    Ok(resp) => Err(anyhow::anyhow!("HTTP {}", resp.status())),
+                    Err(err) => Err(err.into()),
+                }
+            } else {
+                graph
+                    .fetch_mail_attachment_bytes(&msg_id, &att.id)
+                    .await
+                    .map(|(_, ct, b)| {
+                        let mime = if ct.trim().is_empty() {
+                            (!att_content_type.trim().is_empty()).then(|| att_content_type.clone())
+                        } else {
+                            Some(ct)
+                        };
+                        (mime, b)
+                    })
+            };
 
             match res {
                 Ok((content_type, bytes)) => {
@@ -571,10 +572,7 @@ impl AppState {
                         let _ = tx.send(UiMsg::TaskDone {
                             label: task_label,
                             error: None,
-                            toast: Some((
-                                format!("Opened in browser: {url}"),
-                                ToastKind::Success,
-                            )),
+                            toast: Some((format!("Opened in browser: {url}"), ToastKind::Success)),
                         });
                     }
                     Err(err) => {
@@ -592,10 +590,7 @@ impl AppState {
                     let _ = tx.send(UiMsg::TaskDone {
                         label: task_label,
                         error: Some(err.to_string()),
-                        toast: Some((
-                            format!("Failed to serve HTML: {err}"),
-                            ToastKind::Error,
-                        )),
+                        toast: Some((format!("Failed to serve HTML: {err}"), ToastKind::Error)),
                     });
                 }
             }

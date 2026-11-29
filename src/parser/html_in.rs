@@ -155,7 +155,10 @@ impl FastHash64 {
     }
 }
 
-pub(crate) fn compute_parse_fingerprint(html: &str, attachments: &[MailAttachment]) -> HtmlCacheKey {
+pub(crate) fn compute_parse_fingerprint(
+    html: &str,
+    attachments: &[MailAttachment],
+) -> HtmlCacheKey {
     let mut h = FastHash64::new(0x4854_4d4c_9e37_79b9);
     h.write_bytes(html.as_bytes());
     h.mix_word(attachments.len() as u64);
@@ -224,10 +227,7 @@ fn try_fast_path_plain_or_empty(
     None
 }
 
-pub fn parse_message_blocks_arc(
-    html: &str,
-    attachments: &[MailAttachment],
-) -> Arc<[RichBlock]> {
+pub fn parse_message_blocks_arc(html: &str, attachments: &[MailAttachment]) -> Arc<[RichBlock]> {
     if let Some(fast) = try_fast_path_plain_or_empty(html, attachments) {
         return fast;
     }
@@ -264,10 +264,7 @@ pub(crate) fn parse_message_blocks_no_cache(
     Arc::from(parse_message_blocks_uncached(html, attachments))
 }
 
-fn parse_message_blocks_uncached(
-    html: &str,
-    attachments: &[MailAttachment],
-) -> Vec<RichBlock> {
+fn parse_message_blocks_uncached(html: &str, attachments: &[MailAttachment]) -> Vec<RichBlock> {
     let mut ctx = ParserContext {
         seen_attachments: HashSet::new(),
         seen_inline_srcs: HashSet::new(),
@@ -429,7 +426,10 @@ pub fn blocks_to_markdown(blocks: &[RichBlock]) -> String {
             }
             RichBlock::CodeBlock { lang, code } => {
                 let lang_str = lang.as_deref().unwrap_or("");
-                parts.push(format!("```{lang_str}\n{}\n```", code.trim_end_matches('\n')));
+                parts.push(format!(
+                    "```{lang_str}\n{}\n```",
+                    code.trim_end_matches('\n')
+                ));
             }
             RichBlock::BulletList(items) => {
                 let mut lines = Vec::new();
@@ -462,10 +462,7 @@ pub fn blocks_to_markdown(blocks: &[RichBlock]) -> String {
                         vec![String::new(); col_count]
                     };
                     lines.push(format!("| {} |", header_cells.join(" | ")));
-                    lines.push(format!(
-                        "| {} |",
-                        vec!["---"; col_count].join(" | ")
-                    ));
+                    lines.push(format!("| {} |", vec!["---"; col_count].join(" | ")));
                     for row in rows {
                         let cells: Vec<String> = (0..col_count)
                             .map(|i| {
@@ -538,7 +535,10 @@ pub(crate) fn normalize_content_id(raw: &str) -> String {
     {
         s = rest.trim();
     }
-    s.trim_start_matches('<').trim_end_matches('>').trim().to_string()
+    s.trim_start_matches('<')
+        .trim_end_matches('>')
+        .trim()
+        .to_string()
 }
 
 struct ParserContext {
@@ -658,21 +658,20 @@ impl ParserContext {
             }
         };
 
-        let flush_list_item = |spans: &mut Vec<RichSpan>,
-                               items: &mut Option<Vec<Vec<RichSpan>>>,
-                               depth: usize| {
-            let taken = std::mem::take(spans);
-            if !spans_are_blank(&taken) {
-                let cleaned = if depth > 1 {
-                    trim_spans_end(taken)
-                } else {
-                    trim_spans(taken)
-                };
-                if let Some(list) = items.as_mut() {
-                    list.push(cleaned);
+        let flush_list_item =
+            |spans: &mut Vec<RichSpan>, items: &mut Option<Vec<Vec<RichSpan>>>, depth: usize| {
+                let taken = std::mem::take(spans);
+                if !spans_are_blank(&taken) {
+                    let cleaned = if depth > 1 {
+                        trim_spans_end(taken)
+                    } else {
+                        trim_spans(taken)
+                    };
+                    if let Some(list) = items.as_mut() {
+                        list.push(cleaned);
+                    }
                 }
-            }
-        };
+            };
 
         for event in MdParser::new_ext(segment, opts) {
             match event {
@@ -1680,7 +1679,10 @@ fn has_display_none(el: &scraper::node::Element) -> bool {
 fn parse_css_dim_px(raw: &str) -> Option<u32> {
     let trimmed = raw.trim().to_ascii_lowercase();
     let num_str = trimmed.strip_suffix("px").unwrap_or(&trimmed).trim();
-    num_str.parse::<f32>().ok().map(|v| v.round().max(0.0) as u32)
+    num_str
+        .parse::<f32>()
+        .ok()
+        .map(|v| v.round().max(0.0) as u32)
 }
 
 fn is_tracking_pixel_img(el: &scraper::node::Element) -> bool {
@@ -1730,9 +1732,10 @@ fn is_presentation_role(el: &scraper::node::Element) -> bool {
 }
 
 fn has_nested_table(table_el: ElementRef<'_>) -> bool {
-    table_el.descendants().skip(1).any(|desc| {
-        ElementRef::wrap(desc).is_some_and(|el| el.value().name() == "table")
-    })
+    table_el
+        .descendants()
+        .skip(1)
+        .any(|desc| ElementRef::wrap(desc).is_some_and(|el| el.value().name() == "table"))
 }
 
 fn row_has_th_or_block_td(row_el: ElementRef<'_>, has_th: &mut bool, has_block_td: &mut bool) {
@@ -2128,7 +2131,11 @@ fn spans_are_blank(spans: &[RichSpan]) -> bool {
 fn trim_spans(mut spans: Vec<RichSpan>) -> Vec<RichSpan> {
     let start_idx = spans
         .iter()
-        .position(|s| !s.text.trim_start_matches([' ', '\t', '\n', '\r']).is_empty())
+        .position(|s| {
+            !s.text
+                .trim_start_matches([' ', '\t', '\n', '\r'])
+                .is_empty()
+        })
         .unwrap_or(spans.len());
     if start_idx > 0 {
         spans.drain(..start_idx);
@@ -2485,7 +2492,10 @@ mod tests {
 
         for out in [&plain, &md] {
             assert!(out.contains("Visible top text"), "missing top text: {out}");
-            assert!(out.contains("Visible bottom text"), "missing bottom text: {out}");
+            assert!(
+                out.contains("Visible bottom text"),
+                "missing bottom text: {out}"
+            );
             assert!(
                 out.contains("Quoted visible sentence"),
                 "missing quoted text: {out}"
@@ -2541,15 +2551,15 @@ mod tests {
                     items[0]
                 );
                 assert!(
-                    items[0]
-                        .iter()
-                        .any(|s| s.text == "link"
-                            && s.style.link_url.as_deref() == Some("https://example.com")),
+                    items[0].iter().any(|s| s.text == "link"
+                        && s.style.link_url.as_deref() == Some("https://example.com")),
                     "expected link span, got: {:?}",
                     items[0]
                 );
                 assert!(
-                    items[1].iter().any(|s| s.text == "Second" && s.style.italic),
+                    items[1]
+                        .iter()
+                        .any(|s| s.text == "Second" && s.style.italic),
                     "expected italic span for *Second*, got: {:?}",
                     items[1]
                 );
@@ -2567,7 +2577,9 @@ mod tests {
         // Focused requirement fixture: `Line 1\n\n- **Item**`
         let short_blocks = parse_message_blocks("Line 1\n\n- **Item**", &[]);
         assert_eq!(short_blocks.len(), 2, "got: {short_blocks:?}");
-        assert!(matches!(&short_blocks[0], RichBlock::Paragraph(s) if spans_to_plain(s) == "Line 1"));
+        assert!(
+            matches!(&short_blocks[0], RichBlock::Paragraph(s) if spans_to_plain(s) == "Line 1")
+        );
         match &short_blocks[1] {
             RichBlock::BulletList(items) => {
                 assert_eq!(items.len(), 1);

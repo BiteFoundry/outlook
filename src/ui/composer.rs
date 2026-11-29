@@ -570,8 +570,12 @@ pub fn save_clipboard_rgba_to_temp_png(
 ) -> Result<(std::path::PathBuf, Vec<u8>), String> {
     let png_bytes = encode_rgba_to_png(width, height, rgba)?;
     let path = temp_dir.join(format!("outlook-pasted-{unix_ms}.png"));
-    std::fs::write(&path, &png_bytes)
-        .map_err(|err| format!("Failed to save clipboard image to {}: {err}", path.display()))?;
+    std::fs::write(&path, &png_bytes).map_err(|err| {
+        format!(
+            "Failed to save clipboard image to {}: {err}",
+            path.display()
+        )
+    })?;
     Ok((path, png_bytes))
 }
 

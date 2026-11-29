@@ -236,8 +236,7 @@ impl HtmlPreviewOverlay {
                         self.session.scroll_y =
                             self.session.scroll_y.saturating_sub((-*delta) as u16);
                     } else {
-                        self.session.scroll_y =
-                            self.session.scroll_y.saturating_add(*delta as u16);
+                        self.session.scroll_y = self.session.scroll_y.saturating_add(*delta as u16);
                     }
                     OverlayOutcome::Handled
                 }
@@ -309,11 +308,9 @@ impl HtmlPreviewOverlay {
             }
             Action::MouseScroll { delta, .. } => {
                 if *delta < 0 {
-                    self.session.scroll_y =
-                        self.session.scroll_y.saturating_sub((-*delta) as u16);
+                    self.session.scroll_y = self.session.scroll_y.saturating_sub((-*delta) as u16);
                 } else {
-                    self.session.scroll_y =
-                        self.session.scroll_y.saturating_add(*delta as u16);
+                    self.session.scroll_y = self.session.scroll_y.saturating_add(*delta as u16);
                 }
                 OverlayOutcome::Handled
             }
@@ -430,15 +427,11 @@ impl HtmlPreviewOverlay {
             (browser_pill, ButtonId::HtmlOpenBrowser),
             (close_pill, ButtonId::ConfirmCancel),
         ];
-        let pills_w: u16 = pills
-            .iter()
-            .map(|(l, _)| l.width() as u16 + 1)
-            .sum();
+        let pills_w: u16 = pills.iter().map(|(l, _)| l.width() as u16 + 1).sum();
         let show_pills = rect.width > pills_w + 8;
-        let title_budget = rect
-            .width
-            .saturating_sub(2 + if show_pills { pills_w + 1 } else { 0 })
-            as usize;
+        let title_budget =
+            rect.width
+                .saturating_sub(2 + if show_pills { pills_w + 1 } else { 0 }) as usize;
 
         let inner_w = rect.width.saturating_sub(2);
         let inner_h = rect.height.saturating_sub(2);
@@ -463,7 +456,9 @@ impl HtmlPreviewOverlay {
             usize,
             Vec<RenderedGraphic>,
         ) = {
-            let rendered = self.session.render(content_w.max(12), &html_theme, show_urls);
+            let rendered = self
+                .session
+                .render(content_w.max(12), &html_theme, show_urls);
             let total_len = rendered.lines.len();
             let total_u16 = total_len.min(u16::MAX as usize) as u16;
             let max_sc = total_u16.saturating_sub(body_h);
@@ -648,8 +643,9 @@ impl HtmlPreviewOverlay {
                             let draw_w = draw_cols.min(content_area.width);
                             let draw_h = draw_rows.min(avail_rows);
                             if draw_w > 0 && draw_h > 0 {
-                                let screen_y =
-                                    content_area.y.saturating_add((vis_top - viewport_top) as u16);
+                                let screen_y = content_area
+                                    .y
+                                    .saturating_add((vis_top - viewport_top) as u16);
                                 let placement_rect =
                                     Rect::new(content_area.x, screen_y, draw_w, draw_h);
                                 let pending_key = format!(
@@ -707,8 +703,8 @@ impl HtmlPreviewOverlay {
 
         if total_lines > body_h && inner_h > 1 && inner.width > 2 {
             let sb_area = Rect::new(inner.right().saturating_sub(1), inner.y, 1, body_h);
-            let mut sb_state = ScrollbarState::new(max_scroll.saturating_add(1) as usize)
-                .position(sy as usize);
+            let mut sb_state =
+                ScrollbarState::new(max_scroll.saturating_add(1) as usize).position(sy as usize);
             let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
                 .thumb_style(Style::default().fg(theme.accent))
                 .track_style(theme.muted_style());
@@ -758,11 +754,7 @@ mod tests {
             .unwrap();
         let buf = terminal.backend().buffer();
         (0..height)
-            .map(|y| {
-                (0..width)
-                    .map(|x| buf[(x, y)].symbol())
-                    .collect::<String>()
-            })
+            .map(|y| (0..width).map(|x| buf[(x, y)].symbol()).collect::<String>())
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -779,7 +771,10 @@ mod tests {
             </html>
         "#;
         let mut overlay = HtmlPreviewOverlay::new(None, html.to_string());
-        assert!(overlay.session.js_active, "QuickJS should activate for onclick");
+        assert!(
+            overlay.session.js_active,
+            "QuickJS should activate for onclick"
+        );
 
         let before = render_overlay_text(&mut overlay, 90, 24);
         assert!(before.contains("Pending"));
@@ -814,7 +809,10 @@ mod tests {
             </div>
         "#;
         let mut overlay = HtmlPreviewOverlay::new(Some("Newsletter".into()), html.to_string());
-        assert!(!overlay.session.js_active, "Static HTML must use 0 MB JS runtime");
+        assert!(
+            !overlay.session.js_active,
+            "Static HTML must use 0 MB JS runtime"
+        );
 
         let initial = render_overlay_text(&mut overlay, 96, 24);
         assert!(initial.contains("More info"));
@@ -929,12 +927,17 @@ mod tests {
         let (cmd_tx, _) = tokio::sync::mpsc::unbounded_channel();
         let sync_ctrl = crate::sync::SyncController::from_channels(focus_tx, cmd_tx);
         let (ui_tx, ui_rx) = tokio::sync::mpsc::unbounded_channel();
-        let app = crate::ui::app::AppState::new(cfg.clone(), auth, graph, storage, sync_ctrl, ui_tx);
+        let app =
+            crate::ui::app::AppState::new(cfg.clone(), auth, graph, storage, sync_ctrl, ui_tx);
         let ui = UiState::from_config(&cfg);
         (app, ui, ui_rx)
     }
 
-    fn sample_html_mail(id: &str, body_html: &str, attachments: Vec<crate::models::MailAttachment>) -> crate::models::MailMessage {
+    fn sample_html_mail(
+        id: &str,
+        body_html: &str,
+        attachments: Vec<crate::models::MailAttachment>,
+    ) -> crate::models::MailMessage {
         crate::models::MailMessage {
             id: id.to_string(),
             internet_message_id: None,
@@ -1024,7 +1027,8 @@ mod tests {
             .unwrap();
 
         let (click_col, click_row, raw_html, title) = {
-            let Some(crate::ui::overlays::Overlay::HtmlPreview(preview)) = ui.overlays.last_mut() else {
+            let Some(crate::ui::overlays::Overlay::HtmlPreview(preview)) = ui.overlays.last_mut()
+            else {
                 panic!("expected HtmlPreview overlay");
             };
             let theme = HtmlTheme::dark();
@@ -1070,24 +1074,25 @@ mod tests {
         // Verify lazy NativeHtmlServer on AppState serves the email HTML on localhost
         let url = app.serve_html_document(&title, &raw_html).await.unwrap();
         assert!(url.starts_with("http://127.0.0.1:"));
-        let (host_port, path_tail) = url.strip_prefix("http://").unwrap().split_once('/').unwrap();
+        let (host_port, path_tail) = url
+            .strip_prefix("http://")
+            .unwrap()
+            .split_once('/')
+            .unwrap();
         let mut stream = tokio::net::TcpStream::connect(host_port).await.unwrap();
-        let req = format!(
-            "GET /{path_tail} HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\n\r\n"
-        );
+        let req =
+            format!("GET /{path_tail} HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\n\r\n");
         stream.write_all(req.as_bytes()).await.unwrap();
         let mut resp = String::new();
         stream.read_to_string(&mut resp).await.unwrap();
         assert!(resp.starts_with("HTTP/1.1 200 OK"));
-        assert!(resp.to_ascii_lowercase().contains("content-type: text/html; charset=utf-8"));
+        assert!(resp
+            .to_ascii_lowercase()
+            .contains("content-type: text/html; charset=utf-8"));
         assert!(resp.contains("Run CTA"));
 
         // Clicking outside modal closes HtmlPreview (dropping QuickJS runtime)
-        let _ = crate::ui::action::dispatch(
-            Action::Click { column: 0, row: 0 },
-            &mut app,
-            &mut ui,
-        );
+        let _ = crate::ui::action::dispatch(Action::Click { column: 0, row: 0 }, &mut app, &mut ui);
         assert!(ui.overlays.is_empty());
         app.html_server.shutdown();
     }
@@ -1097,7 +1102,8 @@ mod tests {
         use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 
         let (mut app, mut ui, _ui_rx) = make_test_app_ui();
-        let html_payload = "<!DOCTYPE html><html><body><h1>Invoice #42</h1><button>Pay</button></body></html>";
+        let html_payload =
+            "<!DOCTYPE html><html><body><h1>Invoice #42</h1><button>Pay</button></body></html>";
         let att = crate::models::MailAttachment {
             id: "att-html-1".to_string(),
             name: "invoice.html".to_string(),
@@ -1299,7 +1305,8 @@ mod tests {
             .as_deref()
             .is_some_and(|p| p.contains("\x1b_G")));
 
-        ui.active_pixel_graphics = vec![(pending.cache_key.clone(), pending.rect, pending.protocol)];
+        ui.active_pixel_graphics =
+            vec![(pending.cache_key.clone(), pending.rect, pending.protocol)];
         ui.pending_pixel_graphics.clear();
         let mut skipped = 0usize;
         terminal

@@ -354,7 +354,9 @@ pub(crate) fn normalize_datetime_iso(raw: &str) -> Result<String> {
                 .earliest()
                 .or_else(|| Local.from_local_datetime(&naive).latest())
                 .context("Failed to convert local timestamp")?;
-            return Ok(dt.with_timezone(&Utc).to_rfc3339_opts(SecondsFormat::Secs, true));
+            return Ok(dt
+                .with_timezone(&Utc)
+                .to_rfc3339_opts(SecondsFormat::Secs, true));
         }
     }
     if let Ok(date) = NaiveDate::parse_from_str(trimmed, "%Y-%m-%d") {
@@ -364,7 +366,9 @@ pub(crate) fn normalize_datetime_iso(raw: &str) -> Result<String> {
             .earliest()
             .or_else(|| Local.from_local_datetime(&naive).latest())
             .context("Failed to convert local date")?;
-        return Ok(dt.with_timezone(&Utc).to_rfc3339_opts(SecondsFormat::Secs, true));
+        return Ok(dt
+            .with_timezone(&Utc)
+            .to_rfc3339_opts(SecondsFormat::Secs, true));
     }
     bail!("Invalid timestamp '{trimmed}' (expected ISO-8601 or YYYY-MM-DD HH:MM)")
 }
@@ -433,7 +437,11 @@ pub(crate) fn normalize_todo_importance(raw: &str) -> Result<&'static str> {
 
 pub(super) fn format_unix_ts(ts: i64) -> String {
     DateTime::<Utc>::from_timestamp(ts, 0)
-        .map(|dt| dt.with_timezone(&Local).format("%Y-%m-%d %H:%M:%S").to_string())
+        .map(|dt| {
+            dt.with_timezone(&Local)
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string()
+        })
         .unwrap_or_else(|| ts.to_string())
 }
 

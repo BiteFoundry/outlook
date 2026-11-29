@@ -96,7 +96,12 @@ pub enum Command {
         #[arg(long, visible_alias = "top")]
         limit: Option<usize>,
         /// With --json, continue from a previous response's next_cursor
-        #[arg(long, requires = "json", conflicts_with = "refresh", value_name = "CURSOR")]
+        #[arg(
+            long,
+            requires = "json",
+            conflicts_with = "refresh",
+            value_name = "CURSOR"
+        )]
         cursor: Option<String>,
     },
     /// List messages in Inbox or a specified mail folder
@@ -127,7 +132,12 @@ pub enum Command {
         #[arg(long, requires = "json", conflicts_with = "compact")]
         full: bool,
         /// With --json, continue from a previous response's next_cursor
-        #[arg(long, requires = "json", conflicts_with = "refresh", value_name = "CURSOR")]
+        #[arg(
+            long,
+            requires = "json",
+            conflicts_with = "refresh",
+            value_name = "CURSOR"
+        )]
         cursor: Option<String>,
         /// With --json, same as the default list output (kept for compatibility)
         #[arg(long, requires = "json")]
@@ -468,7 +478,12 @@ pub enum Command {
         #[arg(long, visible_alias = "top")]
         limit: Option<usize>,
         /// With --json, continue from a previous response's next_cursor
-        #[arg(long, requires = "json", conflicts_with = "refresh", value_name = "CURSOR")]
+        #[arg(
+            long,
+            requires = "json",
+            conflicts_with = "refresh",
+            value_name = "CURSOR"
+        )]
         cursor: Option<String>,
     },
     /// Add a new Microsoft To Do task

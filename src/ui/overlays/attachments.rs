@@ -74,10 +74,9 @@ pub fn rows_from_mail(msg: &MailMessage) -> Vec<MailAttachmentRow> {
             } else {
                 att.name.clone()
             };
-            let is_image =
-                img_preview::is_image_mime_or_name(&att.content_type, Some(&att.name));
-            let is_html = !is_image
-                && html_preview::is_html_mime_or_name(&att.content_type, Some(&att.name));
+            let is_image = img_preview::is_image_mime_or_name(&att.content_type, Some(&att.name));
+            let is_html =
+                !is_image && html_preview::is_html_mime_or_name(&att.content_type, Some(&att.name));
             let is_markdown = !is_image
                 && !is_html
                 && html_preview::is_markdown_mime_or_name(&att.content_type, Some(&att.name));
@@ -119,10 +118,7 @@ impl AttachmentsState {
     }
 
     pub fn handle(&mut self, action: &Action, app: &AppState) -> OverlayOutcome {
-        let items = app
-            .active_mail()
-            .map(rows_from_mail)
-            .unwrap_or_default();
+        let items = app.active_mail().map(rows_from_mail).unwrap_or_default();
         match action {
             Action::MoveUp => {
                 self.move_up();
@@ -217,10 +213,7 @@ impl AttachmentsState {
             return;
         }
 
-        let items = app
-            .active_mail()
-            .map(rows_from_mail)
-            .unwrap_or_default();
+        let items = app.active_mail().map(rows_from_mail).unwrap_or_default();
         let total = items.len();
         let header = if total == 0 {
             "No attachments in selected email".to_string()

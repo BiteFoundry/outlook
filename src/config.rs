@@ -1132,8 +1132,14 @@ mod tests {
 
         // One file per account, named with the same bucket as the account's cache directory.
         assert_ne!(drafts_path_for(Some("a")), drafts_path_for(Some("b")));
-        assert_eq!(drafts_path_for(Some("a")), dir.path().join("drafts").join("a.json"));
-        assert_eq!(drafts_path_for(None), dir.path().join("drafts").join("default.json"));
+        assert_eq!(
+            drafts_path_for(Some("a")),
+            dir.path().join("drafts").join("a.json")
+        );
+        assert_eq!(
+            drafts_path_for(None),
+            dir.path().join("drafts").join("default.json")
+        );
         let odd_id = "user@contoso.com/../x";
         assert_eq!(user_bucket(Some(odd_id)), "user_contoso_com____x");
         assert_eq!(
@@ -1151,11 +1157,17 @@ mod tests {
         legacy.set_text("quick", "written before the upgrade");
         legacy.save_to(&drafts_path()).unwrap();
         let path_a = adopt_legacy_drafts(Some("a"));
-        assert!(!drafts_path().exists(), "the legacy file is moved, not copied");
+        assert!(
+            !drafts_path().exists(),
+            "the legacy file is moved, not copied"
+        );
         assert_eq!(DraftStore::load_from(&path_a).unwrap(), legacy);
         let path_b = adopt_legacy_drafts(Some("b"));
         assert!(!path_b.exists());
-        assert_eq!(DraftStore::load_from(&path_b).unwrap(), DraftStore::default());
+        assert_eq!(
+            DraftStore::load_from(&path_b).unwrap(),
+            DraftStore::default()
+        );
 
         // An account that already has drafts keeps them; a legacy file that shows up later is left alone.
         let mut stray = DraftStore::default();
@@ -1195,7 +1207,10 @@ mod tests {
         let nested_missing = dir.path().join("alpha").join("beta").join("cache.db");
         let resolved = canonicalize_existing_ancestor(&nested_missing);
         let canon_root = fs::canonicalize(dir.path()).unwrap();
-        assert_eq!(resolved, canon_root.join("alpha").join("beta").join("cache.db"));
+        assert_eq!(
+            resolved,
+            canon_root.join("alpha").join("beta").join("cache.db")
+        );
 
         // Existing path canonicalizes directly.
         let existing = dir.path().join("real.txt");
@@ -1280,7 +1295,10 @@ mod tests {
         assert_eq!(fs::read(&real_cred).unwrap(), b"{\"old\":true}");
 
         let err2 = write_atomic_0600(&cfg_link, b"secret").unwrap_err();
-        assert!(err2.to_string().contains("symlink"), "unexpected err: {err2}");
+        assert!(
+            err2.to_string().contains("symlink"),
+            "unexpected err: {err2}"
+        );
 
         // 3. Dangling symlink is rejected.
         let dangling_err = write_atomic(&dangling_link, b"x").unwrap_err();

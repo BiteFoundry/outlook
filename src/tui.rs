@@ -28,9 +28,7 @@ use tokio::sync::{mpsc, watch};
 use crate::auth::AuthManager;
 use crate::config::{AppConfig, ImageProtocolPreference, Persona};
 use crate::graph::GraphClient;
-use crate::img_preview::{
-    self, ActivePixelGraphic, TerminalGraphicsCaps, TerminalImageProtocol,
-};
+use crate::img_preview::{self, ActivePixelGraphic, TerminalGraphicsCaps, TerminalImageProtocol};
 use crate::models::CoreEvent;
 use crate::storage::Storage;
 use crate::sync::{self, FocusTarget, SyncCommand, SyncController};
@@ -593,10 +591,7 @@ impl PasteBurstDetector {
             .keys
             .iter()
             .any(|k| k.code == KeyCode::Enter && k.modifiers == KeyModifiers::NONE);
-        let has_char = self
-            .keys
-            .iter()
-            .any(|k| matches!(k.code, KeyCode::Char(_)));
+        let has_char = self.keys.iter().any(|k| matches!(k.code, KeyCode::Char(_)));
         if self.keys.len() >= 2 && has_enter && has_char {
             let mut out = String::with_capacity(self.keys.len());
             for k in self.keys.drain(..) {
@@ -751,14 +746,7 @@ async fn process_terminal_event_with_burst(
 
     if let Some(extra) = trailing_event {
         if matches!(
-            handle_terminal_event(
-                extra,
-                app,
-                ui,
-                dirty,
-                last_activity_sent,
-                last_focus_sync
-            ),
+            handle_terminal_event(extra, app, ui, dirty, last_activity_sent, last_focus_sync),
             LoopStep::Quit
         ) {
             return LoopStep::Quit;
@@ -837,12 +825,12 @@ fn draw_frame(
                 if let Some(rendered) = app.image_cache.get(base_key) {
                     if let Some(payload_len) = rendered.pixel_payload.as_deref().map(str::len) {
                         let dims = match crop {
-                            Some((sx, sy, vw, vh)) => rendered
-                                .viewport_cell_dims(sx, sy, vw, vh)
-                                .or_else(|| {
+                            Some((sx, sy, vw, vh)) => {
+                                rendered.viewport_cell_dims(sx, sy, vw, vh).or_else(|| {
                                     (rendered.cols <= vw && rendered.rows <= vh)
                                         .then_some((rendered.cols, rendered.rows))
-                                }),
+                                })
+                            }
                             None => Some((rendered.cols, rendered.rows)),
                         };
                         if let Some((draw_cols, draw_rows)) = dims {
@@ -1050,8 +1038,7 @@ fn handle_terminal_event(
                 ui.accepts_text_input(),
             )
             .or_else(|| {
-                (key.kind == crossterm::event::KeyEventKind::Press
-                    && key.code == KeyCode::BackTab)
+                (key.kind == crossterm::event::KeyEventKind::Press && key.code == KeyCode::BackTab)
                     .then_some(Action::PrevFocus)
             });
             if let Some(act) = act {
@@ -1133,7 +1120,8 @@ fn handle_terminal_event(
             let now = Instant::now();
             app.sync_ctrl.notify_activity();
             *last_activity_sent = Some(now);
-            if last_focus_sync.is_none_or(|t| now.saturating_duration_since(t) >= FOCUS_SYNC_DEBOUNCE)
+            if last_focus_sync
+                .is_none_or(|t| now.saturating_duration_since(t) >= FOCUS_SYNC_DEBOUNCE)
             {
                 *last_focus_sync = Some(now);
                 app.request_sync_for_active_view(ui.active_nav_tab);
@@ -1778,7 +1766,9 @@ mod tests {
         while let Ok(c) = nudge_rx.try_recv() {
             cmds.push(c);
         }
-        assert!(cmds.iter().any(|c| matches!(c, SyncCommand::NotifyUserActivity)));
+        assert!(cmds
+            .iter()
+            .any(|c| matches!(c, SyncCommand::NotifyUserActivity)));
         assert!(cmds.iter().any(|c| matches!(c, SyncCommand::SyncCalendar)));
 
         // Immediate second FocusGained within debounce window skips duplicate SyncCalendar
@@ -1966,12 +1956,10 @@ mod tests {
             "inline:m1:att1"
         ));
         let html_stacked = vec![
-            Overlay::html_preview(
-                crate::ui::overlays::html_preview::HtmlPreviewOverlay::new(
-                    Some("Chart".into()),
-                    "<p>Hi</p>".into(),
-                ),
-            ),
+            Overlay::html_preview(crate::ui::overlays::html_preview::HtmlPreviewOverlay::new(
+                Some("Chart".into()),
+                "<p>Hi</p>".into(),
+            )),
             Overlay::confirm("Quit Outlook?", None),
         ];
         assert!(!pixel_graphics_allowed_for_overlays(

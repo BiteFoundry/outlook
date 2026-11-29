@@ -118,7 +118,9 @@ fn make_mock_jwt() -> String {
     format!("{header}.{payload}.sig")
 }
 
-async fn spawn_mock_server(token: String) -> (String, Arc<MockCliGraphState>, tokio::task::JoinHandle<()>) {
+async fn spawn_mock_server(
+    token: String,
+) -> (String, Arc<MockCliGraphState>, tokio::task::JoinHandle<()>) {
     let state = Arc::new(MockCliGraphState::new(token));
     let router = Router::new()
         .route(
@@ -451,9 +453,25 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
 
     // 1. All 10 audited CLI inputs pass with `--help` (matching audit replay) and trigger 0 writes
     let audit_help_cases: &[&[&str]] = &[
-        &["send", "--to", "audit@example.invalid", "--subject", "Test", "--body", "- 목록 항목", "--help"],
+        &[
+            "send",
+            "--to",
+            "audit@example.invalid",
+            "--subject",
+            "Test",
+            "--body",
+            "- 목록 항목",
+            "--help",
+        ],
         &["reply", "id", "- 목록 항목", "--help"],
-        &["forward", "id", "- 목록 항목", "--to", "audit@example.invalid", "--help"],
+        &[
+            "forward",
+            "id",
+            "- 목록 항목",
+            "--to",
+            "audit@example.invalid",
+            "--help",
+        ],
         &["edit-draft", "id", "--body", "- 목록 항목", "--help"],
         &[
             "create-event",
@@ -469,7 +487,14 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         ],
         &["add-task", "Test", "--notes", "- 목록 항목", "--help"],
         &["rsvp", "id", "accept", "--comment", "- 목록 항목", "--help"],
-        &["send", "--to", "audit@example.invalid", "--subject", "- 목록 항목", "--help"],
+        &[
+            "send",
+            "--to",
+            "audit@example.invalid",
+            "--subject",
+            "- 목록 항목",
+            "--help",
+        ],
         &["update-task", "id", "--title", "- 목록 항목", "--help"],
         &["search", "- 목록 항목", "--help"],
     ];
@@ -482,9 +507,16 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
             String::from_utf8_lossy(&out.stderr)
         );
         let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(stdout.contains("Usage:"), "missing help usage for {argv:?}: {stdout}");
+        assert!(
+            stdout.contains("Usage:"),
+            "missing help usage for {argv:?}: {stdout}"
+        );
     }
-    assert_eq!(state.total_writes(), 0, "help invocations must perform 0 writes");
+    assert_eq!(
+        state.total_writes(),
+        0,
+        "help invocations must perform 0 writes"
+    );
 
     // 2. Missing option values (including `--help`/`-h` directly after an option) and unknown flags trigger exit 2 and 0 writes
     let reject_cases: &[&[&str]] = &[
@@ -493,12 +525,42 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         &["edit-draft", "draft-rich", "--body", "--help"],
         &["edit-draft", "draft-rich", "--body", "-h"],
         &["edit-draft", "draft-rich", "--body", "--"],
-        &["send", "--to", "audit@example.invalid", "--subject", "Test", "--body", "--dry-run"],
-        &["send", "--to", "audit@example.invalid", "--subject", "Test", "--body", "--json"],
-        &["send", "--to", "audit@example.invalid", "--subject", "Test", "--body", "--help"],
+        &[
+            "send",
+            "--to",
+            "audit@example.invalid",
+            "--subject",
+            "Test",
+            "--body",
+            "--dry-run",
+        ],
+        &[
+            "send",
+            "--to",
+            "audit@example.invalid",
+            "--subject",
+            "Test",
+            "--body",
+            "--json",
+        ],
+        &[
+            "send",
+            "--to",
+            "audit@example.invalid",
+            "--subject",
+            "Test",
+            "--body",
+            "--help",
+        ],
         &["reply", "msg-1", "--dry-run"],
         &["reply", "msg-1", "--all"],
-        &["forward", "msg-1", "--to", "audit@example.invalid", "--dry-run"],
+        &[
+            "forward",
+            "msg-1",
+            "--to",
+            "audit@example.invalid",
+            "--dry-run",
+        ],
         &["add-task", "Test", "--notes", "--dry-run"],
         &["add-task", "Test", "--body", "--json"],
         &["rsvp", "evt-1", "accept", "--comment", "--dry-run"],
@@ -524,7 +586,10 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         &["search", "--help"][..],
     ] {
         let out = run_outlook(&dir, &base_url, &token, help_args, None);
-        assert!(out.status.success(), "expected help exit 0 for {help_args:?}");
+        assert!(
+            out.status.success(),
+            "expected help exit 0 for {help_args:?}"
+        );
         assert!(String::from_utf8_lossy(&out.stdout).contains("Usage:"));
     }
     assert_eq!(
@@ -538,7 +603,13 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         &dir,
         &base_url,
         &token,
-        &["edit-draft", "draft-rich", "--subject", "- 수정된 제목", "--json"],
+        &[
+            "edit-draft",
+            "draft-rich",
+            "--subject",
+            "- 수정된 제목",
+            "--json",
+        ],
         None,
     );
     assert!(
@@ -589,10 +660,20 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         &dir,
         &base_url,
         &token,
-        &["edit-draft", "draft-rich", "--body", "- first\n- second", "--json"],
+        &[
+            "edit-draft",
+            "draft-rich",
+            "--body",
+            "- first\n- second",
+            "--json",
+        ],
         None,
     );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let body_resp: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(body_resp["quote_preserved"], true);
 
@@ -603,7 +684,11 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         &["edit-draft", "draft-rich", "--body=--dry-run", "--json"],
         None,
     );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let body_eq_resp: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(body_eq_resp["quote_preserved"], true);
 
@@ -620,7 +705,11 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         ],
         None,
     );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let html_resp: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(html_resp["quote_preserved"], false);
     {
@@ -672,7 +761,11 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         ],
         None,
     );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 
     let out = run_outlook(
         &dir,
@@ -688,7 +781,11 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         ],
         Some("- 첫째 항목\n- 둘째 항목\n"),
     );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     {
         let sent = state.sent_mails.read().unwrap();
         assert_eq!(sent.len(), 2);
@@ -712,7 +809,11 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         &["reply", "msg-1", "- first\n- second", "--all", "--json"],
         None,
     );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let out = run_outlook(
         &dir,
         &base_url,
@@ -720,7 +821,11 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         &["reply", "msg-1", "--json", "--", "--dry-run"],
         None,
     );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     {
         let replies = state.replies.read().unwrap();
         assert_eq!(replies.len(), 2);
@@ -739,18 +844,39 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         &dir,
         &base_url,
         &token,
-        &["forward", "msg-1", "- first\n- second", "--to", "audit@example.invalid", "--json"],
+        &[
+            "forward",
+            "msg-1",
+            "- first\n- second",
+            "--to",
+            "audit@example.invalid",
+            "--json",
+        ],
         None,
     );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let out = run_outlook(
         &dir,
         &base_url,
         &token,
-        &["forward", "msg-1", "--to", "audit@example.invalid", "--json"],
+        &[
+            "forward",
+            "msg-1",
+            "--to",
+            "audit@example.invalid",
+            "--json",
+        ],
         None,
     );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     {
         let forwards = state.forwards.read().unwrap();
         assert_eq!(forwards.len(), 2);
@@ -815,7 +941,11 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         ],
         None,
     );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     {
         let events = state.created_events.read().unwrap();
         assert_eq!(events.len(), 1);
@@ -834,7 +964,11 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         &["add-task", "Test", "--notes", "- first\n- second", "--json"],
         None,
     );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let out = run_outlook(
         &dir,
         &base_url,
@@ -842,7 +976,11 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         &["add-task", "- 할 일", "--body", "- 목록 항목", "--json"],
         None,
     );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     {
         let tasks = state.created_tasks.read().unwrap();
         assert_eq!(tasks.len(), 2);
@@ -861,7 +999,11 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         &["update-task", "task-1", "--title", "- 목록 항목", "--json"],
         None,
     );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     {
         let patched = state.patched_tasks.read().unwrap();
         assert_eq!(patched.len(), 1);
@@ -874,10 +1016,21 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         &dir,
         &base_url,
         &token,
-        &["rsvp", "evt-1", "accept", "--comment", "- 목록 항목", "--json"],
+        &[
+            "rsvp",
+            "evt-1",
+            "accept",
+            "--comment",
+            "- 목록 항목",
+            "--json",
+        ],
         None,
     );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     {
         let rsvps = state.rsvp_calls.read().unwrap();
         assert_eq!(rsvps.len(), 1);
@@ -894,7 +1047,11 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
         &["search", "- 목록 항목", "--remote", "--json"],
         None,
     );
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let search_json: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(search_json["query"], "- 목록 항목");
     assert_eq!(search_json["remote"].as_array().unwrap().len(), 1);

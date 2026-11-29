@@ -40,7 +40,10 @@ impl SettingsState {
             ("Thread grouping", toggle(ui.group_threads)),
             ("Focused inbox filter", toggle(ui.focused_only)),
             ("Inline image previews", toggle(ui.inline_images)),
-            ("Image protocol", ui.graphics_caps.protocol.label().to_string()),
+            (
+                "Image protocol",
+                ui.graphics_caps.protocol.label().to_string(),
+            ),
             ("Message density", ui.density.label().to_string()),
             ("Color theme", ui.theme_preset.label().to_string()),
             (
@@ -49,7 +52,10 @@ impl SettingsState {
             ),
             ("Keyboard shortcuts", "View help".to_string()),
             ("Graph URL", app.config.graph_base_url.clone()),
-            ("Config file", config::config_file_path().to_string_lossy().to_string()),
+            (
+                "Config file",
+                config::config_file_path().to_string_lossy().to_string(),
+            ),
         ]
     }
 

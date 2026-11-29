@@ -43,10 +43,8 @@ pub(super) fn print_cal_events_output(
     compact: bool,
 ) -> Result<()> {
     if json_out {
-        let events_json: Vec<serde_json::Value> = events
-            .iter()
-            .map(|ev| event_json(ev, compact))
-            .collect();
+        let events_json: Vec<serde_json::Value> =
+            events.iter().map(|ev| event_json(ev, compact)).collect();
         println!(
             "{}",
             serde_json::to_string_pretty(&json!({
@@ -67,7 +65,11 @@ pub(super) fn print_cal_events_output(
                 .filter(|s| !s.trim().is_empty())
                 .map(|s| format!(" @ {}", sanitize_terminal_inline(s)))
                 .unwrap_or_default();
-            let meet = if ev.is_online_meeting { " [Online]" } else { "" };
+            let meet = if ev.is_online_meeting {
+                " [Online]"
+            } else {
+                ""
+            };
             println!(
                 "[{} ~ {}] {}{}{} ({})",
                 sanitize_terminal_inline(&ev.start_iso),
@@ -99,8 +101,11 @@ pub(super) async fn cmd_calendar_list(
 
     if offline {
         let storage = open_storage_only(cfg)?;
-        let mut events =
-            storage.list_calendar_events(Some(&start_iso), Some(&end_iso), limit.saturating_add(1))?;
+        let mut events = storage.list_calendar_events(
+            Some(&start_iso),
+            Some(&end_iso),
+            limit.saturating_add(1),
+        )?;
         let has_more = events.len() > limit;
         if has_more {
             events.truncate(limit);
@@ -126,12 +131,7 @@ pub(super) async fn cmd_calendar_list(
                     !events.is_empty() || !storage.list_calendar_events(None, None, 1)?.is_empty();
                 if !events.is_empty() || (cached && has_any_cached) {
                     return print_cal_events_output(
-                        &start_iso,
-                        &end_iso,
-                        &events,
-                        has_more,
-                        json_out,
-                        compact,
+                        &start_iso, &end_iso, &events, has_more, json_out, compact,
                     );
                 }
             }
@@ -163,7 +163,11 @@ pub(super) async fn cmd_calendar_list(
     )
 }
 
-pub(super) fn print_event_show_output(ev: &CalendarEvent, json_out: bool, compact: bool) -> Result<()> {
+pub(super) fn print_event_show_output(
+    ev: &CalendarEvent,
+    json_out: bool,
+    compact: bool,
+) -> Result<()> {
     if json_out {
         let mut val = event_json(ev, compact);
         if compact {
@@ -188,10 +192,17 @@ pub(super) fn print_event_show_output(ev: &CalendarEvent, json_out: bool, compac
         if let Some(ref loc) = ev.location {
             println!("Location: {}", sanitize_terminal_inline(loc));
         }
-        if let Some(org) = ev.organizer_name.as_deref().or(ev.organizer_email.as_deref()) {
+        if let Some(org) = ev
+            .organizer_name
+            .as_deref()
+            .or(ev.organizer_email.as_deref())
+        {
             println!("Organizer: {}", sanitize_terminal_inline(org));
         }
-        println!("Response: {}", sanitize_terminal_inline(&ev.response_status));
+        println!(
+            "Response: {}",
+            sanitize_terminal_inline(&ev.response_status)
+        );
         if let Some(ref url) = ev.online_meeting_url {
             println!("Online Meeting: {}", sanitize_terminal_inline(url));
         }

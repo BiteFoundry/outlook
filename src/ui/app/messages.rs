@@ -152,15 +152,15 @@ impl AppState {
                 }
                 if !todo_tasks.is_empty() {
                     let payload_list_id = todo_tasks.first().map(|t| t.list_id.as_str());
-                    let matches_active = match (self.active_todo_list_id.as_deref(), payload_list_id)
-                    {
-                        (Some(active), Some(payload)) => active == payload,
-                        (None, Some(payload)) => {
-                            self.active_todo_list_id = Some(payload.to_string());
-                            true
-                        }
-                        _ => false,
-                    };
+                    let matches_active =
+                        match (self.active_todo_list_id.as_deref(), payload_list_id) {
+                            (Some(active), Some(payload)) => active == payload,
+                            (None, Some(payload)) => {
+                                self.active_todo_list_id = Some(payload.to_string());
+                                true
+                            }
+                            _ => false,
+                        };
                     if matches_active {
                         self.todo_tasks = todo_tasks;
                     }
@@ -270,10 +270,8 @@ impl AppState {
                                 let _ = self
                                     .storage
                                     .upsert_mail_messages(std::slice::from_ref(&saved));
-                                let in_list_pos = self
-                                    .mail_messages
-                                    .iter()
-                                    .position(|m| m.id == saved.id);
+                                let in_list_pos =
+                                    self.mail_messages.iter().position(|m| m.id == saved.id);
                                 let is_active_drafts = self.message_matches_active_folder(&saved)
                                     || (saved.is_draft
                                         && self
@@ -281,10 +279,9 @@ impl AppState {
                                             .iter()
                                             .find(|f| f.id == self.active_folder_id)
                                             .is_some_and(|f| {
-                                                f.well_known_name
-                                                    .as_deref()
-                                                    .is_some_and(|w| w.eq_ignore_ascii_case("drafts"))
-                                                    || f.display_name.eq_ignore_ascii_case("drafts")
+                                                f.well_known_name.as_deref().is_some_and(|w| {
+                                                    w.eq_ignore_ascii_case("drafts")
+                                                }) || f.display_name.eq_ignore_ascii_case("drafts")
                                             }));
                                 if let Some(pos) = in_list_pos {
                                     self.mail_messages[pos] = Self::mail_summary_from(&saved);
@@ -350,7 +347,8 @@ impl AppState {
                                 .stored_compose_key(&draft_key, &compose_id)
                                 .and_then(|key| self.draft_store.mail.get_mut(&key))
                             {
-                                if entry.synced.thread_creation_pending || entry.synced.send_pending {
+                                if entry.synced.thread_creation_pending || entry.synced.send_pending
+                                {
                                     entry.synced.thread_creation_pending = false;
                                     entry.synced.send_pending = false;
                                     if let Err(local_err) = self.persist_draft_store() {
@@ -563,8 +561,7 @@ impl AppState {
                 generation,
                 hits,
             } => {
-                if generation == self.search_generation
-                    && self.search_query.trim() == query.trim()
+                if generation == self.search_generation && self.search_query.trim() == query.trim()
                 {
                     if !self.search_remote_inflight {
                         self.searching = false;
@@ -592,8 +589,7 @@ impl AppState {
                 generation,
                 messages,
             } => {
-                if generation == self.search_generation
-                    && self.search_query.trim() == query.trim()
+                if generation == self.search_generation && self.search_query.trim() == query.trim()
                 {
                     self.searching = false;
                     self.search_remote_inflight = false;
@@ -633,8 +629,7 @@ impl AppState {
                 generation,
                 error,
             } => {
-                if generation == self.search_generation
-                    && self.search_query.trim() == query.trim()
+                if generation == self.search_generation && self.search_query.trim() == query.trim()
                 {
                     self.searching = false;
                     self.search_remote_inflight = false;
@@ -785,9 +780,7 @@ impl AppState {
             } => {
                 if let Some(task) = original_task {
                     if self.active_todo_list_id.as_deref() == Some(task.list_id.as_str()) {
-                        if let Ok(sorted) = self
-                            .storage
-                            .list_todo_tasks(Some(&task.list_id), true)
+                        if let Ok(sorted) = self.storage.list_todo_tasks(Some(&task.list_id), true)
                         {
                             if !sorted.is_empty() {
                                 self.todo_tasks = sorted;

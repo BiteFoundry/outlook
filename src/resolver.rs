@@ -387,10 +387,7 @@ pub fn resolve_mail_message_from_slice(
     if let Some(exact) = messages.iter().find(|m| m.id == q) {
         return Ok(exact.clone());
     }
-    let id_prefixes: Vec<&MailMessage> = messages
-        .iter()
-        .filter(|m| m.id.starts_with(q))
-        .collect();
+    let id_prefixes: Vec<&MailMessage> = messages.iter().filter(|m| m.id.starts_with(q)).collect();
     if id_prefixes.len() == 1 {
         return Ok(id_prefixes[0].clone());
     } else if id_prefixes.len() > 1 {
@@ -627,11 +624,15 @@ mod tests {
         ];
 
         assert_eq!(
-            resolve_mail_folder_from_slice(&folders, "f-eng").unwrap().id,
+            resolve_mail_folder_from_slice(&folders, "f-eng")
+                .unwrap()
+                .id,
             "f-eng"
         );
         assert_eq!(
-            resolve_mail_folder_from_slice(&folders, "inbox").unwrap().id,
+            resolve_mail_folder_from_slice(&folders, "inbox")
+                .unwrap()
+                .id,
             "f-inbox"
         );
         assert_eq!(
@@ -639,23 +640,33 @@ mod tests {
             "f-sent"
         );
         assert_eq!(
-            resolve_mail_folder_from_slice(&folders, "sentitems").unwrap().id,
+            resolve_mail_folder_from_slice(&folders, "sentitems")
+                .unwrap()
+                .id,
             "f-sent"
         );
         assert_eq!(
-            resolve_mail_folder_from_slice(&folders, "drafts").unwrap().id,
+            resolve_mail_folder_from_slice(&folders, "drafts")
+                .unwrap()
+                .id,
             "f-drafts"
         );
         assert_eq!(
-            resolve_mail_folder_from_slice(&folders, "archive").unwrap().id,
+            resolve_mail_folder_from_slice(&folders, "archive")
+                .unwrap()
+                .id,
             "f-archive"
         );
         assert_eq!(
-            resolve_mail_folder_from_slice(&folders, "trash").unwrap().id,
+            resolve_mail_folder_from_slice(&folders, "trash")
+                .unwrap()
+                .id,
             "f-trash"
         );
         assert_eq!(
-            resolve_mail_folder_from_slice(&folders, "deleteditems").unwrap().id,
+            resolve_mail_folder_from_slice(&folders, "deleteditems")
+                .unwrap()
+                .id,
             "f-trash"
         );
         assert_eq!(
@@ -663,7 +674,9 @@ mod tests {
             "f-junk"
         );
         assert_eq!(
-            resolve_mail_folder_from_slice(&folders, "junkemail").unwrap().id,
+            resolve_mail_folder_from_slice(&folders, "junkemail")
+                .unwrap()
+                .id,
             "f-junk"
         );
         // Case-insensitive display name and prefix
@@ -707,7 +720,9 @@ mod tests {
             "l-default"
         );
         assert_eq!(
-            resolve_todo_list_from_slice(&lists, "defaultList").unwrap().id,
+            resolve_todo_list_from_slice(&lists, "defaultList")
+                .unwrap()
+                .id,
             "l-default"
         );
         assert_eq!(
@@ -719,7 +734,9 @@ mod tests {
             "l-custom"
         );
         assert_eq!(
-            resolve_todo_list_from_slice(&lists, "groceries").unwrap().id,
+            resolve_todo_list_from_slice(&lists, "groceries")
+                .unwrap()
+                .id,
             "l-custom"
         );
         assert_eq!(
@@ -944,13 +961,18 @@ mod tests {
         let fld_err = resolve_mail_folder_from_slice(&folders, "Reports")
             .expect_err("duplicate folder display name must fail as ambiguous");
         let fld_msg = fld_err.to_string();
-        assert!(fld_msg.contains("Inbox/Reports (folder-dup-1)"), "{fld_msg}");
+        assert!(
+            fld_msg.contains("Inbox/Reports (folder-dup-1)"),
+            "{fld_msg}"
+        );
         assert!(
             fld_msg.contains("Archive/Reports (folder-dup-2)"),
             "{fld_msg}"
         );
         let fld_json = cli::json_error_payload(&fld_err);
-        let cands = fld_json["error"]["details"]["candidates"].as_array().unwrap();
+        let cands = fld_json["error"]["details"]["candidates"]
+            .as_array()
+            .unwrap();
         assert_eq!(cands[0]["path"], "Inbox/Reports");
         assert_eq!(cands[1]["path"], "Archive/Reports");
 

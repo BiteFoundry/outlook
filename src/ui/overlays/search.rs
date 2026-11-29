@@ -119,8 +119,7 @@ impl SearchOverlay {
         frame.render_widget(Clear, rect);
         hitmap.add(rect, HitTarget::OverlayBody);
 
-        let title =
-            " Search Mail · Enter Jump · Tab/Ctrl+Enter Server Search · Esc Close ";
+        let title = " Search Mail · Enter Jump · Tab/Ctrl+Enter Server Search · Esc Close ";
         let block = Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Rounded)
@@ -170,8 +169,7 @@ impl SearchOverlay {
             )
         } else if app.search_query.trim().is_empty() {
             (
-                "Type to search cached mail (FTS5) & older mail on server · Esc Close"
-                    .to_string(),
+                "Type to search cached mail (FTS5) & older mail on server · Esc Close".to_string(),
                 theme.muted_style(),
             )
         } else if app.search_remote_done {

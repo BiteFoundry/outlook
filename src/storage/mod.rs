@@ -92,8 +92,8 @@ impl Storage {
 
     /// Opens an existing database with a single read-only connection without creating an empty DB file.
     pub fn open_readonly(path: &Path) -> Result<Self> {
-        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
-            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let flags =
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let conn = rusqlite::Connection::open_with_flags(path, flags)?;
         db::init_reader_connection(&conn)?;
         let trigram_enabled: bool = conn
@@ -140,9 +140,9 @@ impl Storage {
     }
 
     fn lock_conn(&self) -> Result<std::sync::MutexGuard<'_, rusqlite::Connection>> {
-        self.writer
-            .lock()
-            .map_err(|_| anyhow::anyhow!("Failed to acquire SQLite connection lock (poisoned mutex)"))
+        self.writer.lock().map_err(|_| {
+            anyhow::anyhow!("Failed to acquire SQLite connection lock (poisoned mutex)")
+        })
     }
 
     fn read_conn(&self) -> Result<ReadConnGuard<'_>> {
@@ -218,7 +218,14 @@ impl Storage {
         limit: usize,
     ) -> Result<Vec<MailMessage>> {
         let conn = self.read_conn()?;
-        outlook::list_mail_messages(&conn, folder_id, unread_only, flagged_only, focused_only, limit)
+        outlook::list_mail_messages(
+            &conn,
+            folder_id,
+            unread_only,
+            flagged_only,
+            focused_only,
+            limit,
+        )
     }
 
     pub fn list_mail_messages_before(
@@ -671,11 +678,17 @@ mod tests {
             .unwrap();
 
         assert_eq!(
-            storage.find_well_known_folder_id("inbox").unwrap().as_deref(),
+            storage
+                .find_well_known_folder_id("inbox")
+                .unwrap()
+                .as_deref(),
             Some("fld-inbox")
         );
         assert_eq!(
-            storage.find_well_known_folder_id("archive").unwrap().as_deref(),
+            storage
+                .find_well_known_folder_id("archive")
+                .unwrap()
+                .as_deref(),
             Some("fld-archive")
         );
 
@@ -703,12 +716,18 @@ mod tests {
             content_bytes_b64: None,
         }];
 
-        assert_eq!(storage.upsert_mail_messages(&[full_msg.clone()]).unwrap(), 1);
+        assert_eq!(
+            storage.upsert_mail_messages(&[full_msg.clone()]).unwrap(),
+            1
+        );
 
         // Identical re-upsert returns 0 changed rows and performs 0 SQLite changes.
         let before_noop = storage.conn().lock().unwrap().total_changes();
         assert_eq!(storage.upsert_mail_messages(&[full_msg]).unwrap(), 0);
-        assert_eq!(storage.conn().lock().unwrap().total_changes() - before_noop, 0);
+        assert_eq!(
+            storage.conn().lock().unwrap().total_changes() - before_noop,
+            0
+        );
 
         // Metadata-only header delta update (`body_loaded == false`, same subject/preview/attachments)
         // must NOT overwrite cached body/attachments while updating mutable metadata
@@ -729,7 +748,12 @@ mod tests {
         header_update.to_recipients.clear();
         header_update.has_attachments = true;
 
-        assert_eq!(storage.upsert_mail_messages(&[header_update.clone()]).unwrap(), 1);
+        assert_eq!(
+            storage
+                .upsert_mail_messages(&[header_update.clone()])
+                .unwrap(),
+            1
+        );
         // Repeating the exact same header-only poll returns 0 changed rows.
         assert_eq!(storage.upsert_mail_messages(&[header_update]).unwrap(), 0);
 
@@ -753,7 +777,9 @@ mod tests {
         assert_eq!(loaded.to_recipients.len(), 1);
 
         // FTS5 search still finds the preserved full body & respects filters
-        let hits = storage.search_mail("Kubernetes", Some("inbox"), 10).unwrap();
+        let hits = storage
+            .search_mail("Kubernetes", Some("inbox"), 10)
+            .unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].id, "m1");
         assert!(hits[0].flagged);
@@ -800,10 +826,7 @@ mod tests {
             .delete_mail_messages_by_ids(&["m1".to_string()])
             .unwrap();
         assert!(storage.get_mail_message("m1").unwrap().is_none());
-        assert!(storage
-            .search_mail("Updated", None, 10)
-            .unwrap()
-            .is_empty());
+        assert!(storage.search_mail("Updated", None, 10).unwrap().is_empty());
     }
 
     #[test]
@@ -861,7 +884,10 @@ mod tests {
 
         // Open readonly handle and shrink_memory work cleanly
         let ro = Storage::open_readonly(&db_file).unwrap();
-        assert_eq!(ro.get_mail_message("m-wal").unwrap().unwrap().subject, "WAL Concurrent Read");
+        assert_eq!(
+            ro.get_mail_message("m-wal").unwrap().unwrap().subject,
+            "WAL Concurrent Read"
+        );
         storage.shrink_memory();
     }
 
@@ -945,7 +971,10 @@ mod tests {
             .unwrap();
         storage.set_todo_task_completed_local("t-1", true).unwrap();
         assert!(storage.list_todo_tasks(None, false).unwrap().is_empty());
-        assert_eq!(storage.list_todo_tasks(Some("list-1"), true).unwrap().len(), 1);
+        assert_eq!(
+            storage.list_todo_tasks(Some("list-1"), true).unwrap().len(),
+            1
+        );
 
         let cursor = SyncCursor {
             scope_key: "mail_delta:inbox".to_string(),
@@ -961,9 +990,8 @@ mod tests {
     }
 
     fn calendar_event_at(id: &str, start: chrono::DateTime<chrono::Utc>) -> CalendarEvent {
-        let fmt = |t: chrono::DateTime<chrono::Utc>| {
-            t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-        };
+        let fmt =
+            |t: chrono::DateTime<chrono::Utc>| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         CalendarEvent {
             id: id.to_string(),
             subject: id.to_string(),
@@ -992,9 +1020,27 @@ mod tests {
         {
             let conn = storage.conn().lock().unwrap();
             for (id, start, end, zone, all_day) in [
-                ("legacy", "2026-11-23T05:00:00.0000000", "2026-11-23T06:00:00.0000000", "UTC", 0),
-                ("all-day", "2026-11-23T00:00:00.0000000", "2026-11-24T00:00:00.0000000", "UTC", 1),
-                ("zoned", "2026-11-23T09:00:00.0000000", "2026-11-23T10:00:00.0000000", "Asia/Seoul", 0),
+                (
+                    "legacy",
+                    "2026-11-23T05:00:00.0000000",
+                    "2026-11-23T06:00:00.0000000",
+                    "UTC",
+                    0,
+                ),
+                (
+                    "all-day",
+                    "2026-11-23T00:00:00.0000000",
+                    "2026-11-24T00:00:00.0000000",
+                    "UTC",
+                    1,
+                ),
+                (
+                    "zoned",
+                    "2026-11-23T09:00:00.0000000",
+                    "2026-11-23T10:00:00.0000000",
+                    "Asia/Seoul",
+                    0,
+                ),
             ] {
                 conn.execute(
                     "INSERT INTO calendar_events (
@@ -1026,10 +1072,7 @@ mod tests {
         let now = chrono::Utc::now();
         let mut events: Vec<CalendarEvent> = (0..250)
             .map(|i| {
-                calendar_event_at(
-                    &format!("old-{i:03}"),
-                    now - chrono::Duration::days(60 + i),
-                )
+                calendar_event_at(&format!("old-{i:03}"), now - chrono::Duration::days(60 + i))
             })
             .collect();
         for day in 1..=3 {
@@ -1046,7 +1089,9 @@ mod tests {
         assert!(unbounded.iter().all(|e| e.id.starts_with("old-")));
 
         let start = crate::sync::calendar_cache_window_start();
-        let windowed = storage.list_calendar_events(Some(&start), None, 200).unwrap();
+        let windowed = storage
+            .list_calendar_events(Some(&start), None, 200)
+            .unwrap();
         let ids: Vec<&str> = windowed.iter().map(|e| e.id.as_str()).collect();
         assert_eq!(ids, ["upcoming-1", "upcoming-2", "upcoming-3"]);
     }
@@ -1138,7 +1183,14 @@ mod tests {
         // 2 older unread+flagged messages and 3 newer read+unflagged messages
         let msgs = vec![
             make("m1", "fld-inbox", "2026-11-10T10:00:00Z", false, true, true),
-            make("m2", "fld-inbox", "2026-11-11T10:00:00Z", false, true, false),
+            make(
+                "m2",
+                "fld-inbox",
+                "2026-11-11T10:00:00Z",
+                false,
+                true,
+                false,
+            ),
             make("m3", "fld-inbox", "2026-11-12T10:00:00Z", true, false, true),
             make("m4", "fld-inbox", "2026-11-13T10:00:00Z", true, false, true),
             make("m5", "fld-sent", "2026-11-14T10:00:00Z", true, false, true),
@@ -1246,7 +1298,10 @@ mod tests {
         assert!(storage.get_mail_message("m1").unwrap().is_none());
         let moved_loaded = storage.get_mail_message("m1-moved").unwrap().unwrap();
         assert_eq!(moved_loaded.folder_id.as_deref(), Some("fld-archive"));
-        assert!(moved_loaded.body_loaded, "should preserve hydrated body across move");
+        assert!(
+            moved_loaded.body_loaded,
+            "should preserve hydrated body across move"
+        );
         assert_eq!(moved_loaded.body_html, "<p>Quantum details</p>");
         let fts_hits = storage.search_mail("Quantum", None, 10).unwrap();
         assert_eq!(fts_hits.len(), 1);
@@ -1281,7 +1336,12 @@ mod tests {
             .unwrap();
         assert_eq!(deleted, 0);
         assert_eq!(
-            storage.get_mail_message("m2").unwrap().unwrap().folder_id.as_deref(),
+            storage
+                .get_mail_message("m2")
+                .unwrap()
+                .unwrap()
+                .folder_id
+                .as_deref(),
             Some("fld-archive")
         );
         assert_eq!(storage.search_mail("Preserved", None, 10).unwrap().len(), 1);
@@ -1307,7 +1367,9 @@ mod tests {
         same_ts_meta.body_html.clear();
         same_ts_meta.body_plain.clear();
         same_ts_meta.is_read = true;
-        storage.upsert_mail_messages(&[same_ts_meta.clone()]).unwrap();
+        storage
+            .upsert_mail_messages(&[same_ts_meta.clone()])
+            .unwrap();
         let after_same_ts = storage.get_mail_message("m-mod").unwrap().unwrap();
         assert!(after_same_ts.body_loaded);
         assert!(after_same_ts.is_read);
@@ -1332,7 +1394,12 @@ mod tests {
         let mut combined_edit = same_ts_meta;
         combined_edit.is_read = false;
         combined_edit.last_modified_at = Some("2026-11-18T10:01:00Z".into());
-        assert_eq!(storage.upsert_mail_messages(&[combined_edit.clone()]).unwrap(), 1);
+        assert_eq!(
+            storage
+                .upsert_mail_messages(&[combined_edit.clone()])
+                .unwrap(),
+            1
+        );
         let after_combined = storage.get_mail_message("m-mod").unwrap().unwrap();
         assert!(!after_combined.body_loaded);
         assert!(!after_combined.is_read);
@@ -1345,7 +1412,12 @@ mod tests {
         hydrated_v2.body_html = "<p>Long body v2</p>".into();
         hydrated_v2.body_plain = "Long body v2".into();
         storage.upsert_mail_messages(&[hydrated_v2]).unwrap();
-        assert_eq!(storage.upsert_mail_messages(&[combined_edit.clone()]).unwrap(), 0);
+        assert_eq!(
+            storage
+                .upsert_mail_messages(&[combined_edit.clone()])
+                .unwrap(),
+            0
+        );
         let after_repeat = storage.get_mail_message("m-mod").unwrap().unwrap();
         assert!(after_repeat.body_loaded);
         assert_eq!(after_repeat.body_html, "<p>Long body v2</p>");
@@ -1404,15 +1476,27 @@ mod tests {
             unread_item_count: 0,
             total_item_count: 0,
         }];
-        storage.store_mail_folder_listing(&partial_listing, false).unwrap();
-        let mut ids: Vec<String> =
-            storage.list_mail_folders().unwrap().into_iter().map(|f| f.id).collect();
+        storage
+            .store_mail_folder_listing(&partial_listing, false)
+            .unwrap();
+        let mut ids: Vec<String> = storage
+            .list_mail_folders()
+            .unwrap()
+            .into_iter()
+            .map(|f| f.id)
+            .collect();
         ids.sort();
         assert_eq!(ids, ["f1", "f3"]);
         // The same listing reported complete replaces the tree.
-        storage.store_mail_folder_listing(&partial_listing, true).unwrap();
-        let ids: Vec<String> =
-            storage.list_mail_folders().unwrap().into_iter().map(|f| f.id).collect();
+        storage
+            .store_mail_folder_listing(&partial_listing, true)
+            .unwrap();
+        let ids: Vec<String> = storage
+            .list_mail_folders()
+            .unwrap()
+            .into_iter()
+            .map(|f| f.id)
+            .collect();
         assert_eq!(ids, ["f3"]);
 
         storage

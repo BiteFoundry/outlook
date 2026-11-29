@@ -6,10 +6,7 @@ use anyhow::Result;
 use serde::Deserialize;
 
 use super::{
-    client::GraphListPage,
-    mail::GraphEmailAddress,
-    media::is_auth_or_forbidden_error,
-    GraphClient,
+    client::GraphListPage, mail::GraphEmailAddress, media::is_auth_or_forbidden_error, GraphClient,
 };
 use crate::models::{ContactItem, OutgoingContact};
 
@@ -50,8 +47,14 @@ impl From<GraphContact> for ContactItem {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect();
-        let given_name = raw.given_name.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-        let surname = raw.surname.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        let given_name = raw
+            .given_name
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let surname = raw
+            .surname
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         let display_name = raw
             .display_name
             .map(|s| s.trim().to_string())
@@ -71,17 +74,32 @@ impl From<GraphContact> for ContactItem {
             given_name,
             surname,
             email_addresses,
-            mobile_phone: raw.mobile_phone.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            mobile_phone: raw
+                .mobile_phone
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
             business_phones: raw
                 .business_phones
                 .into_iter()
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
                 .collect(),
-            company_name: raw.company_name.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
-            job_title: raw.job_title.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
-            department: raw.department.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
-            notes: raw.personal_notes.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            company_name: raw
+                .company_name
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            job_title: raw
+                .job_title
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            department: raw
+                .department
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            notes: raw
+                .personal_notes
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
             source: "contact".to_string(),
         }
     }
@@ -116,7 +134,11 @@ struct GraphDirectoryUser {
 impl From<GraphDirectoryUser> for ContactItem {
     fn from(raw: GraphDirectoryUser) -> Self {
         let mut email_addresses = Vec::new();
-        if let Some(m) = raw.mail.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        if let Some(m) = raw
+            .mail
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        {
             email_addresses.push(m);
         }
         if let Some(upn) = raw
@@ -141,19 +163,37 @@ impl From<GraphDirectoryUser> for ContactItem {
         Self {
             id: raw.id,
             display_name,
-            given_name: raw.given_name.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
-            surname: raw.surname.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            given_name: raw
+                .given_name
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            surname: raw
+                .surname
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
             email_addresses,
-            mobile_phone: raw.mobile_phone.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            mobile_phone: raw
+                .mobile_phone
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
             business_phones: raw
                 .business_phones
                 .into_iter()
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
                 .collect(),
-            company_name: raw.company_name.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
-            job_title: raw.job_title.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
-            department: raw.department.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            company_name: raw
+                .company_name
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            job_title: raw
+                .job_title
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
+            department: raw
+                .department
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
             notes: None,
             source: "directory".to_string(),
         }
@@ -267,8 +307,14 @@ impl GraphClient {
         let headers = [("ConsistencyLevel", "eventual")];
         if query.is_empty() {
             let path = format!("/users?$top={limit}&$select={DIRECTORY_USER_SELECT}");
-            return match self.get_json::<GraphListPage<GraphDirectoryUser>>(&path).await {
-                Ok(page) => (page.value.into_iter().map(ContactItem::from).collect(), None),
+            return match self
+                .get_json::<GraphListPage<GraphDirectoryUser>>(&path)
+                .await
+            {
+                Ok(page) => (
+                    page.value.into_iter().map(ContactItem::from).collect(),
+                    None,
+                ),
                 Err(e) => (Vec::new(), Some(e)),
             };
         }
@@ -287,7 +333,10 @@ impl GraphClient {
                 .await
             {
                 Ok(page) => {
-                    return (page.value.into_iter().map(ContactItem::from).collect(), None);
+                    return (
+                        page.value.into_iter().map(ContactItem::from).collect(),
+                        None,
+                    );
                 }
                 Err(err) => {
                     // 401/403 on `/users` will also fail the fallback GET; return immediately.
@@ -328,10 +377,20 @@ impl GraphClient {
         let mut payload = serde_json::json!({
             "displayName": contact.display_name,
         });
-        if let Some(given) = contact.given_name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(given) = contact
+            .given_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             payload["givenName"] = serde_json::Value::String(given.to_string());
         }
-        if let Some(surname) = contact.surname.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(surname) = contact
+            .surname
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             payload["surname"] = serde_json::Value::String(surname.to_string());
         }
         let emails: Vec<serde_json::Value> = contact
@@ -349,19 +408,44 @@ impl GraphClient {
         if !emails.is_empty() {
             payload["emailAddresses"] = serde_json::Value::Array(emails);
         }
-        if let Some(mobile) = contact.mobile_phone.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(mobile) = contact
+            .mobile_phone
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             payload["mobilePhone"] = serde_json::Value::String(mobile.to_string());
         }
-        if let Some(company) = contact.company_name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(company) = contact
+            .company_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             payload["companyName"] = serde_json::Value::String(company.to_string());
         }
-        if let Some(title) = contact.job_title.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(title) = contact
+            .job_title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             payload["jobTitle"] = serde_json::Value::String(title.to_string());
         }
-        if let Some(dept) = contact.department.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(dept) = contact
+            .department
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             payload["department"] = serde_json::Value::String(dept.to_string());
         }
-        if let Some(notes) = contact.notes.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(notes) = contact
+            .notes
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             payload["personalNotes"] = serde_json::Value::String(notes.to_string());
         }
 
@@ -439,34 +523,37 @@ mod tests {
         let app = Router::new()
             .route(
                 "/v1.0/me/contacts",
-                get(|State(st): State<ServerState>, Query(params): Query<HashMap<String, String>>| async move {
-                    if params.get("page").map(String::as_str) == Some("2") {
-                        Json(serde_json::json!({
-                            "value": [
-                                {
-                                    "id": "c2",
-                                    "displayName": "Bob Miller",
-                                    "emailAddresses": [{ "address": "bob@example.com" }],
-                                    "personalNotes": "VIP"
-                                }
-                            ]
-                        }))
-                    } else {
-                        let base = st.base_url.lock().unwrap().clone();
-                        Json(serde_json::json!({
-                            "value": [
-                                {
-                                    "id": "c1",
-                                    "displayName": "Alice Smith",
-                                    "emailAddresses": [{ "address": "alice@example.com" }],
-                                    "companyName": "Contoso",
-                                    "department": "Engineering"
-                                }
-                            ],
-                            "@odata.nextLink": format!("{base}/v1.0/me/contacts?page=2")
-                        }))
-                    }
-                })
+                get(
+                    |State(st): State<ServerState>,
+                     Query(params): Query<HashMap<String, String>>| async move {
+                        if params.get("page").map(String::as_str) == Some("2") {
+                            Json(serde_json::json!({
+                                "value": [
+                                    {
+                                        "id": "c2",
+                                        "displayName": "Bob Miller",
+                                        "emailAddresses": [{ "address": "bob@example.com" }],
+                                        "personalNotes": "VIP"
+                                    }
+                                ]
+                            }))
+                        } else {
+                            let base = st.base_url.lock().unwrap().clone();
+                            Json(serde_json::json!({
+                                "value": [
+                                    {
+                                        "id": "c1",
+                                        "displayName": "Alice Smith",
+                                        "emailAddresses": [{ "address": "alice@example.com" }],
+                                        "companyName": "Contoso",
+                                        "department": "Engineering"
+                                    }
+                                ],
+                                "@odata.nextLink": format!("{base}/v1.0/me/contacts?page=2")
+                            }))
+                        }
+                    },
+                )
                 .post(|Json(body): Json<serde_json::Value>| async move {
                     assert_eq!(body["personalNotes"], "Key partner");
                     (
@@ -482,10 +569,12 @@ mod tests {
             )
             .route(
                 "/v1.0/me/contacts/{id}",
-                axum::routing::delete(|State(st): State<ServerState>, AxumPath(id): AxumPath<String>| async move {
-                    st.deleted.lock().unwrap().push(id);
-                    StatusCode::NO_CONTENT
-                }),
+                axum::routing::delete(
+                    |State(st): State<ServerState>, AxumPath(id): AxumPath<String>| async move {
+                        st.deleted.lock().unwrap().push(id);
+                        StatusCode::NO_CONTENT
+                    },
+                ),
             )
             .with_state(state);
 

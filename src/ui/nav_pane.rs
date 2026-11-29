@@ -231,7 +231,13 @@ impl<'a> FolderTree<'a> {
             has_children,
             expanded,
         });
-        self.append_descendants(&folder.id, depth.saturating_add(1), expanded, shown_ids, rows);
+        self.append_descendants(
+            &folder.id,
+            depth.saturating_add(1),
+            expanded,
+            shown_ids,
+            rows,
+        );
     }
 
     /// Claims every descendant of `parent_id` in `shown_ids` (so none resurfaces as a depth-0 root
@@ -301,7 +307,11 @@ fn build_mail_nav_rows(app: &AppState, collapsed: &HashSet<String>) -> Vec<NavRo
         tree.push_folder(inbox, "Inbox".to_string(), 0, &mut shown_ids, &mut rows);
     } else {
         shown_ids.insert("inbox".to_string());
-        rows.push(placeholder_folder_row("inbox", "Inbox", app.unread_inbox_count()));
+        rows.push(placeholder_folder_row(
+            "inbox",
+            "Inbox",
+            app.unread_inbox_count(),
+        ));
     }
 
     // 2. Virtual smart views (mailbox-wide counts from folders/SQLite, never just loaded slice)
@@ -321,7 +331,11 @@ fn build_mail_nav_rows(app: &AppState, collapsed: &HashSet<String>) -> Vec<NavRo
         ("drafts", "Drafts", &["Drafts", "임시 보관함"]),
         ("sentitems", "Sent", &["Sent Items", "Sent", "보낸 편지함"]),
         ("archive", "Archive", &["Archive", "보관함"]),
-        ("deleteditems", "Trash", &["Deleted Items", "Trash", "지운 편지함"]),
+        (
+            "deleteditems",
+            "Trash",
+            &["Deleted Items", "Trash", "지운 편지함"],
+        ),
     ];
     for (wk_id, label, aliases) in well_known_specs {
         if let Some(folder) = find_folder_by_wellknown(&app.mail_folders, wk_id, aliases) {
@@ -346,7 +360,13 @@ fn build_mail_nav_rows(app: &AppState, collapsed: &HashSet<String>) -> Vec<NavRo
             continue;
         }
         if shown_ids.insert(folder.id.clone()) {
-            tree.push_folder(folder, folder.display_name.clone(), 0, &mut shown_ids, &mut rows);
+            tree.push_folder(
+                folder,
+                folder.display_name.clone(),
+                0,
+                &mut shown_ids,
+                &mut rows,
+            );
         } else {
             rows.push(NavRow::MailFolder {
                 folder_id: folder.id.clone(),
@@ -389,7 +409,13 @@ fn build_mail_nav_rows(app: &AppState, collapsed: &HashSet<String>) -> Vec<NavRo
             if !shown_ids.insert(root.id.clone()) {
                 continue;
             }
-            tree.push_folder(root, root.display_name.clone(), 0, &mut shown_ids, &mut rows);
+            tree.push_folder(
+                root,
+                root.display_name.clone(),
+                0,
+                &mut shown_ids,
+                &mut rows,
+            );
         }
         // Safety sweep for any disconnected cyclic folders
         let mut remaining: Vec<&MailFolder> = unshown
@@ -516,10 +542,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiState, hit
         } else {
             theme.muted_style().bg(theme.bg_sidebar)
         };
-        frame.render_widget(
-            Paragraph::new(" No items").style(empty_style),
-            list_area,
-        );
+        frame.render_widget(Paragraph::new(" No items").style(empty_style), list_area);
         return;
     }
 
@@ -722,12 +745,7 @@ fn draw_filter_strip(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut H
             Paragraph::new(Span::styled(filter_label, filter_style)),
             Rect::new(filter_x, y, filter_w, 1),
         );
-        hitmap.add_line(
-            filter_x,
-            y,
-            filter_w,
-            HitTarget::Button(filter_btn),
-        );
+        hitmap.add_line(filter_x, y, filter_w, HitTarget::Button(filter_btn));
 
         frame.render_widget(
             Paragraph::new(Span::styled(new_label, new_style)),
@@ -1114,7 +1132,9 @@ mod tests {
         // Find Inbox and verify Projects (depth 1) & 2026 (depth 2) are immediately beneath it.
         let inbox_pos = rows
             .iter()
-            .position(|r| matches!(r, NavRow::MailFolder { folder_id, .. } if folder_id == "f-inbox"))
+            .position(
+                |r| matches!(r, NavRow::MailFolder { folder_id, .. } if folder_id == "f-inbox"),
+            )
             .expect("Inbox row missing");
         assert_eq!(
             rows[inbox_pos],
@@ -1184,7 +1204,10 @@ mod tests {
 
         // Verify hierarchical display paths helper.
         let paths = folder_display_paths(&app.mail_folders);
-        assert_eq!(paths.get("f-2026").map(String::as_str), Some("받은 편지함 / Projects / 2026"));
+        assert_eq!(
+            paths.get("f-2026").map(String::as_str),
+            Some("받은 편지함 / Projects / 2026")
+        );
     }
 
     fn row_of<'a>(rows: &'a [NavRow], id: &str) -> Vec<(usize, &'a NavRow)> {
@@ -1220,7 +1243,13 @@ mod tests {
             folder("f-rcpt-26", "2026", None, Some("f-rcpt"), 1),
             folder("f-arch", "Archive", Some("archive"), Some("root"), 0),
             folder("f-old", "Old Projects", None, Some("f-arch"), 0),
-            folder("f-trash", "Deleted Items", Some("deleteditems"), Some("root"), 0),
+            folder(
+                "f-trash",
+                "Deleted Items",
+                Some("deleteditems"),
+                Some("root"),
+                0,
+            ),
             folder("f-recov", "Recovered", None, Some("f-trash"), 0),
             folder("f-clients", "Clients", None, Some("root"), 0),
             folder("f-acme", "Acme", None, Some("f-clients"), 0),
@@ -1250,13 +1279,25 @@ mod tests {
             assert_eq!(depth_of(parent_row), 0);
             assert!(matches!(
                 parent_row,
-                NavRow::MailFolder { has_children: true, expanded: true, .. }
+                NavRow::MailFolder {
+                    has_children: true,
+                    expanded: true,
+                    ..
+                }
             ));
             for (offset, (child, depth)) in children.into_iter().enumerate() {
                 let child_rows = row_of(&rows, child);
                 assert_eq!(child_rows.len(), 1, "{child} listed exactly once");
-                assert_eq!(child_rows[0].0, pos + 1 + offset, "{child} sits right under {parent}");
-                assert_eq!(depth_of(child_rows[0].1), depth, "{child} keeps its tree depth");
+                assert_eq!(
+                    child_rows[0].0,
+                    pos + 1 + offset,
+                    "{child} sits right under {parent}"
+                );
+                assert_eq!(
+                    depth_of(child_rows[0].1),
+                    depth,
+                    "{child} keeps its tree depth"
+                );
             }
         }
 
@@ -1295,7 +1336,11 @@ mod tests {
         let press = |app: &mut AppState, ui: &mut UiState, code: KeyCode| {
             let action = ui
                 .keymap
-                .resolve_for_tab(Focus::Nav, TAB_MAIL, KeyEvent::new(code, KeyModifiers::NONE))
+                .resolve_for_tab(
+                    Focus::Nav,
+                    TAB_MAIL,
+                    KeyEvent::new(code, KeyModifiers::NONE),
+                )
                 .expect("bound in the folder pane");
             dispatch(action, app, ui);
         };
@@ -1307,15 +1352,17 @@ mod tests {
             let rows = build_nav_rows_cached(app, ui);
             row_of(&rows, "f-sent")[0].1.clone()
         };
-        let receipts_visible = |app: &AppState, ui: &UiState| {
-            !row_of(&build_nav_rows(app, ui), "f-rcpt").is_empty()
-        };
+        let receipts_visible =
+            |app: &AppState, ui: &UiState| !row_of(&build_nav_rows(app, ui), "f-rcpt").is_empty();
 
         // Leaves never get a chevron; parents show an open one.
         let rows = build_nav_rows(&app, &ui);
         for leaf in ["f-tmpl", "f-rcpt-26", "f-misc", "f-acme"] {
             let text = rendered_text(row_of(&rows, leaf)[0].1, &ui);
-            assert!(!text.contains('▸') && !text.contains('▾'), "leaf {leaf}: {text:?}");
+            assert!(
+                !text.contains('▸') && !text.contains('▾'),
+                "leaf {leaf}: {text:?}"
+            );
         }
         assert!(rendered_text(row_of(&rows, "f-misc")[0].1, &ui).starts_with(" • Misc"));
         assert!(rendered_text(row_of(&rows, "f-tmpl")[0].1, &ui).starts_with("   ↳ Templates"));
@@ -1345,14 +1392,20 @@ mod tests {
         // Left on a leaf jumps to its parent; Left again collapses that parent, then climbs to Sent.
         select(&app, &mut ui, "f-rcpt-26");
         press(&mut app, &mut ui, KeyCode::Char('h'));
-        assert_eq!(ui.nav_selected, row_of(&build_nav_rows(&app, &ui), "f-rcpt")[0].0);
+        assert_eq!(
+            ui.nav_selected,
+            row_of(&build_nav_rows(&app, &ui), "f-rcpt")[0].0
+        );
         press(&mut app, &mut ui, KeyCode::Char('h'));
         assert!(ui.collapsed_folder_ids.contains("f-rcpt"));
         let rows = build_nav_rows(&app, &ui);
         assert!(row_of(&rows, "f-rcpt-26").is_empty());
         assert!(rendered_text(row_of(&rows, "f-rcpt")[0].1, &ui).starts_with("   ▸ Receipts"));
         press(&mut app, &mut ui, KeyCode::Char('h'));
-        assert_eq!(ui.nav_selected, row_of(&build_nav_rows(&app, &ui), "f-sent")[0].0);
+        assert_eq!(
+            ui.nav_selected,
+            row_of(&build_nav_rows(&app, &ui), "f-sent")[0].0
+        );
 
         // Space on a leaf changes nothing; Right on a leaf (or expanded parent) opens it in the list.
         select(&app, &mut ui, "f-misc");

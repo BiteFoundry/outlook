@@ -474,9 +474,7 @@ impl GraphClient {
         while let Some(chunk_res) = stream.next().await {
             let chunk = chunk_res.context("Failed to read Graph binary stream chunk")?;
             if out.len().saturating_add(chunk.len()) > max_bytes {
-                bail!(
-                    "Response body exceeded in-memory limit ({max_bytes} bytes) for {url}"
-                );
+                bail!("Response body exceeded in-memory limit ({max_bytes} bytes) for {url}");
             }
             out.extend_from_slice(&chunk);
         }
@@ -502,9 +500,9 @@ impl GraphClient {
             )
             .await?;
 
-        let file = tokio::fs::File::create(dest_path)
-            .await
-            .with_context(|| format!("Failed to create destination file: {}", dest_path.display()))?;
+        let file = tokio::fs::File::create(dest_path).await.with_context(|| {
+            format!("Failed to create destination file: {}", dest_path.display())
+        })?;
         let mut writer = tokio::io::BufWriter::with_capacity(64 * 1024, file);
         let mut stream = resp.bytes_stream();
         let mut total_written: u64 = 0;
@@ -520,7 +518,10 @@ impl GraphClient {
             if let Err(err) = writer.write_all(&chunk).await {
                 let _ = tokio::fs::remove_file(dest_path).await;
                 return Err(err).with_context(|| {
-                    format!("Failed to write downloaded bytes to {}", dest_path.display())
+                    format!(
+                        "Failed to write downloaded bytes to {}",
+                        dest_path.display()
+                    )
                 });
             }
             total_written += chunk.len() as u64;
@@ -546,7 +547,9 @@ impl GraphClient {
                 STANDARD_REQUEST_TIMEOUT,
             )
             .await?;
-        resp.text().await.context("Failed to read Graph text response")
+        resp.text()
+            .await
+            .context("Failed to read Graph text response")
     }
 
     /// Executes `POST /$batch` in chunks of up to 20 sub-requests.
@@ -703,10 +706,7 @@ pub(crate) fn graph_base_owns_url(graph_base_url: &str, url: &str) -> bool {
             .starts_with(&format!("{}/me/", base.path().trim_end_matches('/')))
 }
 
-pub(crate) fn parse_retry_after_secs(
-    headers: &reqwest::header::HeaderMap,
-    attempt: usize,
-) -> u64 {
+pub(crate) fn parse_retry_after_secs(headers: &reqwest::header::HeaderMap, attempt: usize) -> u64 {
     if let Some(raw) = headers.get(reqwest::header::RETRY_AFTER) {
         if let Ok(s) = raw.to_str() {
             if let Ok(secs) = s.trim().parse::<u64>() {

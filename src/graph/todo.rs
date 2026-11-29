@@ -127,7 +127,9 @@ impl GraphTodoTask {
                 .and_then(|d| d.date_time)
                 .filter(|s| !s.trim().is_empty()),
             created_at: self.created_date_time.filter(|s| !s.trim().is_empty()),
-            updated_at: self.last_modified_date_time.filter(|s| !s.trim().is_empty()),
+            updated_at: self
+                .last_modified_date_time
+                .filter(|s| !s.trim().is_empty()),
         }
     }
 }
@@ -246,11 +248,7 @@ impl GraphClient {
         {
             payload["importance"] = serde_json::Value::String(imp.to_string());
         }
-        if let Some(body_plain) = task
-            .body_plain
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-        {
+        if let Some(body_plain) = task.body_plain.as_deref().filter(|s| !s.trim().is_empty()) {
             payload["body"] = serde_json::json!({
                 "contentType": "text",
                 "content": body_plain,
