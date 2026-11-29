@@ -18,12 +18,14 @@ where
         .map_err(|err| anyhow::anyhow!("storage task panicked: {err}"))?
 }
 
+pub(super) async fn map_graph_err(graph: &GraphClient, err: anyhow::Error) -> String {
+    format_error(cli::wrap_graph_permission_error(graph, err).await)
+}
+
 pub(super) async fn map_graph_result<T>(graph: &GraphClient, res: Result<T>) -> Result<T, String> {
     match res {
         Ok(val) => Ok(val),
-        Err(err) => Err(format_error(
-            cli::wrap_graph_permission_error(graph, err).await,
-        )),
+        Err(err) => Err(map_graph_err(graph, err).await),
     }
 }
 
