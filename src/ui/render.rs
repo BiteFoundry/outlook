@@ -4,7 +4,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Clear, Paragraph},
+    widgets::{Block, BorderType, Borders, Paragraph},
     Frame,
 };
 use unicode_width::UnicodeWidthStr;
@@ -482,21 +482,13 @@ fn register_pane_scrollbars(frame: &mut Frame, ui: &UiState, hitmap: &mut HitMap
         hitmap.add(track, HitTarget::Scrollbar { id, geom });
 
         if ui.hover.is_hovered(track) || ui.scrollbar_drag.active_id() == Some(id) {
-            let thumb = geom.thumb_rect();
-            let buf = frame.buffer_mut();
-            let track_style = ui.theme.subtle_style();
-            let thumb_style = ui.theme.accent_style();
-            for y in track.top()..track.bottom() {
-                if let Some(cell) = buf.cell_mut((track.x, y)) {
-                    if y >= thumb.top() && y < thumb.bottom() {
-                        cell.set_symbol("█");
-                        cell.set_style(thumb_style);
-                    } else {
-                        cell.set_symbol("│");
-                        cell.set_style(track_style);
-                    }
-                }
-            }
+            bitefoundry_tui_mouse::render_scrollbar(
+                frame.buffer_mut(),
+                geom,
+                ui.theme.accent_style(),
+                ui.theme.subtle_style(),
+                bitefoundry_tui_mouse::ScrollbarStyle::TrackAndThumb,
+            );
         }
     }
 }
@@ -942,7 +934,7 @@ fn draw_toasts(frame: &mut Frame, area: Rect, ui: &UiState) {
     } else {
         Style::default().fg(color).bg(ui.theme.bg_elevated)
     };
-    frame.render_widget(Clear, rect);
+    bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
     frame.render_widget(
         Paragraph::new(truncate_width(
             &toast.message,
@@ -2639,7 +2631,7 @@ mod tests {
     fn alt_m_toggles_mouse_capture_and_clears_active_state() {
         use crate::ui::action::Action;
         use crate::ui::keymap::Keymap;
-        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
         let map = Keymap::default_outlook();
         assert_eq!(

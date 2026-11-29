@@ -7,20 +7,24 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-#[cfg(not(windows))]
-use crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
-use crossterm::event::{
-    DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture,
-    Event as CrosstermEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
-    KeyboardEnhancementFlags, MouseEventKind, PopKeyboardEnhancementFlags,
-    PushKeyboardEnhancementFlags,
+use bitefoundry_tui_chrome::{
+    is_actionable_key, is_safe_terminal_area, restore_terminal_best_effort, PasteBurstDetector,
+    SyncGuard,
 };
-use crossterm::terminal::{
-    disable_raw_mode, enable_raw_mode, supports_keyboard_enhancement, BeginSynchronizedUpdate,
-    EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen,
-};
-use crossterm::{execute, queue};
 use ratatui::backend::CrosstermBackend;
+use ratatui::buffer::{Buffer, CellDiffOption};
+use ratatui::crossterm::cursor;
+#[cfg(not(windows))]
+use ratatui::crossterm::event::EnableBracketedPaste;
+use ratatui::crossterm::event::{
+    DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture,
+    Event as CrosstermEvent, KeyCode, KeyboardEnhancementFlags, MouseEventKind,
+    PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+};
+use ratatui::crossterm::terminal::{
+    enable_raw_mode, supports_keyboard_enhancement, EnterAlternateScreen,
+};
+use ratatui::crossterm::{execute, queue};
 use ratatui::layout::Rect;
 use ratatui::Terminal;
 use tokio::sync::{mpsc, watch};
@@ -389,29 +393,10 @@ impl TerminalGuard {
         if self.keyboard_enhanced {
             let _ = execute!(stdout, PopKeyboardEnhancementFlags);
         }
-        #[cfg(not(windows))]
-        {
-            let _ = write_vt_mouse_disable(&mut stdout);
-            let _ = execute!(
-                stdout,
-                DisableFocusChange,
-                DisableBracketedPaste,
-                DisableMouseCapture,
-                LeaveAlternateScreen
-            );
-        }
         #[cfg(windows)]
-        {
-            let _ = write_vt_focus_disable(&mut stdout);
-            let _ = write_vt_mouse_disable(&mut stdout);
-            let _ = execute!(
-                stdout,
-                DisableFocusChange,
-                DisableMouseCapture,
-                LeaveAlternateScreen
-            );
-        }
-        let _ = disable_raw_mode();
+        let _ = write_vt_focus_disable(&mut stdout);
+        let _ = execute!(stdout, DisableFocusChange);
+        restore_terminal_best_effort();
         #[cfg(windows)]
         win_console::restore_console_mode(self.orig_conin_mode);
     }
@@ -437,29 +422,10 @@ fn install_panic_hook(keyboard_enhanced: bool, orig_conin_mode: Option<u32>) {
         if keyboard_enhanced {
             let _ = execute!(stdout, PopKeyboardEnhancementFlags);
         }
-        #[cfg(not(windows))]
-        {
-            let _ = write_vt_mouse_disable(&mut stdout);
-            let _ = execute!(
-                stdout,
-                DisableFocusChange,
-                DisableBracketedPaste,
-                DisableMouseCapture,
-                LeaveAlternateScreen
-            );
-        }
         #[cfg(windows)]
-        {
-            let _ = write_vt_focus_disable(&mut stdout);
-            let _ = write_vt_mouse_disable(&mut stdout);
-            let _ = execute!(
-                stdout,
-                DisableFocusChange,
-                DisableMouseCapture,
-                LeaveAlternateScreen
-            );
-        }
-        let _ = disable_raw_mode();
+        let _ = write_vt_focus_disable(&mut stdout);
+        let _ = execute!(stdout, DisableFocusChange);
+        restore_terminal_best_effort();
         #[cfg(windows)]
         win_console::restore_console_mode(orig_conin_mode);
         prev(info);
@@ -529,8 +495,8 @@ impl TerminalEventReader {
             .name("tui-event-reader".to_string())
             .spawn(move || {
                 while !stop.load(Ordering::Acquire) {
-                    match crossterm::event::poll(EVENT_READER_POLL) {
-                        Ok(true) => match crossterm::event::read() {
+                    match ratatui::crossterm::event::poll(EVENT_READER_POLL) {
+                        Ok(true) => match ratatui::crossterm::event::read() {
                             Ok(ev) => {
                                 if tx.send(ReaderMsg::Event(ev)).is_err() {
                                     break;
@@ -578,58 +544,6 @@ impl TerminalEventReader {
 impl Drop for TerminalEventReader {
     fn drop(&mut self) {
         self.pause();
-    }
-}
-
-#[derive(Debug, Default)]
-struct PasteBurstDetector {
-    keys: Vec<KeyEvent>,
-}
-
-impl PasteBurstDetector {
-    fn is_candidate_key(key: &KeyEvent) -> bool {
-        if key.kind != KeyEventKind::Press {
-            return false;
-        }
-        match key.code {
-            KeyCode::Enter => key.modifiers == KeyModifiers::NONE,
-            KeyCode::Char(ch) => {
-                !ch.is_control()
-                    && !key
-                        .modifiers
-                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
-            }
-            _ => false,
-        }
-    }
-
-    fn push(&mut self, key: KeyEvent) {
-        self.keys.push(key);
-    }
-
-    fn len(&self) -> usize {
-        self.keys.len()
-    }
-
-    fn into_paste_or_keys(mut self) -> std::result::Result<String, Vec<KeyEvent>> {
-        let has_enter = self
-            .keys
-            .iter()
-            .any(|k| k.code == KeyCode::Enter && k.modifiers == KeyModifiers::NONE);
-        let has_char = self.keys.iter().any(|k| matches!(k.code, KeyCode::Char(_)));
-        if self.keys.len() >= 2 && has_enter && has_char {
-            let mut out = String::with_capacity(self.keys.len());
-            for k in self.keys.drain(..) {
-                match k.code {
-                    KeyCode::Char(ch) => out.push(ch),
-                    KeyCode::Enter => out.push('\n'),
-                    _ => {}
-                }
-            }
-            Ok(out)
-        } else {
-            Err(self.keys)
-        }
     }
 }
 
@@ -719,10 +633,7 @@ async fn process_terminal_event_with_burst(
     let mut stream_ended = false;
 
     while detector.len() < MAX_PASTE_BURST_EVENTS {
-        let has_enter = detector
-            .keys
-            .iter()
-            .any(|k| k.code == KeyCode::Enter && k.modifiers == KeyModifiers::NONE);
+        let has_enter = detector.has_enter();
         let next_ev = match events.try_recv() {
             Ok(ev) => Some(ev),
             Err(mpsc::error::TryRecvError::Disconnected) => {
@@ -744,7 +655,7 @@ async fn process_terminal_event_with_burst(
             }
         };
         match next_ev {
-            Some(CrosstermEvent::Key(k)) if k.kind == KeyEventKind::Release => {
+            Some(CrosstermEvent::Key(k)) if !is_actionable_key(k) => {
                 continue;
             }
             Some(CrosstermEvent::Key(k)) if PasteBurstDetector::is_candidate_key(&k) => {
@@ -808,262 +719,294 @@ fn notify_activity_throttled(app: &AppState, last_activity_sent: &mut Option<Ins
     }
 }
 
+/// Forces Ratatui 0.30's diff engine to repaint every non-continuation cell inside `rects`
+/// without calling `terminal.clear()` (preventing full-screen flicker after pixel graphic erase).
+fn mark_rects_always_update(buf: &mut Buffer, rects: &[Rect]) {
+    for rect in rects {
+        let clipped = rect.intersection(buf.area);
+        for y in clipped.top()..clipped.bottom() {
+            for x in clipped.left()..clipped.right() {
+                if let Some(cell) = buf.cell_mut((x, y)) {
+                    if cell.diff_option != CellDiffOption::Skip {
+                        cell.set_diff_option(CellDiffOption::AlwaysUpdate);
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn draw_frame(
     terminal: &mut Terminal<CrosstermBackend<BufWriter<Stdout>>>,
     app: &mut AppState,
     ui: &mut UiState,
     guard: &mut TerminalGuard,
 ) -> Result<()> {
-    let _ = queue!(terminal.backend_mut(), BeginSynchronizedUpdate);
+    let size = terminal.size()?;
+    if !is_safe_terminal_area(Rect::new(0, 0, size.width, size.height)) {
+        return Ok(());
+    }
 
-    let draw_res: Result<()> = (|| {
-        let mut cursor_pos = None;
-        let mut cursor_set_in_draw = false;
-        terminal.draw(|frame| {
-            cursor_pos = ui::draw(frame, app, ui);
-            if ui.drag_selection.is_pending() || ui.drag_selection.is_active() {
-                ui.last_frame_buf = Some(frame.buffer_mut().clone());
-            } else if ui.last_frame_buf.is_some() {
-                ui.last_frame_buf = None;
-            }
-            if ui.pending_pixel_graphics.is_empty() {
-                if let Some((cx, cy)) = cursor_pos {
-                    frame.set_cursor_position((cx, cy));
-                    cursor_set_in_draw = true;
-                }
-            }
-        })?;
+    let sync_guard = SyncGuard::begin()?;
 
-        let term_size = (ui.term_width, ui.term_height);
-        let mut desired: Vec<ActivePixelGraphic> = Vec::new();
-        let mut desired_payloads: Vec<Option<String>> = Vec::new();
-
-        for pg in ui.pending_pixel_graphics.clone() {
-            if !pixel_graphics_allowed_for_overlays(&ui.overlays, &pg.cache_key) {
-                continue;
+    let mut cursor_pos = None;
+    let mut cursor_set_in_draw = false;
+    let had_active_pixels = !guard.pixel_tracker.active.is_empty();
+    let mut rendered_buf_for_pixel_erase: Option<Buffer> = None;
+    terminal.draw(|frame| {
+        cursor_pos = ui::draw(frame, app, ui);
+        if ui.drag_selection.is_pending() || ui.drag_selection.is_active() {
+            ui.last_frame_buf = Some(frame.buffer_mut().clone());
+        } else if ui.last_frame_buf.is_some() {
+            ui.last_frame_buf = None;
+        }
+        if had_active_pixels {
+            rendered_buf_for_pixel_erase = Some(frame.buffer_mut().clone());
+        }
+        if ui.pending_pixel_graphics.is_empty() {
+            if let Some((cx, cy)) = cursor_pos {
+                frame.set_cursor_position((cx, cy));
+                cursor_set_in_draw = true;
             }
-            // Never allow any pixel graphic to touch the bottom-most status row.
-            let safe_max_h = ui.term_height.saturating_sub(1).saturating_sub(pg.rect.y);
-            let safe_max_w = ui.term_width.saturating_sub(pg.rect.x);
-            if let Some(payload) = pg.payload {
-                let draw_cols = pg.rect.width;
-                let draw_rows = pg.rect.height;
-                if draw_cols > 0
-                    && draw_rows > 0
-                    && draw_cols <= safe_max_w
-                    && draw_rows <= safe_max_h
-                {
-                    let placement_rect = Rect::new(pg.rect.x, pg.rect.y, draw_cols, draw_rows);
-                    desired.push(ActivePixelGraphic {
-                        cache_key: pg.cache_key,
-                        rect: placement_rect,
-                        protocol: pg.protocol,
-                        cols: draw_cols,
-                        rows: draw_rows,
-                        payload_len: payload.len(),
-                    });
-                    desired_payloads.push(Some(payload));
-                }
-            } else {
-                // Defer expensive `viewport_pixel_payload` encoding until after `plan_transition`
-                // confirms pixels must actually be emitted on this frame.
-                let (base_key, crop) = parse_pixel_key(&pg.cache_key);
-                if let Some(rendered) = app.image_cache.get(base_key) {
-                    if let Some(payload_len) = rendered.pixel_payload.as_deref().map(str::len) {
-                        let dims = match crop {
-                            Some((sx, sy, vw, vh)) => {
-                                rendered.viewport_cell_dims(sx, sy, vw, vh).or_else(|| {
-                                    (rendered.cols <= vw && rendered.rows <= vh)
-                                        .then_some((rendered.cols, rendered.rows))
-                                })
-                            }
-                            None => Some((rendered.cols, rendered.rows)),
-                        };
-                        if let Some((draw_cols, draw_rows)) = dims {
-                            if draw_cols > 0
-                                && draw_rows > 0
-                                && draw_cols <= safe_max_w
-                                && draw_rows <= safe_max_h
-                            {
-                                let placement_rect =
-                                    Rect::new(pg.rect.x, pg.rect.y, draw_cols, draw_rows);
-                                desired.push(ActivePixelGraphic {
-                                    cache_key: pg.cache_key,
-                                    rect: placement_rect,
-                                    protocol: pg.protocol,
-                                    cols: draw_cols,
-                                    rows: draw_rows,
-                                    payload_len,
-                                });
-                                desired_payloads.push(None);
-                            }
+        }
+    })?;
+
+    let term_size = (ui.term_width, ui.term_height);
+    let mut desired: Vec<ActivePixelGraphic> = Vec::new();
+    let mut desired_payloads: Vec<Option<String>> = Vec::new();
+
+    for pg in ui.pending_pixel_graphics.clone() {
+        if !pixel_graphics_allowed_for_overlays(&ui.overlays, &pg.cache_key) {
+            continue;
+        }
+        // Never allow any pixel graphic to touch the bottom-most status row.
+        let safe_max_h = ui.term_height.saturating_sub(1).saturating_sub(pg.rect.y);
+        let safe_max_w = ui.term_width.saturating_sub(pg.rect.x);
+        if let Some(payload) = pg.payload {
+            let draw_cols = pg.rect.width;
+            let draw_rows = pg.rect.height;
+            if draw_cols > 0 && draw_rows > 0 && draw_cols <= safe_max_w && draw_rows <= safe_max_h
+            {
+                let placement_rect = Rect::new(pg.rect.x, pg.rect.y, draw_cols, draw_rows);
+                desired.push(ActivePixelGraphic {
+                    cache_key: pg.cache_key,
+                    rect: placement_rect,
+                    protocol: pg.protocol,
+                    cols: draw_cols,
+                    rows: draw_rows,
+                    payload_len: payload.len(),
+                });
+                desired_payloads.push(Some(payload));
+            }
+        } else {
+            // Defer expensive `viewport_pixel_payload` encoding until after `plan_transition`
+            // confirms pixels must actually be emitted on this frame.
+            let (base_key, crop) = parse_pixel_key(&pg.cache_key);
+            if let Some(rendered) = app.image_cache.get(base_key) {
+                if let Some(payload_len) = rendered.pixel_payload.as_deref().map(str::len) {
+                    let dims = match crop {
+                        Some((sx, sy, vw, vh)) => {
+                            rendered.viewport_cell_dims(sx, sy, vw, vh).or_else(|| {
+                                (rendered.cols <= vw && rendered.rows <= vh)
+                                    .then_some((rendered.cols, rendered.rows))
+                            })
+                        }
+                        None => Some((rendered.cols, rendered.rows)),
+                    };
+                    if let Some((draw_cols, draw_rows)) = dims {
+                        if draw_cols > 0
+                            && draw_rows > 0
+                            && draw_cols <= safe_max_w
+                            && draw_rows <= safe_max_h
+                        {
+                            let placement_rect =
+                                Rect::new(pg.rect.x, pg.rect.y, draw_cols, draw_rows);
+                            desired.push(ActivePixelGraphic {
+                                cache_key: pg.cache_key,
+                                rect: placement_rect,
+                                protocol: pg.protocol,
+                                cols: draw_cols,
+                                rows: draw_rows,
+                                payload_len,
+                            });
+                            desired_payloads.push(None);
                         }
                     }
                 }
             }
         }
+    }
 
-        fn resolve_pixel_payload<'a>(
-            graphic: &ActivePixelGraphic,
-            prebuilt: Option<String>,
-            app: &'a AppState,
-        ) -> Option<Cow<'a, str>> {
-            if let Some(p) = prebuilt {
-                return Some(Cow::Owned(p));
-            }
-            let (base_key, crop) = parse_pixel_key(&graphic.cache_key);
-            app.image_cache.get(base_key).and_then(|rendered| {
-                if let Some((sx, sy, vw, vh)) = crop {
-                    rendered
-                        .viewport_pixel_payload(sx, sy, vw, vh)
-                        .map(|(p, _, _)| Cow::Owned(p))
-                        .or_else(|| {
-                            if rendered.cols <= vw && rendered.rows <= vh {
-                                rendered.pixel_payload.as_deref().map(Cow::Borrowed)
-                            } else {
-                                None
-                            }
-                        })
-                } else {
-                    rendered.pixel_payload.as_deref().map(Cow::Borrowed)
-                }
-            })
+    fn resolve_pixel_payload<'a>(
+        graphic: &ActivePixelGraphic,
+        prebuilt: Option<String>,
+        app: &'a AppState,
+    ) -> Option<Cow<'a, str>> {
+        if let Some(p) = prebuilt {
+            return Some(Cow::Owned(p));
         }
-
-        // Fast-path: avoid full `terminal.clear()` flicker when only the `#crop:...` viewport
-        // changed on the exact same rect, base image, and terminal size for Sixel.
-        let sixel_crop_only_update = guard.pixel_tracker.last_term_size == term_size
-            && guard.pixel_tracker.active.len() == 1
-            && desired.len() == 1
-            && guard.pixel_tracker.active[0].protocol == TerminalImageProtocol::Sixel
-            && desired[0].protocol == TerminalImageProtocol::Sixel
-            && guard.pixel_tracker.active[0].rect == desired[0].rect
-            && guard.pixel_tracker.active[0].cache_key != desired[0].cache_key
-            && parse_pixel_key(&guard.pixel_tracker.active[0].cache_key).0
-                == parse_pixel_key(&desired[0].cache_key).0;
-
-        let mut pixels_touched = false;
-        if sixel_crop_only_update {
-            let prebuilt = desired_payloads.into_iter().next().flatten();
-            if let Some(payload) = resolve_pixel_payload(&desired[0], prebuilt, app) {
-                let graphic = &desired[0];
-                crossterm::queue!(
-                    terminal.backend_mut(),
-                    crossterm::cursor::MoveTo(graphic.rect.x, graphic.rect.y)
-                )?;
-                terminal.backend_mut().write_all(payload.as_bytes())?;
-                terminal.backend_mut().flush()?;
-                ui.active_pixel_graphics =
-                    vec![(graphic.cache_key.clone(), graphic.rect, graphic.protocol)];
-                guard.pixel_tracker.commit(desired, term_size);
-                pixels_touched = true;
-            }
-        } else {
-            let plan = guard
-                .pixel_tracker
-                .plan_transition(&desired, term_size, guard.kitty_used);
-
-            if plan.erase_and_redraw {
-                pixels_touched = true;
-                if plan.delete_kitty {
-                    terminal
-                        .backend_mut()
-                        .write_all(img_preview::kitty_delete_preview_sequence().as_bytes())?;
-                    terminal
-                        .backend_mut()
-                        .write_all(img_preview::kitty_delete_all_sequence().as_bytes())?;
-                }
-                for rect in &plan.erase_rects {
-                    let erase = img_preview::erase_pixel_rect_sequence(
-                        rect.x,
-                        rect.y,
-                        rect.width,
-                        rect.height,
-                        ui.term_width,
-                        ui.term_height,
-                    );
-                    if !erase.is_empty() {
-                        terminal.backend_mut().write_all(erase.as_bytes())?;
-                    }
-                }
-                terminal.backend_mut().flush()?;
-                terminal.clear()?;
-                ui.active_pixel_graphics.clear();
-                terminal.draw(|frame| {
-                    cursor_pos = ui::draw(frame, app, ui);
-                })?;
-            }
-
-            if plan.emit_desired {
-                pixels_touched = true;
-                let any_kitty = desired
-                    .iter()
-                    .any(|g| g.protocol == TerminalImageProtocol::Kitty);
-                if any_kitty {
-                    terminal
-                        .backend_mut()
-                        .write_all(img_preview::kitty_delete_preview_sequence().as_bytes())?;
-                    terminal
-                        .backend_mut()
-                        .write_all(img_preview::kitty_delete_all_sequence().as_bytes())?;
-                    guard.kitty_used = true;
-                    KITTY_USED_GLOBAL.store(true, Ordering::Relaxed);
-                }
-                let mut committed: Vec<ActivePixelGraphic> = Vec::with_capacity(desired.len());
-                for (idx, (graphic, prebuilt)) in
-                    desired.into_iter().zip(desired_payloads).enumerate()
-                {
-                    let Some(payload) = resolve_pixel_payload(&graphic, prebuilt, app) else {
-                        continue;
-                    };
-                    let emitted: Cow<'_, str> =
-                        if graphic.protocol == TerminalImageProtocol::Kitty && idx > 0 {
-                            let from = format!(",i={},", img_preview::KITTY_PREVIEW_IMAGE_ID);
-                            let to = format!(
-                                ",i={},",
-                                img_preview::KITTY_PREVIEW_IMAGE_ID.saturating_add(idx as u32)
-                            );
-                            Cow::Owned(payload.replacen(&from, &to, 1))
+        let (base_key, crop) = parse_pixel_key(&graphic.cache_key);
+        app.image_cache.get(base_key).and_then(|rendered| {
+            if let Some((sx, sy, vw, vh)) = crop {
+                rendered
+                    .viewport_pixel_payload(sx, sy, vw, vh)
+                    .map(|(p, _, _)| Cow::Owned(p))
+                    .or_else(|| {
+                        if rendered.cols <= vw && rendered.rows <= vh {
+                            rendered.pixel_payload.as_deref().map(Cow::Borrowed)
                         } else {
-                            payload
-                        };
-                    crossterm::queue!(
-                        terminal.backend_mut(),
-                        crossterm::cursor::MoveTo(graphic.rect.x, graphic.rect.y)
-                    )?;
-                    terminal.backend_mut().write_all(emitted.as_bytes())?;
-                    committed.push(graphic);
-                }
-                terminal.backend_mut().flush()?;
-                ui.active_pixel_graphics = committed
-                    .iter()
-                    .map(|g| (g.cache_key.clone(), g.rect, g.protocol))
-                    .collect();
-                guard.pixel_tracker.commit(committed, term_size);
+                            None
+                        }
+                    })
             } else {
-                if plan.delete_kitty {
-                    guard.kitty_used = false;
-                    ui.active_pixel_graphics.clear();
-                } else if desired.is_empty() {
-                    ui.active_pixel_graphics.clear();
+                rendered.pixel_payload.as_deref().map(Cow::Borrowed)
+            }
+        })
+    }
+
+    // Fast-path: avoid full `terminal.clear()` flicker when only the `#crop:...` viewport
+    // changed on the exact same rect, base image, and terminal size for Sixel.
+    let sixel_crop_only_update = guard.pixel_tracker.last_term_size == term_size
+        && guard.pixel_tracker.active.len() == 1
+        && desired.len() == 1
+        && guard.pixel_tracker.active[0].protocol == TerminalImageProtocol::Sixel
+        && desired[0].protocol == TerminalImageProtocol::Sixel
+        && guard.pixel_tracker.active[0].rect == desired[0].rect
+        && guard.pixel_tracker.active[0].cache_key != desired[0].cache_key
+        && parse_pixel_key(&guard.pixel_tracker.active[0].cache_key).0
+            == parse_pixel_key(&desired[0].cache_key).0;
+
+    let mut pixels_touched = false;
+    if sixel_crop_only_update {
+        let prebuilt = desired_payloads.into_iter().next().flatten();
+        if let Some(payload) = resolve_pixel_payload(&desired[0], prebuilt, app) {
+            let graphic = &desired[0];
+            queue!(
+                terminal.backend_mut(),
+                cursor::MoveTo(graphic.rect.x, graphic.rect.y)
+            )?;
+            terminal.backend_mut().write_all(payload.as_bytes())?;
+            terminal.backend_mut().flush()?;
+            ui.active_pixel_graphics =
+                vec![(graphic.cache_key.clone(), graphic.rect, graphic.protocol)];
+            guard.pixel_tracker.commit(desired, term_size);
+            pixels_touched = true;
+        }
+    } else {
+        let plan = guard
+            .pixel_tracker
+            .plan_transition(&desired, term_size, guard.kitty_used);
+
+        if plan.erase_and_redraw {
+            pixels_touched = true;
+            if plan.delete_kitty {
+                terminal
+                    .backend_mut()
+                    .write_all(img_preview::kitty_delete_preview_sequence().as_bytes())?;
+                terminal
+                    .backend_mut()
+                    .write_all(img_preview::kitty_delete_all_sequence().as_bytes())?;
+            }
+            for rect in &plan.erase_rects {
+                let erase = img_preview::erase_pixel_rect_sequence(
+                    rect.x,
+                    rect.y,
+                    rect.width,
+                    rect.height,
+                    ui.term_width,
+                    ui.term_height,
+                );
+                if !erase.is_empty() {
+                    terminal.backend_mut().write_all(erase.as_bytes())?;
                 }
-                guard.pixel_tracker.commit(desired, term_size);
+            }
+            terminal.backend_mut().flush()?;
+            ui.active_pixel_graphics.clear();
+            let redraw_size = terminal.size()?;
+            if is_safe_terminal_area(Rect::new(0, 0, redraw_size.width, redraw_size.height)) {
+                if let Some(mut saved_buf) = rendered_buf_for_pixel_erase {
+                    mark_rects_always_update(&mut saved_buf, &plan.erase_rects);
+                    terminal.draw(|frame| {
+                        let dst = frame.buffer_mut();
+                        if dst.area == saved_buf.area {
+                            *dst = saved_buf;
+                        } else {
+                            cursor_pos = ui::draw(frame, app, ui);
+                            mark_rects_always_update(frame.buffer_mut(), &plan.erase_rects);
+                        }
+                    })?;
+                }
             }
         }
 
-        if pixels_touched || !cursor_set_in_draw {
-            if let Some((cx, cy)) = cursor_pos {
-                let _ = terminal.show_cursor();
-                let _ = terminal.set_cursor_position((cx, cy));
-            } else {
-                let _ = terminal.hide_cursor();
+        if plan.emit_desired {
+            pixels_touched = true;
+            let any_kitty = desired
+                .iter()
+                .any(|g| g.protocol == TerminalImageProtocol::Kitty);
+            if any_kitty {
+                terminal
+                    .backend_mut()
+                    .write_all(img_preview::kitty_delete_preview_sequence().as_bytes())?;
+                terminal
+                    .backend_mut()
+                    .write_all(img_preview::kitty_delete_all_sequence().as_bytes())?;
+                guard.kitty_used = true;
+                KITTY_USED_GLOBAL.store(true, Ordering::Relaxed);
             }
+            let mut committed: Vec<ActivePixelGraphic> = Vec::with_capacity(desired.len());
+            for (idx, (graphic, prebuilt)) in desired.into_iter().zip(desired_payloads).enumerate()
+            {
+                let Some(payload) = resolve_pixel_payload(&graphic, prebuilt, app) else {
+                    continue;
+                };
+                let emitted: Cow<'_, str> =
+                    if graphic.protocol == TerminalImageProtocol::Kitty && idx > 0 {
+                        let from = format!(",i={},", img_preview::KITTY_PREVIEW_IMAGE_ID);
+                        let to = format!(
+                            ",i={},",
+                            img_preview::KITTY_PREVIEW_IMAGE_ID.saturating_add(idx as u32)
+                        );
+                        Cow::Owned(payload.replacen(&from, &to, 1))
+                    } else {
+                        payload
+                    };
+                queue!(
+                    terminal.backend_mut(),
+                    cursor::MoveTo(graphic.rect.x, graphic.rect.y)
+                )?;
+                terminal.backend_mut().write_all(emitted.as_bytes())?;
+                committed.push(graphic);
+            }
+            terminal.backend_mut().flush()?;
+            ui.active_pixel_graphics = committed
+                .iter()
+                .map(|g| (g.cache_key.clone(), g.rect, g.protocol))
+                .collect();
+            guard.pixel_tracker.commit(committed, term_size);
+        } else {
+            if plan.delete_kitty {
+                guard.kitty_used = false;
+                ui.active_pixel_graphics.clear();
+            } else if desired.is_empty() {
+                ui.active_pixel_graphics.clear();
+            }
+            guard.pixel_tracker.commit(desired, term_size);
         }
-        Ok(())
-    })();
+    }
 
-    let _ = execute!(terminal.backend_mut(), EndSynchronizedUpdate);
-    draw_res
+    if pixels_touched || !cursor_set_in_draw {
+        if let Some((cx, cy)) = cursor_pos {
+            let _ = terminal.show_cursor();
+            let _ = terminal.set_cursor_position((cx, cy));
+        } else {
+            let _ = terminal.hide_cursor();
+        }
+    }
+
+    terminal.backend_mut().flush()?;
+    sync_guard.finish()?;
+    Ok(())
 }
 
 fn handle_terminal_event(
@@ -1084,7 +1027,7 @@ fn handle_terminal_event(
                 ui.accepts_text_input(),
             )
             .or_else(|| {
-                (key.kind == crossterm::event::KeyEventKind::Press && key.code == KeyCode::BackTab)
+                (is_actionable_key(key) && key.code == KeyCode::BackTab)
                     .then_some(Action::PrevFocus)
             });
             if let Some(act) = act {
@@ -1725,6 +1668,8 @@ pub async fn run_with_persona_and_theme(
 
 #[cfg(test)]
 mod tests {
+    use ratatui::crossterm::event::{KeyEvent, KeyModifiers};
+
     use super::*;
 
     fn press(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
@@ -2059,8 +2004,21 @@ mod tests {
     }
 
     #[test]
+    fn mark_rects_always_update_marks_only_non_skip_cells_inside_rects() {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 10, 4));
+        buf[(2, 1)].set_diff_option(CellDiffOption::Skip);
+        mark_rects_always_update(&mut buf, &[Rect::new(1, 1, 3, 2)]);
+
+        assert_eq!(buf[(0, 1)].diff_option, CellDiffOption::None);
+        assert_eq!(buf[(1, 1)].diff_option, CellDiffOption::AlwaysUpdate);
+        assert_eq!(buf[(2, 1)].diff_option, CellDiffOption::Skip);
+        assert_eq!(buf[(3, 2)].diff_option, CellDiffOption::AlwaysUpdate);
+        assert_eq!(buf[(4, 1)].diff_option, CellDiffOption::None);
+    }
+
+    #[test]
     fn test_coalesce_loop_flushes_on_mouse_down_scroll_resize_and_overlay_change() {
-        use crossterm::event::{MouseButton, MouseEvent};
+        use ratatui::crossterm::event::{MouseButton, MouseEvent};
 
         let mut ui = UiState::new();
         let plain_key = CrosstermEvent::Key(press(KeyCode::Char('a'), KeyModifiers::NONE));

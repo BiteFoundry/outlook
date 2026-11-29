@@ -2,7 +2,8 @@
 //!
 //! Focus-specific bindings take precedence over global bindings.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use bitefoundry_tui_chrome::is_actionable_key;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
     models::EventRsvpAction,
@@ -324,7 +325,7 @@ impl Keymap {
         active_nav_tab: usize,
         key: KeyEvent,
     ) -> Option<Action> {
-        if key.kind == KeyEventKind::Press
+        if is_actionable_key(key)
             && focus == Focus::List
             && active_nav_tab != 0
             && key.code == KeyCode::Char('u')
@@ -342,7 +343,7 @@ impl Keymap {
     }
 
     fn resolve_with(&self, focus: Focus, key: KeyEvent, include_global: bool) -> Option<Action> {
-        if key.kind != KeyEventKind::Press {
+        if !is_actionable_key(key) {
             return None;
         }
         self.bindings

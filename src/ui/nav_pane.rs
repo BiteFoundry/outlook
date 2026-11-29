@@ -1275,7 +1275,7 @@ mod tests {
     #[test]
     fn folder_chevrons_only_on_parents_and_left_right_space_collapse_expand() {
         use crate::ui::action::dispatch;
-        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
         let (mut app, mut ui) = make_nav_app();
         app.mail_folders = well_known_tree();

@@ -2,8 +2,8 @@
 //!
 //! Rebuilt every frame; later registrations (drawn on top) win on overlap.
 
-use bitefoundry_tui_mouse::ScrollbarGeom;
-use ratatui::layout::{Position, Rect};
+use bitefoundry_tui_mouse::{HitMap as SharedHitMap, ScrollbarGeom};
+use ratatui::layout::Rect;
 
 use crate::models::EventRsvpAction;
 use crate::ui::app::Focus;
@@ -148,7 +148,7 @@ pub enum HitTarget {
 
 #[derive(Debug, Clone, Default)]
 pub struct HitMap {
-    regions: Vec<(Rect, HitTarget)>,
+    inner: SharedHitMap<HitTarget>,
 }
 
 impl HitMap {
@@ -157,50 +157,38 @@ impl HitMap {
     }
 
     pub fn clear(&mut self) {
-        self.regions.clear();
+        self.inner.clear();
     }
 
     pub fn is_empty(&self) -> bool {
-        self.regions.is_empty()
+        self.inner.is_empty()
     }
 
     pub fn len(&self) -> usize {
-        self.regions.len()
+        self.inner.len()
     }
 
     /// Registers a clickable rectangle. Zero-sized areas are ignored.
     pub fn add(&mut self, area: Rect, target: HitTarget) {
-        if area.width == 0 || area.height == 0 {
-            return;
-        }
-        self.regions.push((area, target));
+        self.inner.push(area, target);
     }
 
     /// Registers a single-row clickable span.
     pub fn add_line(&mut self, x: u16, row: u16, width: u16, target: HitTarget) {
-        self.add(Rect::new(x, row, width, 1), target);
+        self.inner.add_line(x, row, width, target);
     }
 
     /// Resolves `(row, col)` to the top-most target.
     pub fn hit(&self, row: u16, col: u16) -> Option<HitTarget> {
-        let position = Position::new(col, row);
-        self.regions
-            .iter()
-            .rev()
-            .find(|(area, _)| area.contains(position))
-            .map(|(_, target)| *target)
+        self.inner.hit(col, row)
     }
 
     pub fn region_of(&self, target: HitTarget) -> Option<Rect> {
-        self.regions
-            .iter()
-            .rev()
-            .find(|(_, item)| *item == target)
-            .map(|(area, _)| *area)
+        self.inner.find_rect(|item| *item == target)
     }
 
     pub fn regions(&self) -> impl Iterator<Item = &(Rect, HitTarget)> {
-        self.regions.iter()
+        self.inner.entries().iter()
     }
 }
 

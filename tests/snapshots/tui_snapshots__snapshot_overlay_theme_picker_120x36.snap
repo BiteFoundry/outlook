@@ -9,7 +9,7 @@ expression: rendered
  ● Unread              4│   Incident Runbook & On-Call Handoff Lin │  To:   Alex Rivera <alex.rivera@acme.dev>, Marcus
  ⚑ Flagged             2│ ● Priya Patel                      07:55 │        Chen <marcus.chen@acme.dev>
  ✎ Drafts               │   Security Audit: Entra ID PKCE Sco 📎  ⚑ │  Cc:   Priya Patel <priya.patel@acme.dev>
- ↗ Sent                 │  ╭ Theme Picker (14) ─────────────────────────────────────────────╮f]
+ ↗ Sent                 │  ╭ Theme Picker (16) ─────────────────────────────────────────────╮f]
  ▣ Archive              │  │ / Type / to filter themes...                                   │─────────────────────────
  ⌫ Trash                │  │  Default (Terminal)       ░░ ██ ██ ██ ░░ [Term]                │
  FOLDERS                │  │▶ Midnight Dark            ██ ██ ██ ██ ██ [Dark]                │canary checks are green
@@ -25,8 +25,8 @@ expression: rendered
                         │  │  Dracula                  ██ ██ ██ ██ ██ [Dark]                │
                         │  │  Everforest Dark          ██ ██ ██ ██ ██ [Dark]                │
                         │  │  Rosé Pine                ██ ██ ██ ██ ██ [Dark]                │
-                        │  │                                                                │
-                        │  │                                                                │
+                        │  │  Editorial Dark           ░░ ██ ██ ██ ██ [Dark]                │
+                        │  │  Editorial Light          ░░ ██ ██ ██ ██ [Light]               │
                         │  │                                                                │
                         │  │                                                                │
                         │  │ ↑/↓ Live Preview · Enter Save · / Filter · Esc Revert          │
