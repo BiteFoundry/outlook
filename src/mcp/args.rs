@@ -47,7 +47,10 @@ pub fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
             Ok(())
         }
         "get_message" => {
-            args.only(name, &["message_id", "mark_read", "compact", "fields", "offline"])?;
+            args.only(
+                name,
+                &["message_id", "mark_read", "compact", "fields", "offline"],
+            )?;
             args.required_str("message_id")?;
             args.optional_bool("mark_read")?;
             args.optional_bool("offline")?;
@@ -281,7 +284,10 @@ pub fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
             args.optional_str("list")?;
             args.optional_str("notes")?;
             args.optional_str("body")?;
-            if let Some(due) = args.optional_str("due")?.or(args.optional_str("due_date_iso")?) {
+            if let Some(due) = args
+                .optional_str("due")?
+                .or(args.optional_str("due_date_iso")?)
+            {
                 cli::normalize_todo_due_iso(&due).map_err(format_error)?;
             }
             if let Some(imp) = args.optional_str("importance")? {
@@ -309,7 +315,9 @@ pub fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
 
 pub(super) fn bounds(name: &str, value: usize, min: usize, max: usize) -> Result<usize, String> {
     if value < min || value > max {
-        Err(format!("{name} must be between {min} and {max} (got {value})"))
+        Err(format!(
+            "{name} must be between {min} and {max} (got {value})"
+        ))
     } else {
         Ok(value)
     }

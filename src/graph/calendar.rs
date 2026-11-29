@@ -85,7 +85,10 @@ impl GraphAttendee {
         if address.is_empty() {
             return None;
         }
-        let name = ea.name.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        let name = ea
+            .name
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         Some(EventAttendee {
             name,
             address,
@@ -172,16 +175,13 @@ pub(crate) fn normalize_graph_event_time(raw: &str, time_zone: &str, is_all_day:
         return raw.to_string();
     }
     let zone = time_zone.trim();
-    let is_utc = zone.is_empty()
-        || zone.eq_ignore_ascii_case("UTC")
-        || zone.eq_ignore_ascii_case("Etc/UTC");
+    let is_utc =
+        zone.is_empty() || zone.eq_ignore_ascii_case("UTC") || zone.eq_ignore_ascii_case("Etc/UTC");
     if !is_utc {
         return raw.to_string();
     }
     match NaiveDateTime::parse_from_str(raw, "%Y-%m-%dT%H:%M:%S%.f") {
-        Ok(naive) => naive
-            .and_utc()
-            .to_rfc3339_opts(SecondsFormat::AutoSi, true),
+        Ok(naive) => naive.and_utc().to_rfc3339_opts(SecondsFormat::AutoSi, true),
         Err(_) => raw.to_string(),
     }
 }
@@ -285,9 +285,10 @@ pub(crate) fn resolve_new_event_times(
 
     if is_all_day {
         let parse_date = |raw: &str| {
-            raw.trim().parse::<NaiveDate>().ok().context(
-                "Use YYYY-MM-DD for --all-day events (end date is exclusive).",
-            )
+            raw.trim()
+                .parse::<NaiveDate>()
+                .ok()
+                .context("Use YYYY-MM-DD for --all-day events (end date is exclusive).")
         };
         let start_date = parse_date(start)?;
         let end_date = parse_date(end)?;
@@ -376,13 +377,11 @@ impl From<GraphCalendarEvent> for CalendarEvent {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "UTC".to_string());
 
-        let (organizer_name, organizer_email) = match raw
-            .organizer
-            .and_then(GraphRecipient::into_email_recipient)
-        {
-            Some(r) => (r.name, Some(r.address)),
-            None => (None, None),
-        };
+        let (organizer_name, organizer_email) =
+            match raw.organizer.and_then(GraphRecipient::into_email_recipient) {
+                Some(r) => (r.name, Some(r.address)),
+                None => (None, None),
+            };
 
         let categories: Vec<String> = raw
             .categories
@@ -492,11 +491,7 @@ fn build_event_payload(event: &OutgoingEvent) -> serde_json::Value {
         payload["location"] = serde_json::json!({ "displayName": loc });
     }
 
-    if let Some(body_html) = event
-        .body_html
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-    {
+    if let Some(body_html) = event.body_html.as_deref().filter(|s| !s.trim().is_empty()) {
         payload["body"] = serde_json::json!({
             "contentType": "HTML",
             "content": body_html,
@@ -535,7 +530,9 @@ impl GraphClient {
         end_iso: &str,
         limit: usize,
     ) -> Result<Vec<CalendarEvent>> {
-        let (events, _) = self.list_calendar_view_complete(start_iso, end_iso, limit).await?;
+        let (events, _) = self
+            .list_calendar_view_complete(start_iso, end_iso, limit)
+            .await?;
         Ok(events)
     }
 
@@ -592,9 +589,7 @@ impl GraphClient {
 
         let headers = [("Prefer", "outlook.timezone=\"UTC\", odata.maxpagesize=50")];
         let mut seen_urls = std::collections::HashSet::new();
-        seen_urls.insert(
-            super::mail::canonical_pagination_key(&initial_url).to_string(),
-        );
+        seen_urls.insert(super::mail::canonical_pagination_key(&initial_url).to_string());
         let mut next_url = Some(initial_url);
         let mut upserted = Vec::new();
         let mut removed_ids = Vec::new();
@@ -764,19 +759,44 @@ mod tests {
     #[test]
     fn normalize_graph_event_time_makes_utc_explicit_only_for_timed_utc_values() {
         for (raw, zone, all_day, expected) in [
-            ("2026-11-23T05:00:00.0000000", "UTC", false, "2026-11-23T05:00:00Z"),
+            (
+                "2026-11-23T05:00:00.0000000",
+                "UTC",
+                false,
+                "2026-11-23T05:00:00Z",
+            ),
             ("2026-11-23T05:00:00", "utc", false, "2026-11-23T05:00:00Z"),
-            ("2026-11-23T05:00:00.0000000", "Etc/UTC", false, "2026-11-23T05:00:00Z"),
-            ("2026-11-23T05:00:00.5000000", "", false, "2026-11-23T05:00:00.500Z"),
+            (
+                "2026-11-23T05:00:00.0000000",
+                "Etc/UTC",
+                false,
+                "2026-11-23T05:00:00Z",
+            ),
+            (
+                "2026-11-23T05:00:00.5000000",
+                "",
+                false,
+                "2026-11-23T05:00:00.500Z",
+            ),
             ("2026-11-19T10:00:00Z", "UTC", false, "2026-11-19T10:00:00Z"),
-            ("2026-11-19T19:00:00+09:00", "UTC", false, "2026-11-19T19:00:00+09:00"),
+            (
+                "2026-11-19T19:00:00+09:00",
+                "UTC",
+                false,
+                "2026-11-19T19:00:00+09:00",
+            ),
             (
                 "2026-11-23T09:00:00.0000000",
                 "Pacific Standard Time",
                 false,
                 "2026-11-23T09:00:00.0000000",
             ),
-            ("2026-11-23T00:00:00.0000000", "UTC", true, "2026-11-23T00:00:00.0000000"),
+            (
+                "2026-11-23T00:00:00.0000000",
+                "UTC",
+                true,
+                "2026-11-23T00:00:00.0000000",
+            ),
             ("", "UTC", false, ""),
             ("not a time", "UTC", false, "not a time"),
         ] {
@@ -820,7 +840,10 @@ mod tests {
             "end": { "dateTime": "2026-11-23T10:00:00.0000000", "timeZone": "Asia/Seoul" }
         }))
         .unwrap();
-        assert_eq!(CalendarEvent::from(zoned).start_iso, "2026-11-23T09:00:00.0000000");
+        assert_eq!(
+            CalendarEvent::from(zoned).start_iso,
+            "2026-11-23T09:00:00.0000000"
+        );
     }
 
     #[test]
@@ -830,12 +853,19 @@ mod tests {
         // All-day: floating midnights in the requested zone.
         assert_eq!(
             resolve_new_event_times("2026-11-23", "2026-11-24", true, Some("Asia/Seoul")).unwrap(),
-            (s("2026-11-23T00:00:00"), s("2026-11-24T00:00:00"), Some(s("Asia/Seoul")))
+            (
+                s("2026-11-23T00:00:00"),
+                s("2026-11-24T00:00:00"),
+                Some(s("Asia/Seoul"))
+            )
         );
         // All-day without a zone: still floating midnights, in a non-empty default zone.
         let (start, end, zone) =
             resolve_new_event_times("2026-11-23", "2026-11-25", true, None).unwrap();
-        assert_eq!((start.as_str(), end.as_str()), ("2026-11-23T00:00:00", "2026-11-25T00:00:00"));
+        assert_eq!(
+            (start.as_str(), end.as_str()),
+            ("2026-11-23T00:00:00", "2026-11-25T00:00:00")
+        );
         assert!(zone.is_some_and(|zone| !zone.trim().is_empty()));
         let (_, _, blank_zone) =
             resolve_new_event_times("2026-11-23", "2026-11-24", true, Some("  ")).unwrap();
@@ -862,7 +892,11 @@ mod tests {
         ] {
             assert_eq!(
                 resolve_new_event_times(start, end, false, Some("Asia/Seoul")).unwrap(),
-                (s("2026-11-23T09:00:00"), s("2026-11-23T10:00:00"), Some(s("Asia/Seoul")))
+                (
+                    s("2026-11-23T09:00:00"),
+                    s("2026-11-23T10:00:00"),
+                    Some(s("Asia/Seoul"))
+                )
             );
         }
 
@@ -875,7 +909,11 @@ mod tests {
                 Some("Asia/Seoul")
             )
             .unwrap(),
-            (s("2026-11-23T00:00:00Z"), s("2026-11-23T01:00:00Z"), Some(s("UTC")))
+            (
+                s("2026-11-23T00:00:00Z"),
+                s("2026-11-23T01:00:00Z"),
+                Some(s("UTC"))
+            )
         );
         assert!(resolve_new_event_times(
             "2026-11-23 09:00",
@@ -1074,7 +1112,9 @@ mod tests {
         assert!(events[2].is_online_meeting);
         assert_eq!(
             events[2].online_meeting_url.as_deref(),
-            Some("https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc/0?context=1&anon=true")
+            Some(
+                "https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc/0?context=1&anon=true"
+            )
         );
 
         let single = client.get_calendar_event("ev99").await.unwrap();
@@ -1289,7 +1329,11 @@ mod tests {
         assert!(dlink1.contains("deltatoken=tok2"));
 
         let (up2, rem2, dlink2) = client
-            .delta_calendar_view("2026-11-15T00:00:00Z", "2026-11-22T00:00:00Z", Some(&dlink1))
+            .delta_calendar_view(
+                "2026-11-15T00:00:00Z",
+                "2026-11-22T00:00:00Z",
+                Some(&dlink1),
+            )
             .await
             .unwrap();
         assert!(up2.is_empty());
@@ -1332,10 +1376,7 @@ mod tests {
         assert_eq!(ev.event_type.as_deref(), Some("seriesMaster"));
         assert!(ev.has_attachments);
         assert!(ev.is_recurring);
-        assert_eq!(
-            ev.recurrence.as_ref().unwrap()["pattern"]["type"],
-            "weekly"
-        );
+        assert_eq!(ev.recurrence.as_ref().unwrap()["pattern"]["type"], "weekly");
 
         // Occurrence without recurrence payload still marks is_recurring = true.
         let occ: GraphCalendarEvent = serde_json::from_value(serde_json::json!({

@@ -364,13 +364,7 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     cursor_pos
 }
 
-fn draw_vertical_hairline(
-    frame: &mut Frame,
-    x: u16,
-    y: u16,
-    height: u16,
-    style: Style,
-) {
+fn draw_vertical_hairline(frame: &mut Frame, x: u16, y: u16, height: u16, style: Style) {
     if height == 0 {
         return;
     }
@@ -381,13 +375,7 @@ fn draw_vertical_hairline(
     frame.render_widget(Paragraph::new(lines), rect);
 }
 
-fn draw_horizontal_hairline(
-    frame: &mut Frame,
-    x: u16,
-    y: u16,
-    width: u16,
-    style: Style,
-) {
+fn draw_horizontal_hairline(frame: &mut Frame, x: u16, y: u16, width: u16, style: Style) {
     if width == 0 {
         return;
     }
@@ -439,7 +427,9 @@ fn draw_compact_bar(
 
     segments.push((
         format!(" 1-3:{tab_label} "),
-        bar_style.fg(ui.theme.accent_soft).add_modifier(Modifier::BOLD),
+        bar_style
+            .fg(ui.theme.accent_soft)
+            .add_modifier(Modifier::BOLD),
         None,
     ));
     segments.push((
@@ -462,11 +452,7 @@ fn draw_compact_bar(
 
     let unread = app.unread_inbox_count();
     if unread > 0 && area.width >= 48 {
-        segments.push((
-            format!(" · {unread}u"),
-            bar_style.fg(ui.theme.unread),
-            None,
-        ));
+        segments.push((format!(" · {unread}u"), bar_style.fg(ui.theme.unread), None));
     }
 
     let mut x = area.x;
@@ -555,7 +541,11 @@ fn draw_status_bar(
         // Quiet status-bar design: tiny 1-cell amber spinner without scary error banners.
         (spinner_glyph, Some(ui.theme.warning), String::new())
     } else {
-        ("✓", Some(ui.theme.success), format!(" {}", app.sync_summary))
+        (
+            "✓",
+            Some(ui.theme.success),
+            format!(" {}", app.sync_summary),
+        )
     };
 
     let focus = ui.focus();
@@ -686,23 +676,20 @@ fn draw_status_bar(
     let compact_right_w = seg_width(&compact_segments);
     let mini_right_w = seg_width(&mini_segments);
 
-    let chosen_right: &[(&str, Option<ButtonId>)] =
-        if full_left_w + 2 + full_right_w <= area.width
-            || badge_w + 14 + full_right_w <= area.width
-        {
-            &full_segments
-        } else if badge_w + 10 + compact_right_w <= area.width {
-            &compact_segments
-        } else if badge_w + 6 + mini_right_w <= area.width {
-            &mini_segments
-        } else {
-            &[]
-        };
+    let chosen_right: &[(&str, Option<ButtonId>)] = if full_left_w + 2 + full_right_w <= area.width
+        || badge_w + 14 + full_right_w <= area.width
+    {
+        &full_segments
+    } else if badge_w + 10 + compact_right_w <= area.width {
+        &compact_segments
+    } else if badge_w + 6 + mini_right_w <= area.width {
+        &mini_segments
+    } else {
+        &[]
+    };
 
     let right_w = seg_width(chosen_right);
-    let left_budget = area
-        .width
-        .saturating_sub(badge_w + right_w + 1) as usize;
+    let left_budget = area.width.saturating_sub(badge_w + right_w + 1) as usize;
     let left_trimmed = truncate_width(&left_rest, left_budget);
     let left_total_w = badge_w + left_trimmed.width() as u16;
     let pad = area.width.saturating_sub(left_total_w + right_w) as usize;
@@ -727,13 +714,19 @@ fn draw_status_bar(
     let prefix = format!(" {account_label}{context_label} · ");
     let prefix_w = prefix.width();
     let glyph_w = sync_glyph.width();
-    let sync_hit_w = sync_tag
-        .width()
-        .min(left_budget.saturating_sub(prefix_w)) as u16;
+    let sync_hit_w = sync_tag.width().min(left_budget.saturating_sub(prefix_w)) as u16;
     if left_budget >= prefix_w + glyph_w && sync_hit_w > 0 {
-        let sync_x = area.x.saturating_add(badge_w).saturating_add(prefix_w as u16);
+        let sync_x = area
+            .x
+            .saturating_add(badge_w)
+            .saturating_add(prefix_w as u16);
         if sync_x + sync_hit_w <= area.right() {
-            hitmap.add_line(sync_x, area.y, sync_hit_w, HitTarget::Button(ButtonId::Refresh));
+            hitmap.add_line(
+                sync_x,
+                area.y,
+                sync_hit_w,
+                HitTarget::Button(ButtonId::Refresh),
+            );
         }
     }
     if let Some(glyph_color) = sync_glyph_color {
@@ -855,9 +848,17 @@ mod tests {
         let reader = plan.reader.expect("wide mode includes right reading pane");
 
         assert_eq!(nav.width, 24);
-        assert_eq!(nav.right() + 1, list.x, "1-cell vertical hairline between nav and list");
+        assert_eq!(
+            nav.right() + 1,
+            list.x,
+            "1-cell vertical hairline between nav and list"
+        );
         assert_eq!(list.width, 42);
-        assert_eq!(list.right() + 1, reader.x, "1-cell vertical hairline between list and reader");
+        assert_eq!(
+            list.right() + 1,
+            reader.x,
+            "1-cell vertical hairline between list and reader"
+        );
         assert!(reader.width >= 70);
         assert_eq!(plan.status.y, 39);
         assert_eq!(plan.status.height, 1);
@@ -882,7 +883,11 @@ mod tests {
         assert_eq!(nav.width, 22);
         assert_eq!(nav.right() + 1, list.x);
         assert_eq!(list.x, reader.x);
-        assert_eq!(list.bottom() + 1, reader.y, "1-row horizontal hairline between list and reader");
+        assert_eq!(
+            list.bottom() + 1,
+            reader.y,
+            "1-row horizontal hairline between list and reader"
+        );
         assert!(reader.height > list.height);
 
         let full = compute_layout(area, true, true, NarrowPane::Read);
@@ -963,7 +968,8 @@ mod tests {
             has_attachments: true,
             body_loaded: true,
             preview: "See attached".into(),
-            body_html: r#"<p>Latest update</p><div id="divRplyFwdMsg"><p>Older reply</p></div>"#.into(),
+            body_html: r#"<p>Latest update</p><div id="divRplyFwdMsg"><p>Older reply</p></div>"#
+                .into(),
             body_plain: "Latest update".into(),
             attachments: vec![MailAttachment {
                 id: "att-1".into(),
@@ -1004,32 +1010,91 @@ mod tests {
         }
 
         // Click Search -> opens Search overlay
-        let search_r = ui.hitmap.region_of(HitTarget::Button(ButtonId::Search)).unwrap();
-        action::dispatch(Action::Click { column: search_r.x, row: search_r.y }, &mut app, &mut ui);
-        assert_eq!(ui.overlays.last().map(Overlay::kind), Some(OverlayKind::Search));
+        let search_r = ui
+            .hitmap
+            .region_of(HitTarget::Button(ButtonId::Search))
+            .unwrap();
+        action::dispatch(
+            Action::Click {
+                column: search_r.x,
+                row: search_r.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert_eq!(
+            ui.overlays.last().map(Overlay::kind),
+            Some(OverlayKind::Search)
+        );
         ui.close_top_overlay();
 
         // Click Settings -> opens Settings overlay
-        let settings_r = ui.hitmap.region_of(HitTarget::Button(ButtonId::Settings)).unwrap();
-        action::dispatch(Action::Click { column: settings_r.x, row: settings_r.y }, &mut app, &mut ui);
-        assert_eq!(ui.overlays.last().map(Overlay::kind), Some(OverlayKind::Settings));
+        let settings_r = ui
+            .hitmap
+            .region_of(HitTarget::Button(ButtonId::Settings))
+            .unwrap();
+        action::dispatch(
+            Action::Click {
+                column: settings_r.x,
+                row: settings_r.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert_eq!(
+            ui.overlays.last().map(Overlay::kind),
+            Some(OverlayKind::Settings)
+        );
         ui.close_top_overlay();
 
         // Click Attachments -> opens Attachments overlay
-        let attach_r = ui.hitmap.region_of(HitTarget::Button(ButtonId::Attachments)).unwrap();
-        action::dispatch(Action::Click { column: attach_r.x, row: attach_r.y }, &mut app, &mut ui);
-        assert_eq!(ui.overlays.last().map(Overlay::kind), Some(OverlayKind::Attachments));
+        let attach_r = ui
+            .hitmap
+            .region_of(HitTarget::Button(ButtonId::Attachments))
+            .unwrap();
+        action::dispatch(
+            Action::Click {
+                column: attach_r.x,
+                row: attach_r.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert_eq!(
+            ui.overlays.last().map(Overlay::kind),
+            Some(OverlayKind::Attachments)
+        );
         ui.close_top_overlay();
 
         // Click ExpandQuoted -> toggles expanded_quoted_ids for active mail
         assert!(!app.expanded_quoted_ids.contains("msg-btn-1"));
-        let quote_r = ui.hitmap.region_of(HitTarget::Button(ButtonId::ExpandQuoted)).unwrap();
-        action::dispatch(Action::Click { column: quote_r.x, row: quote_r.y }, &mut app, &mut ui);
+        let quote_r = ui
+            .hitmap
+            .region_of(HitTarget::Button(ButtonId::ExpandQuoted))
+            .unwrap();
+        action::dispatch(
+            Action::Click {
+                column: quote_r.x,
+                row: quote_r.y,
+            },
+            &mut app,
+            &mut ui,
+        );
         assert!(app.expanded_quoted_ids.contains("msg-btn-1"));
 
         // Click Refresh -> dispatches cleanly without opening an overlay or panicking
-        let refresh_r = ui.hitmap.region_of(HitTarget::Button(ButtonId::Refresh)).unwrap();
-        action::dispatch(Action::Click { column: refresh_r.x, row: refresh_r.y }, &mut app, &mut ui);
+        let refresh_r = ui
+            .hitmap
+            .region_of(HitTarget::Button(ButtonId::Refresh))
+            .unwrap();
+        action::dispatch(
+            Action::Click {
+                column: refresh_r.x,
+                row: refresh_r.y,
+            },
+            &mut app,
+            &mut ui,
+        );
         assert!(ui.overlays.is_empty());
 
         // Compose overlay buttons must ALL be registered & clickable even on an 80-col terminal
@@ -1048,14 +1113,26 @@ mod tests {
             ButtonId::ComposeCancel,
         ] {
             assert!(
-                ui.hitmap.region_of(HitTarget::Button(compose_btn)).is_some(),
+                ui.hitmap
+                    .region_of(HitTarget::Button(compose_btn))
+                    .is_some(),
                 "expected ButtonId::{compose_btn:?} in 80-col MailCompose HitMap"
             );
         }
 
         // Click ComposeSend with empty To -> triggers validation error cleanly
-        let send_r = ui.hitmap.region_of(HitTarget::Button(ButtonId::ComposeSend)).unwrap();
-        action::dispatch(Action::Click { column: send_r.x, row: send_r.y }, &mut app, &mut ui);
+        let send_r = ui
+            .hitmap
+            .region_of(HitTarget::Button(ButtonId::ComposeSend))
+            .unwrap();
+        action::dispatch(
+            Action::Click {
+                column: send_r.x,
+                row: send_r.y,
+            },
+            &mut app,
+            &mut ui,
+        );
         if let Some(Overlay::MailCompose(ref c)) = ui.overlays.last() {
             assert!(c.error.is_some());
         } else {
@@ -1063,19 +1140,55 @@ mod tests {
         }
 
         // Click ComposeAttach -> opens FilePicker overlay on top of MailCompose
-        let c_attach_r = ui.hitmap.region_of(HitTarget::Button(ButtonId::ComposeAttach)).unwrap();
-        action::dispatch(Action::Click { column: c_attach_r.x, row: c_attach_r.y }, &mut app, &mut ui);
-        assert_eq!(ui.overlays.last().map(Overlay::kind), Some(OverlayKind::FilePicker));
+        let c_attach_r = ui
+            .hitmap
+            .region_of(HitTarget::Button(ButtonId::ComposeAttach))
+            .unwrap();
+        action::dispatch(
+            Action::Click {
+                column: c_attach_r.x,
+                row: c_attach_r.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert_eq!(
+            ui.overlays.last().map(Overlay::kind),
+            Some(OverlayKind::FilePicker)
+        );
         ui.close_top_overlay();
 
         // Click ComposeSaveDraft -> dispatches cleanly
-        let c_draft_r = ui.hitmap.region_of(HitTarget::Button(ButtonId::ComposeSaveDraft)).unwrap();
-        action::dispatch(Action::Click { column: c_draft_r.x, row: c_draft_r.y }, &mut app, &mut ui);
-        assert_eq!(ui.overlays.last().map(Overlay::kind), Some(OverlayKind::MailCompose));
+        let c_draft_r = ui
+            .hitmap
+            .region_of(HitTarget::Button(ButtonId::ComposeSaveDraft))
+            .unwrap();
+        action::dispatch(
+            Action::Click {
+                column: c_draft_r.x,
+                row: c_draft_r.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert_eq!(
+            ui.overlays.last().map(Overlay::kind),
+            Some(OverlayKind::MailCompose)
+        );
 
         // Click ComposeCancel -> closes MailCompose overlay
-        let c_cancel_r = ui.hitmap.region_of(HitTarget::Button(ButtonId::ComposeCancel)).unwrap();
-        action::dispatch(Action::Click { column: c_cancel_r.x, row: c_cancel_r.y }, &mut app, &mut ui);
+        let c_cancel_r = ui
+            .hitmap
+            .region_of(HitTarget::Button(ButtonId::ComposeCancel))
+            .unwrap();
+        action::dispatch(
+            Action::Click {
+                column: c_cancel_r.x,
+                row: c_cancel_r.y,
+            },
+            &mut app,
+            &mut ui,
+        );
         assert!(ui.overlays.is_empty());
 
         app.sync_ctrl.request(crate::sync::SyncCommand::Shutdown);
@@ -1163,7 +1276,10 @@ mod tests {
             &mut ui,
         );
         assert_eq!(ui.overlays.len(), 1);
-        assert_eq!(ui.overlays.last().map(Overlay::kind), Some(OverlayKind::ContextMenu));
+        assert_eq!(
+            ui.overlays.last().map(Overlay::kind),
+            Some(OverlayKind::ContextMenu)
+        );
         ui.close_top_overlay();
 
         // Right-click while a modal (Settings) is open is blocked (no stacking)
@@ -1177,7 +1293,10 @@ mod tests {
             &mut ui,
         );
         assert_eq!(ui.overlays.len(), 1);
-        assert_eq!(ui.overlays.last().map(Overlay::kind), Some(OverlayKind::Settings));
+        assert_eq!(
+            ui.overlays.last().map(Overlay::kind),
+            Some(OverlayKind::Settings)
+        );
         ui.close_top_overlay();
 
         // Calendar right-click selects clicked event
@@ -1297,7 +1416,10 @@ mod tests {
 
         // Click at (0, 0) outside the centered compose modal
         action::dispatch(Action::Click { column: 0, row: 0 }, &mut app, &mut ui);
-        assert!(ui.overlays.is_empty(), "backdrop click should close compose");
+        assert!(
+            ui.overlays.is_empty(),
+            "backdrop click should close compose"
+        );
         let saved = app
             .draft_store
             .get_mail(&draft_key)
@@ -1335,8 +1457,18 @@ mod tests {
         .unwrap();
 
         // Click field 0 (Subject) -> focuses field 0 and does NOT advance to 1
-        let f0 = ui.hitmap.region_of(HitTarget::OverlayItem { index: 0 }).unwrap();
-        action::dispatch(Action::Click { column: f0.x, row: f0.y }, &mut app, &mut ui);
+        let f0 = ui
+            .hitmap
+            .region_of(HitTarget::OverlayItem { index: 0 })
+            .unwrap();
+        action::dispatch(
+            Action::Click {
+                column: f0.x,
+                row: f0.y,
+            },
+            &mut app,
+            &mut ui,
+        );
         if let Some(Overlay::EventForm(ref ef)) = ui.overlays.last() {
             assert_eq!(ef.field, 0, "clicking Subject must keep focus on field 0");
         } else {
@@ -1344,8 +1476,18 @@ mod tests {
         }
 
         // Click field 4 (Location) -> focuses field 4 and does NOT advance to 5
-        let f4 = ui.hitmap.region_of(HitTarget::OverlayItem { index: 4 }).unwrap();
-        action::dispatch(Action::Click { column: f4.x, row: f4.y }, &mut app, &mut ui);
+        let f4 = ui
+            .hitmap
+            .region_of(HitTarget::OverlayItem { index: 4 })
+            .unwrap();
+        action::dispatch(
+            Action::Click {
+                column: f4.x,
+                row: f4.y,
+            },
+            &mut app,
+            &mut ui,
+        );
         if let Some(Overlay::EventForm(ref ef)) = ui.overlays.last() {
             assert_eq!(ef.field, 4, "clicking Location must keep focus on field 4");
         } else {
@@ -1371,7 +1513,10 @@ mod tests {
             &mut app,
             &mut ui,
         );
-        assert!(ui.overlays.is_empty(), "clicking Cancel must close EventForm");
+        assert!(
+            ui.overlays.is_empty(),
+            "clicking Cancel must close EventForm"
+        );
         assert!(
             app.calendar_events.is_empty(),
             "clicking Cancel must never create an event"
@@ -1640,6 +1785,9 @@ mod tests {
             Some(Overlay::MailCompose(c)) => c.body.scroll_offset,
             _ => unreachable!(),
         };
-        assert!(after_off < before_off, "compose body wheel-up must scroll offset up");
+        assert!(
+            after_off < before_off,
+            "compose body wheel-up must scroll offset up"
+        );
     }
 }

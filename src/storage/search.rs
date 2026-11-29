@@ -79,7 +79,8 @@ fn run_mail_fts_search(
         let rows = stmt.query_map(params![folder, fts_query, limit as i64], |row| {
             map_mail_search_hit_row(row, raw_query)
         })?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     } else {
         let sql = format!(
             "
@@ -95,7 +96,8 @@ fn run_mail_fts_search(
         let rows = stmt.query_map(params![fts_query, limit as i64], |row| {
             map_mail_search_hit_row(row, raw_query)
         })?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     }
 }
 
@@ -126,7 +128,8 @@ fn run_mail_like_search(
         let rows = stmt.query_map(params![folder, pattern, limit as i64], |row| {
             map_mail_search_hit_row(row, raw_query)
         })?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     } else {
         let sql = format!(
             "
@@ -146,7 +149,8 @@ fn run_mail_like_search(
         let rows = stmt.query_map(params![pattern, limit as i64], |row| {
             map_mail_search_hit_row(row, raw_query)
         })?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     }
 }
 

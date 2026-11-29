@@ -62,13 +62,21 @@ impl ContextMenu {
             ContextTarget::MailItem(_) => {
                 let mut list = vec![
                     MenuItem::new("Reply", Some("r"), Action::MailReply { reply_all: false }),
-                    MenuItem::new("Reply All", Some("R"), Action::MailReply { reply_all: true }),
+                    MenuItem::new(
+                        "Reply All",
+                        Some("R"),
+                        Action::MailReply { reply_all: true },
+                    ),
                     MenuItem::new("Forward", Some("f"), Action::MailForward),
                     MenuItem::new("Toggle Read/Unread", Some("u"), Action::MailToggleRead),
                     MenuItem::new("Toggle Flag", Some("g"), Action::MailToggleFlag),
                     MenuItem::new("Archive", Some("e"), Action::MailArchive),
                     MenuItem::new("Move to Folder…", Some("m"), Action::OpenFolderPicker),
-                    MenuItem::new("Interactive HTML Preview", Some("H"), Action::OpenHtmlPreview),
+                    MenuItem::new(
+                        "Interactive HTML Preview",
+                        Some("H"),
+                        Action::OpenHtmlPreview,
+                    ),
                     MenuItem::new("Delete", Some("Del"), Action::DeleteItem),
                 ];
                 if has_attachments {
@@ -87,13 +95,21 @@ impl ContextMenu {
             }
             ContextTarget::CalendarEvent(_) => {
                 let mut list = vec![
-                    MenuItem::new("Accept", Some("a"), Action::CalendarRsvp(EventRsvpAction::Accept)),
+                    MenuItem::new(
+                        "Accept",
+                        Some("a"),
+                        Action::CalendarRsvp(EventRsvpAction::Accept),
+                    ),
                     MenuItem::new(
                         "Tentative",
                         Some("y"),
                         Action::CalendarRsvp(EventRsvpAction::TentativelyAccept),
                     ),
-                    MenuItem::new("Decline", Some("x"), Action::CalendarRsvp(EventRsvpAction::Decline)),
+                    MenuItem::new(
+                        "Decline",
+                        Some("x"),
+                        Action::CalendarRsvp(EventRsvpAction::Decline),
+                    ),
                 ];
                 if has_online_meeting {
                     list.push(MenuItem::new(
@@ -102,20 +118,36 @@ impl ContextMenu {
                         Action::OpenActiveLink,
                     ));
                 }
-                list.push(MenuItem::new("Delete Event", Some("Del"), Action::DeleteCalendarEvent));
+                list.push(MenuItem::new(
+                    "Delete Event",
+                    Some("Del"),
+                    Action::DeleteCalendarEvent,
+                ));
                 list
             }
             ContextTarget::TodoTask(_) => vec![
-                MenuItem::new("Toggle Complete", Some("Space"), Action::ToggleTodoCompleted),
+                MenuItem::new(
+                    "Toggle Complete",
+                    Some("Space"),
+                    Action::ToggleTodoCompleted,
+                ),
                 MenuItem::new("New Task", Some("n"), Action::OpenNewTodoTask),
                 MenuItem::new("Delete Task", Some("Del"), Action::DeleteTodoTask),
             ],
             ContextTarget::Global => vec![
                 MenuItem::new("Compose Email", Some("c"), Action::OpenMailCompose),
                 MenuItem::new("Search Mail", Some("/"), Action::OpenSearch),
-                MenuItem::new("Omni-Switcher", Some("Ctrl+K"), Action::OpenOverlay(OverlayKind::CommandPalette)),
+                MenuItem::new(
+                    "Omni-Switcher",
+                    Some("Ctrl+K"),
+                    Action::OpenOverlay(OverlayKind::CommandPalette),
+                ),
                 MenuItem::new("Refresh", Some("Ctrl+R"), Action::RefreshAll),
-                MenuItem::new("Settings", Some("Ctrl+,"), Action::OpenOverlay(OverlayKind::Settings)),
+                MenuItem::new(
+                    "Settings",
+                    Some("Ctrl+,"),
+                    Action::OpenOverlay(OverlayKind::Settings),
+                ),
                 MenuItem::new("Help", Some("?"), Action::OpenOverlay(OverlayKind::Help)),
                 MenuItem::new("Quit", Some("Ctrl+Q"), Action::QuitConfirm),
             ],

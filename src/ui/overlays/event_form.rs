@@ -118,7 +118,11 @@ impl EventFormOverlay {
             if trimmed.is_empty() {
                 None
             } else {
-                Some(crate::parser::compile_outgoing_mail_html(trimmed, &[], None))
+                Some(crate::parser::compile_outgoing_mail_html(
+                    trimmed,
+                    &[],
+                    None,
+                ))
             }
         };
         OverlayOutcome::CloseAndDispatch(Action::CreateCalendarEvent(OutgoingEvent {
@@ -283,7 +287,12 @@ impl EventFormOverlay {
                 Span::styled(cursor_for(idx), field_style(idx)),
             ]);
             frame.render_widget(Paragraph::new(line), Rect::new(inner.x, y, inner.width, 1));
-            hitmap.add_line(inner.x, y, inner.width, HitTarget::OverlayItem { index: idx });
+            hitmap.add_line(
+                inner.x,
+                y,
+                inner.width,
+                HitTarget::OverlayItem { index: idx },
+            );
             y = y.saturating_add(1);
         }
 

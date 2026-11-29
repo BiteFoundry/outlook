@@ -7,7 +7,9 @@ use crate::config::Persona;
 
 use super::args::Cli;
 
-pub(super) fn hyphen_text_arg_ids(subcommand: &str) -> (&'static [&'static str], &'static [&'static str]) {
+pub(super) fn hyphen_text_arg_ids(
+    subcommand: &str,
+) -> (&'static [&'static str], &'static [&'static str]) {
     match subcommand {
         "send" => (&["subject", "body"], &[]),
         "reply" => (&[], &["body_md"]),

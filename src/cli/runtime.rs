@@ -45,7 +45,8 @@ pub(crate) fn error_with_info(
 }
 
 pub(super) fn find_error_info(err: &anyhow::Error) -> Option<&ErrorInfo> {
-    err.chain().find_map(|cause| cause.downcast_ref::<ErrorInfo>())
+    err.chain()
+        .find_map(|cause| cause.downcast_ref::<ErrorInfo>())
 }
 
 pub(crate) fn error_code(err: &anyhow::Error) -> &'static str {
@@ -75,7 +76,9 @@ pub(crate) fn error_code(err: &anyhow::Error) -> &'static str {
         .unwrap_or(&msg);
     if msg.starts_with("Sign-in required")
         || graph_detail.starts_with("401 ")
-        || graph_detail.to_ascii_lowercase().contains("401 unauthorized")
+        || graph_detail
+            .to_ascii_lowercase()
+            .contains("401 unauthorized")
     {
         return "auth_required";
     }

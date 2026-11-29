@@ -142,10 +142,7 @@ pub(crate) fn classify_sync_error(err: &anyhow::Error) -> SyncErrorKind {
         return SyncErrorKind::Forbidden403;
     }
 
-    if detail.contains("401")
-        || lower.contains("unauthorized")
-        || lower.contains("token expired")
-    {
+    if detail.contains("401") || lower.contains("unauthorized") || lower.contains("token expired") {
         return SyncErrorKind::Unauthorized401;
     }
 
@@ -305,7 +302,9 @@ impl Drop for SyncInFlightGuard {
     fn drop(&mut self) {
         let mut guard = self.deduper.lock().unwrap_or_else(|e| e.into_inner());
         guard.in_flight.remove(&self.key);
-        guard.last_completed.insert(self.key.clone(), Instant::now());
+        guard
+            .last_completed
+            .insert(self.key.clone(), Instant::now());
     }
 }
 
@@ -356,17 +355,25 @@ pub struct FocusTarget {
 pub enum SyncCommand {
     Bootstrap,
     RefreshAll,
-    SyncFolder { folder_id: String },
+    SyncFolder {
+        folder_id: String,
+    },
     LoadOlderMail {
         folder_id: String,
         explicit: bool,
         #[serde(default)]
         seq: u64,
     },
-    HydrateMessage { message_id: String },
-    PrefetchMessages { message_ids: Vec<String> },
+    HydrateMessage {
+        message_id: String,
+    },
+    PrefetchMessages {
+        message_ids: Vec<String>,
+    },
     SyncCalendar,
-    SyncTodo { list_id: Option<String> },
+    SyncTodo {
+        list_id: Option<String>,
+    },
     SyncContacts,
     NotifyUserActivity,
     Shutdown,
@@ -492,8 +499,10 @@ pub(crate) async fn bootstrap_outlook_with_profile(
     let me = me_res.ok();
 
     if let Ok((folders, complete)) = folders_res {
-        if let Err(err) =
-            run_storage(storage, move |st| st.store_mail_folder_listing(&folders, complete)).await
+        if let Err(err) = run_storage(storage, move |st| {
+            st.store_mail_folder_listing(&folders, complete)
+        })
+        .await
         {
             return (Err(err), me);
         }
@@ -503,9 +512,8 @@ pub(crate) async fn bootstrap_outlook_with_profile(
     // and persisting events/contacts/To Do lists + fetching default To Do tasks.
     let inbox_branch = async {
         let outcome = sync_mail_folder_delta("inbox", graph, storage, None, false).await?;
-        let _ =
-            prefetch_unread_bodies("inbox", INBOX_PREFETCH_UNREAD_LIMIT, graph, storage, None)
-                .await;
+        let _ = prefetch_unread_bodies("inbox", INBOX_PREFETCH_UNREAD_LIMIT, graph, storage, None)
+            .await;
         Ok::<_, anyhow::Error>(outcome)
     };
     let sent_branch = sync_mail_folder_delta("sentitems", graph, storage, None, false);
@@ -578,7 +586,8 @@ pub fn spawn_sync_engine(
     let mail_ms = config.mail_poll_ms.max(500);
     let calendar_ms = config.calendar_poll_ms.max(1_000);
     let active_slow_ms = calendar_ms.min(ACTIVE_VIEW_SLOW_POLL_MS);
-    let dedup_window = Duration::from_millis((active_ms / 2).min(DEDUP_COALESCE_WINDOW.as_millis() as u64));
+    let dedup_window =
+        Duration::from_millis((active_ms / 2).min(DEDUP_COALESCE_WINDOW.as_millis() as u64));
     let shared = Arc::new(SyncSharedState::new());
     let deduper = Arc::new(std::sync::Mutex::new(SyncDeduper::default()));
 
@@ -1471,7 +1480,9 @@ async fn hydrate_message_if_needed(
     }
     if !force {
         let id_owned = trimmed.to_string();
-        if let Ok(Some(cached)) = run_storage(storage, move |st| st.get_mail_message(&id_owned)).await {
+        if let Ok(Some(cached)) =
+            run_storage(storage, move |st| st.get_mail_message(&id_owned)).await
+        {
             if cached.body_loaded {
                 return Ok(());
             }
@@ -1647,14 +1658,13 @@ async fn resolve_canonical_folder_id(
     let q_local = trimmed.to_string();
     if let Ok(Ok(found)) = run_storage(storage, move |st| {
         let folders = st.list_mail_folders()?;
-        Ok(crate::resolver::resolve_mail_folder_from_slice(&folders, &q_local))
+        Ok(crate::resolver::resolve_mail_folder_from_slice(
+            &folders, &q_local,
+        ))
     })
     .await
     {
-        return (
-            found.id,
-            found.well_known_name.or(wk_alias),
-        );
+        return (found.id, found.well_known_name.or(wk_alias));
     }
 
     if let Ok((folders, complete)) = graph.list_mail_folders_complete().await {
@@ -1664,10 +1674,7 @@ async fn resolve_canonical_folder_id(
         })
         .await;
         if let Ok(found) = crate::resolver::resolve_mail_folder_from_slice(&folders, trimmed) {
-            return (
-                found.id,
-                found.well_known_name.or(wk_alias),
-            );
+            return (found.id, found.well_known_name.or(wk_alias));
         }
     }
 
@@ -1759,8 +1766,16 @@ pub(crate) async fn sync_mail_folder_delta_with_page_size(
     is_periodic: bool,
     page_size: usize,
 ) -> Result<MailFolderSyncOutcome> {
-    sync_mail_folder_delta_impl(folder_id, graph, storage, event_tx, is_periodic, page_size, None)
-        .await
+    sync_mail_folder_delta_impl(
+        folder_id,
+        graph,
+        storage,
+        event_tx,
+        is_periodic,
+        page_size,
+        None,
+    )
+    .await
 }
 
 /// Folder sync for a one-shot listing (CLI, MCP, HTTP) that must answer in bounded time.
@@ -1901,14 +1916,8 @@ async fn sync_mail_folder_delta_impl(
     if is_full_bootstrap && event_tx.is_some() && !had_initial {
         // Keep fast first-page listing on initial empty interactive load so UI renders promptly
         // before full folder delta bootstrap finishes.
-        let _ = sync_mail_folder_first_page(
-            &real_folder_id,
-            had_initial,
-            graph,
-            storage,
-            event_tx,
-        )
-        .await;
+        let _ = sync_mail_folder_first_page(&real_folder_id, had_initial, graph, storage, event_tx)
+            .await;
     }
 
     // Only budget-limited callers continue an unfinished bootstrap. Unbounded callers (the sync
@@ -1937,7 +1946,9 @@ async fn sync_mail_folder_delta_impl(
     let mut total_changed = 0usize;
     let mut total_deleted = 0usize;
     let mut notify_candidate: Option<NotificationCandidate> = None;
-    let hist_link = prev_cursor.as_ref().and_then(|c| c.history_next_link.clone());
+    let hist_link = prev_cursor
+        .as_ref()
+        .and_then(|c| c.history_next_link.clone());
 
     loop {
         let mut page = match graph
@@ -2300,11 +2311,9 @@ async fn poll_mail_lane2_quiet_with_dedup(
                 mail_err_backoff.record_transient_failure(Instant::now());
             }
             SyncErrorKind::Transient => {
-                let was_degraded =
-                    mail_err_backoff.is_degraded() || slow_err_backoff.is_degraded();
+                let was_degraded = mail_err_backoff.is_degraded() || slow_err_backoff.is_degraded();
                 mail_err_backoff.record_transient_failure(Instant::now());
-                let now_degraded =
-                    mail_err_backoff.is_degraded() || slow_err_backoff.is_degraded();
+                let now_degraded = mail_err_backoff.is_degraded() || slow_err_backoff.is_degraded();
                 if !was_degraded && now_degraded {
                     let _ = event_tx.send(CoreEvent::SyncStateChanged {
                         busy: false,
@@ -2395,8 +2404,8 @@ async fn poll_calendar_with_flag(
                 .filter(|s| !s.is_empty())
                 .is_some();
             let reconcile_window = !had_delta_link && delta_complete;
-            let effective_delta = new_delta_link
-                .or_else(|| cursor.as_ref().and_then(|c| c.delta_link.clone()));
+            let effective_delta =
+                new_delta_link.or_else(|| cursor.as_ref().and_then(|c| c.delta_link.clone()));
             let sync_cursor = SyncCursor {
                 scope_key: "calendar_delta".to_string(),
                 delta_link: effective_delta,
@@ -3034,16 +3043,54 @@ mod tests {
         let fp = current_token_fingerprint(&client).await;
 
         // First call gets 403 and trips both circuit breakers silently
-        poll_calendar_quiet(&client, &storage, &event_tx, &shared, &mut backoff, &mut breakers, &fp).await;
-        poll_todo_quiet(None, &client, &storage, &event_tx, &shared, &mut backoff, &mut breakers, &fp).await;
+        poll_calendar_quiet(
+            &client,
+            &storage,
+            &event_tx,
+            &shared,
+            &mut backoff,
+            &mut breakers,
+            &fp,
+        )
+        .await;
+        poll_todo_quiet(
+            None,
+            &client,
+            &storage,
+            &event_tx,
+            &shared,
+            &mut backoff,
+            &mut breakers,
+            &fp,
+        )
+        .await;
         assert!(breakers.is_calendar_disabled(&fp));
         assert!(breakers.is_todo_disabled(&fp));
         assert_eq!(cal_hits.load(Ordering::SeqCst), 1);
         assert_eq!(todo_hits.load(Ordering::SeqCst), 1);
 
         // Second call does NOT hit Graph at all
-        poll_calendar_quiet(&client, &storage, &event_tx, &shared, &mut backoff, &mut breakers, &fp).await;
-        poll_todo_quiet(None, &client, &storage, &event_tx, &shared, &mut backoff, &mut breakers, &fp).await;
+        poll_calendar_quiet(
+            &client,
+            &storage,
+            &event_tx,
+            &shared,
+            &mut backoff,
+            &mut breakers,
+            &fp,
+        )
+        .await;
+        poll_todo_quiet(
+            None,
+            &client,
+            &storage,
+            &event_tx,
+            &shared,
+            &mut backoff,
+            &mut breakers,
+            &fp,
+        )
+        .await;
         assert_eq!(cal_hits.load(Ordering::SeqCst), 1);
         assert_eq!(todo_hits.load(Ordering::SeqCst), 1);
 
@@ -3217,7 +3264,11 @@ mod tests {
         assert!(closed.is_ok());
 
         let mut was_idle = false;
-        maybe_shrink_on_idle(Duration::from_secs(IDLE_THRESHOLD_SECS), &mut was_idle, &storage);
+        maybe_shrink_on_idle(
+            Duration::from_secs(IDLE_THRESHOLD_SECS),
+            &mut was_idle,
+            &storage,
+        );
         assert!(was_idle);
 
         let incoming = vec![MailMessage {
@@ -3547,7 +3598,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_sync_mail_folder_delta_multipage_interrupted_reconcile_and_expired() {
-        use axum::{extract::RawQuery, http::StatusCode, response::IntoResponse, routing::get, Json, Router};
+        use axum::{
+            extract::RawQuery, http::StatusCode, response::IntoResponse, routing::get, Json, Router,
+        };
         use std::sync::atomic::{AtomicBool, AtomicUsize};
 
         let fail_page2 = Arc::new(AtomicBool::new(true));
@@ -3759,7 +3812,10 @@ mod tests {
         let err = sync_mail_folder_delta("inbox", &client, &storage, None, false).await;
         assert!(err.is_err());
         assert!(storage.get_mail_message("m-stale-ghost").unwrap().is_some());
-        assert!(storage.get_sync_cursor("mail_delta:fld-inbox").unwrap().is_none());
+        assert!(storage
+            .get_sync_cursor("mail_delta:fld-inbox")
+            .unwrap()
+            .is_none());
 
         // 2. Retry succeeds across all 5 pages (> old DELTA_MAX_PAGES=4), reconciles stale ghost,
         // preserves archive item, and stores real-folder-ID delta cursor.
@@ -3822,17 +3878,16 @@ mod tests {
             .unwrap();
         assert!(storage.get_mail_message("m-page5").unwrap().is_none());
         assert!(storage.get_mail_message("m-page2").unwrap().is_some());
-        assert!(storage.get_mail_message("m-moved-same-id").unwrap().is_some());
+        assert!(storage
+            .get_mail_message("m-moved-same-id")
+            .unwrap()
+            .is_some());
     }
 
     #[tokio::test]
     async fn test_mail_delta_bootstrap_501_pages_cyclic_and_partial_safety() {
         use axum::{
-            extract::Query,
-            http::StatusCode,
-            response::IntoResponse,
-            routing::get,
-            Json, Router,
+            extract::Query, http::StatusCode, response::IntoResponse, routing::get, Json, Router,
         };
         use std::collections::HashMap;
         use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
@@ -3963,35 +4018,56 @@ mod tests {
             .unwrap();
 
         // 1. Cyclic nextLink fails fast and preserves prior cached row + empty delta_link
-        let cyc_err = sync_mail_folder_delta_with_page_size("fld-large", &client, &storage, None, false, 1)
-            .await
-            .expect_err("cyclic nextLink must fail");
+        let cyc_err =
+            sync_mail_folder_delta_with_page_size("fld-large", &client, &storage, None, false, 1)
+                .await
+                .expect_err("cyclic nextLink must fail");
         assert!(format!("{cyc_err:#}").contains("Cyclic or repeated @odata.nextLink"));
         assert_eq!(delta_hits.load(Ordering::SeqCst), 3);
-        assert!(storage.get_mail_message("m-orphan-large").unwrap().is_some());
-        assert!(storage.get_sync_cursor("mail_delta:fld-large").unwrap().is_none());
+        assert!(storage
+            .get_mail_message("m-orphan-large")
+            .unwrap()
+            .is_some());
+        assert!(storage
+            .get_sync_cursor("mail_delta:fld-large")
+            .unwrap()
+            .is_none());
 
         // 2. Mid-stream 500 error at page 250 preserves prior cached row + empty delta_link
         mode.store(1, Ordering::SeqCst);
         delta_hits.store(0, Ordering::SeqCst);
-        let err_250 = sync_mail_folder_delta_with_page_size("fld-large", &client, &storage, None, false, 1)
-            .await
-            .expect_err("page 250 error must abort bootstrap");
-        assert!(format!("{err_250:#}").contains("500") || format!("{err_250:#}").contains("InternalServerError"));
+        let err_250 =
+            sync_mail_folder_delta_with_page_size("fld-large", &client, &storage, None, false, 1)
+                .await
+                .expect_err("page 250 error must abort bootstrap");
+        assert!(
+            format!("{err_250:#}").contains("500")
+                || format!("{err_250:#}").contains("InternalServerError")
+        );
         assert_eq!(delta_hits.load(Ordering::SeqCst), 250);
-        assert!(storage.get_mail_message("m-orphan-large").unwrap().is_some());
-        assert!(storage.get_sync_cursor("mail_delta:fld-large").unwrap().is_none());
+        assert!(storage
+            .get_mail_message("m-orphan-large")
+            .unwrap()
+            .is_some());
+        assert!(storage
+            .get_sync_cursor("mail_delta:fld-large")
+            .unwrap()
+            .is_none());
 
         // 3. Healthy 501-page bootstrap reaches terminal deltaLink, caches all 501 rows (header-only),
         // prunes m-orphan-large, and persists deltaLink so follow-up sync takes 1 incremental call.
         mode.store(2, Ordering::SeqCst);
         delta_hits.store(0, Ordering::SeqCst);
-        let outcome = sync_mail_folder_delta_with_page_size("fld-large", &client, &storage, None, false, 1)
-            .await
-            .expect("501-page bootstrap must succeed");
+        let outcome =
+            sync_mail_folder_delta_with_page_size("fld-large", &client, &storage, None, false, 1)
+                .await
+                .expect("501-page bootstrap must succeed");
         assert_eq!(outcome.folder_id, "fld-large");
         assert_eq!(delta_hits.load(Ordering::SeqCst), TOTAL_PAGES);
-        assert!(storage.get_mail_message("m-orphan-large").unwrap().is_none());
+        assert!(storage
+            .get_mail_message("m-orphan-large")
+            .unwrap()
+            .is_none());
         let first_msg = storage.get_mail_message("large-m-0001").unwrap().unwrap();
         let last_msg = storage.get_mail_message("large-m-0501").unwrap().unwrap();
         assert!(!first_msg.body_loaded && !last_msg.body_loaded);
@@ -4099,8 +4175,12 @@ mod tests {
             ])
             .unwrap();
         let cached_ids = |st: &Storage| {
-            let mut ids: Vec<String> =
-                st.list_mail_folders().unwrap().into_iter().map(|f| f.id).collect();
+            let mut ids: Vec<String> = st
+                .list_mail_folders()
+                .unwrap()
+                .into_iter()
+                .map(|f| f.id)
+                .collect();
             ids.sort();
             ids
         };
@@ -4113,7 +4193,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(cached_ids(&storage), ["f-alpha", "f-inbox", "f-proj"]);
-        assert!(last_folders.is_none(), "a partial tree must not become the poll baseline");
+        assert!(
+            last_folders.is_none(),
+            "a partial tree must not become the poll baseline"
+        );
         // The merged cache (not the partial listing) still reaches the UI, so Alpha stays visible.
         let Ok(CoreEvent::MailFoldersUpdated(pushed)) = rx.try_recv() else {
             panic!("a partial tree must still push the merged folder cache to the UI");
@@ -4124,7 +4207,8 @@ mod tests {
         assert!(rx.try_recv().is_err());
 
         // The resolver's live refresh takes the same path.
-        let err = crate::resolver::resolve_mail_folder(&client, &storage, "No Such Folder", false).await;
+        let err =
+            crate::resolver::resolve_mail_folder(&client, &storage, "No Such Folder", false).await;
         assert!(err.is_err());
         assert_eq!(cached_ids(&storage), ["f-alpha", "f-inbox", "f-proj"]);
 
@@ -4134,7 +4218,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(cached_ids(&storage), ["f-inbox", "f-proj"]);
-        assert!(matches!(rx.try_recv(), Ok(CoreEvent::MailFoldersUpdated(_))));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(CoreEvent::MailFoldersUpdated(_))
+        ));
     }
 
     #[tokio::test]
@@ -4210,21 +4297,48 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(last_folders.is_none(), "a depth-capped tree must not become the poll baseline");
+        assert!(
+            last_folders.is_none(),
+            "a depth-capped tree must not become the poll baseline"
+        );
         let Ok(CoreEvent::MailFoldersUpdated(pushed)) = rx.try_recv() else {
             panic!("a depth-capped poll must still push MailFoldersUpdated to the UI");
         };
-        let unread = |id: &str| pushed.iter().find(|f| f.id == id).map(|f| f.unread_item_count);
-        assert_eq!(unread("f-d0"), Some(7), "live Inbox unread count must reach the UI");
-        assert_eq!(unread("f-d3"), Some(3), "newly listed subfolders must reach the UI");
-        assert_eq!(unread("f-deep"), Some(2), "cached folders below the cap must not be dropped");
-        assert!(storage.list_mail_folders().unwrap().iter().any(|f| f.id == "f-deep"));
+        let unread = |id: &str| {
+            pushed
+                .iter()
+                .find(|f| f.id == id)
+                .map(|f| f.unread_item_count)
+        };
+        assert_eq!(
+            unread("f-d0"),
+            Some(7),
+            "live Inbox unread count must reach the UI"
+        );
+        assert_eq!(
+            unread("f-d3"),
+            Some(3),
+            "newly listed subfolders must reach the UI"
+        );
+        assert_eq!(
+            unread("f-deep"),
+            Some(2),
+            "cached folders below the cap must not be dropped"
+        );
+        assert!(storage
+            .list_mail_folders()
+            .unwrap()
+            .iter()
+            .any(|f| f.id == "f-deep"));
 
         // Every partial poll keeps the TUI current.
         poll_mail_folders_quiet(&client, &storage, &tx, &mut last_folders)
             .await
             .unwrap();
-        assert!(matches!(rx.try_recv(), Ok(CoreEvent::MailFoldersUpdated(_))));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(CoreEvent::MailFoldersUpdated(_))
+        ));
     }
 
     #[tokio::test]
@@ -4315,63 +4429,92 @@ mod tests {
         let client = mock_client(base_url.clone());
         let new_storage = |folder: &str| {
             let storage = Storage::open_in_memory().unwrap();
-            storage.upsert_mail_folders(&[test_folder(folder, "Big", None, 0)]).unwrap();
+            storage
+                .upsert_mail_folders(&[test_folder(folder, "Big", None, 0)])
+                .unwrap();
             storage
         };
         let delta_link_of = |st: &Storage, scope: &str| {
-            st.get_sync_cursor(scope).unwrap().and_then(|c| c.delta_link)
+            st.get_sync_cursor(scope)
+                .unwrap()
+                .and_then(|c| c.delta_link)
         };
         let take = |counter: &AtomicUsize| counter.swap(0, Ordering::SeqCst);
 
         // 1. A bounded first sync stops after BUDGET delta pages, saves no delta link, remembers where
         //    it stopped, and fetches the newest messages with one plain listing.
         let storage = new_storage("fld-big");
-        let first = sync_mail_folder_for_listing_with_budget("fld-big", &client, &storage, 10, 1, BUDGET)
-            .await
-            .unwrap();
+        let first =
+            sync_mail_folder_for_listing_with_budget("fld-big", &client, &storage, 10, 1, BUDGET)
+                .await
+                .unwrap();
         assert!(!first.complete);
         assert_eq!(take(&delta_hits), BUDGET);
         assert_eq!(take(&list_hits), 1);
         assert!(delta_link_of(&storage, "mail_delta:fld-big").is_none());
         assert!(delta_link_of(&storage, "mail_delta_resume:fld-big")
             .is_some_and(|l| l.contains("page=41")));
-        assert!(storage.get_mail_message("fld-big-m-0040").unwrap().is_some());
-        assert!(storage.get_mail_message("fld-big-m-0041").unwrap().is_none());
-        assert!(storage.get_mail_message("fld-big-newest").unwrap().is_some());
+        assert!(storage
+            .get_mail_message("fld-big-m-0040")
+            .unwrap()
+            .is_some());
+        assert!(storage
+            .get_mail_message("fld-big-m-0041")
+            .unwrap()
+            .is_none());
+        assert!(storage
+            .get_mail_message("fld-big-newest")
+            .unwrap()
+            .is_some());
 
         // 2. The next bounded call continues at page 41, reaches the delta link, then makes one
         //    incremental request for whatever changed while the bootstrap was spread over two calls.
-        let second = sync_mail_folder_for_listing_with_budget("fld-big", &client, &storage, 10, 1, BUDGET)
-            .await
-            .unwrap();
+        let second =
+            sync_mail_folder_for_listing_with_budget("fld-big", &client, &storage, 10, 1, BUDGET)
+                .await
+                .unwrap();
         assert!(second.complete);
         assert_eq!(take(&delta_hits), TOTAL_PAGES - BUDGET + 1);
         assert_eq!(take(&list_hits), 0);
-        assert!(storage.get_mail_message("fld-big-m-0045").unwrap().is_some());
-        assert!(delta_link_of(&storage, "mail_delta:fld-big").is_some_and(|l| l.contains("$deltatoken=d2")));
+        assert!(storage
+            .get_mail_message("fld-big-m-0045")
+            .unwrap()
+            .is_some());
+        assert!(delta_link_of(&storage, "mail_delta:fld-big")
+            .is_some_and(|l| l.contains("$deltatoken=d2")));
         assert!(delta_link_of(&storage, "mail_delta_resume:fld-big").is_none());
 
         // 3. From then on a listing is a single incremental request.
-        let third = sync_mail_folder_for_listing_with_budget("fld-big", &client, &storage, 10, 1, BUDGET)
-            .await
-            .unwrap();
+        let third =
+            sync_mail_folder_for_listing_with_budget("fld-big", &client, &storage, 10, 1, BUDGET)
+                .await
+                .unwrap();
         assert!(third.complete);
         assert_eq!(take(&delta_hits), 1);
 
         // 4. The unbounded sync (sync engine) ignores a saved resume point: it runs the whole round,
         //    saves the delta link and clears the resume point.
         let storage = new_storage("fld-engine");
-        let cut = sync_mail_folder_for_listing_with_budget("fld-engine", &client, &storage, 10, 1, BUDGET)
-            .await
-            .unwrap();
+        let cut = sync_mail_folder_for_listing_with_budget(
+            "fld-engine",
+            &client,
+            &storage,
+            10,
+            1,
+            BUDGET,
+        )
+        .await
+        .unwrap();
         assert!(!cut.complete);
         take(&delta_hits);
-        let full = sync_mail_folder_delta_with_page_size("fld-engine", &client, &storage, None, false, 1)
-            .await
-            .unwrap();
+        let full =
+            sync_mail_folder_delta_with_page_size("fld-engine", &client, &storage, None, false, 1)
+                .await
+                .unwrap();
         assert!(full.complete);
         assert_eq!(take(&delta_hits), TOTAL_PAGES);
-        assert!(delta_link_of(&storage, "mail_delta:fld-engine").is_some_and(|l| l.contains("$deltatoken=d1")));
+        assert!(delta_link_of(&storage, "mail_delta:fld-engine")
+            .is_some_and(|l| l.contains("$deltatoken=d1")));
         assert!(delta_link_of(&storage, "mail_delta_resume:fld-engine").is_none());
 
         // 5. A bounded call with an existing delta link is never cut, however long the round is.
@@ -4379,36 +4522,46 @@ mod tests {
         storage
             .upsert_sync_cursor(&SyncCursor {
                 scope_key: "mail_delta:fld-inc".into(),
-                delta_link: Some(format!("{base_url}/me/mailFolders/fld-inc/messages/delta?chain=1")),
+                delta_link: Some(format!(
+                    "{base_url}/me/mailFolders/fld-inc/messages/delta?chain=1"
+                )),
                 history_next_link: None,
                 last_synced_at: chrono::Utc::now().to_rfc3339(),
             })
             .unwrap();
         take(&list_hits);
-        let incremental = sync_mail_folder_for_listing_with_budget("fld-inc", &client, &storage, 10, 1, BUDGET)
-            .await
-            .unwrap();
+        let incremental =
+            sync_mail_folder_for_listing_with_budget("fld-inc", &client, &storage, 10, 1, BUDGET)
+                .await
+                .unwrap();
         assert!(incremental.complete);
         assert_eq!(take(&delta_hits), TOTAL_PAGES);
         assert_eq!(take(&list_hits), 0);
-        assert!(delta_link_of(&storage, "mail_delta:fld-inc").is_some_and(|l| l.contains("$deltatoken=d1")));
+        assert!(delta_link_of(&storage, "mail_delta:fld-inc")
+            .is_some_and(|l| l.contains("$deltatoken=d1")));
 
         // 6. A resume link the server no longer accepts is dropped and the round restarts.
         let storage = new_storage("fld-stale");
         storage
             .upsert_sync_cursor(&SyncCursor {
                 scope_key: "mail_delta_resume:fld-stale".into(),
-                delta_link: Some(format!("{base_url}/me/mailFolders/fld-stale/messages/delta?broken=1")),
+                delta_link: Some(format!(
+                    "{base_url}/me/mailFolders/fld-stale/messages/delta?broken=1"
+                )),
                 history_next_link: None,
                 last_synced_at: chrono::Utc::now().to_rfc3339(),
             })
             .unwrap();
-        let restarted = sync_mail_folder_for_listing_with_budget("fld-stale", &client, &storage, 10, 1, BUDGET)
-            .await
-            .unwrap();
+        let restarted =
+            sync_mail_folder_for_listing_with_budget("fld-stale", &client, &storage, 10, 1, BUDGET)
+                .await
+                .unwrap();
         assert!(!restarted.complete);
         assert_eq!(take(&delta_hits), 1 + BUDGET);
-        assert!(storage.get_mail_message("fld-stale-m-0001").unwrap().is_some());
+        assert!(storage
+            .get_mail_message("fld-stale-m-0001")
+            .unwrap()
+            .is_some());
         assert!(delta_link_of(&storage, "mail_delta_resume:fld-stale")
             .is_some_and(|l| l.contains("page=41")));
     }
@@ -4495,7 +4648,9 @@ mod tests {
             web_link: None,
             ..Default::default()
         };
-        storage.upsert_mail_messages(std::slice::from_ref(&orig)).unwrap();
+        storage
+            .upsert_mail_messages(std::slice::from_ref(&orig))
+            .unwrap();
         storage
             .upsert_sync_cursor(&SyncCursor {
                 scope_key: "mail_delta:fld-inbox".into(),
@@ -4773,11 +4928,41 @@ mod tests {
             .await
             .unwrap();
 
-        assert!(storage.get_mail_message("m-unchanged").unwrap().unwrap().body_loaded);
-        assert!(storage.get_mail_message("m-older").unwrap().unwrap().body_loaded);
-        assert!(!storage.get_mail_message("m-combined").unwrap().unwrap().body_loaded);
-        assert!(!storage.get_mail_message("m-changed-content").unwrap().unwrap().body_loaded);
-        assert!(!storage.get_mail_message("m-changed-body-only").unwrap().unwrap().body_loaded);
+        assert!(
+            storage
+                .get_mail_message("m-unchanged")
+                .unwrap()
+                .unwrap()
+                .body_loaded
+        );
+        assert!(
+            storage
+                .get_mail_message("m-older")
+                .unwrap()
+                .unwrap()
+                .body_loaded
+        );
+        assert!(
+            !storage
+                .get_mail_message("m-combined")
+                .unwrap()
+                .unwrap()
+                .body_loaded
+        );
+        assert!(
+            !storage
+                .get_mail_message("m-changed-content")
+                .unwrap()
+                .unwrap()
+                .body_loaded
+        );
+        assert!(
+            !storage
+                .get_mail_message("m-changed-body-only")
+                .unwrap()
+                .unwrap()
+                .body_loaded
+        );
 
         // Non-forced hydration after delta:
         // - m-unchanged & m-older must NOT refetch (still 1 GET)
@@ -4803,10 +4988,18 @@ mod tests {
         assert!(o.is_read && o.body_loaded && o.body_html == "<p>Newer cached body</p>");
         let cm = storage.get_mail_message("m-combined").unwrap().unwrap();
         assert!(!cm.is_read && cm.body_loaded && cm.body_html == "<p>Combined UPDATED body v2</p>");
-        let cc = storage.get_mail_message("m-changed-content").unwrap().unwrap();
+        let cc = storage
+            .get_mail_message("m-changed-content")
+            .unwrap()
+            .unwrap();
         assert!(cc.body_loaded && cc.body_html == "<p>Edited body v2</p>");
-        let cbo = storage.get_mail_message("m-changed-body-only").unwrap().unwrap();
-        assert!(cbo.body_loaded && cbo.body_html == "<p>Same leading preview + UPDATED tail v2</p>");
+        let cbo = storage
+            .get_mail_message("m-changed-body-only")
+            .unwrap()
+            .unwrap();
+        assert!(
+            cbo.body_loaded && cbo.body_html == "<p>Same leading preview + UPDATED tail v2</p>"
+        );
 
         let mut hydrated_event_ids = Vec::new();
         while let Ok(ev) = event_rx.try_recv() {
@@ -5045,7 +5238,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_visible_view_retains_full_cadence_past_2m_and_10m_idle_while_background_throttles() {
+    async fn test_visible_view_retains_full_cadence_past_2m_and_10m_idle_while_background_throttles(
+    ) {
         use axum::{http::StatusCode, routing::get, Json, Router};
         use std::sync::atomic::AtomicUsize;
 
@@ -5223,8 +5417,16 @@ mod tests {
             "visible Mail must stay on active cadence past 2 min idle, got {}",
             inbox_hits.load(Ordering::SeqCst)
         );
-        assert_eq!(folders_hits.load(Ordering::SeqCst), 0, "background mail_tick must throttle at >2m idle");
-        assert_eq!(cal_hits.load(Ordering::SeqCst), 0, "background slow_tick must throttle at >2m idle");
+        assert_eq!(
+            folders_hits.load(Ordering::SeqCst),
+            0,
+            "background mail_tick must throttle at >2m idle"
+        );
+        assert_eq!(
+            cal_hits.load(Ordering::SeqCst),
+            0,
+            "background slow_tick must throttle at >2m idle"
+        );
 
         ctrl.set_idle_for_test(Duration::from_secs(720));
         inbox_hits.store(0, Ordering::SeqCst);
@@ -5236,8 +5438,16 @@ mod tests {
             "visible Mail must stay on active cadence past 10 min idle, got {}",
             inbox_hits.load(Ordering::SeqCst)
         );
-        assert_eq!(folders_hits.load(Ordering::SeqCst), 0, "background mail_tick must throttle at >10m idle");
-        assert_eq!(cal_hits.load(Ordering::SeqCst), 0, "background slow_tick must throttle at >10m idle");
+        assert_eq!(
+            folders_hits.load(Ordering::SeqCst),
+            0,
+            "background mail_tick must throttle at >10m idle"
+        );
+        assert_eq!(
+            cal_hits.load(Ordering::SeqCst),
+            0,
+            "background slow_tick must throttle at >10m idle"
+        );
 
         // 2. Visible Calendar at >10 min (720 s) idle retains full active_slow_ms (1000 ms) cadence
         //    while non-visible Mail & Tasks stay throttled.
@@ -5258,8 +5468,16 @@ mod tests {
             "visible Calendar must stay on active cadence past 10 min idle, got {}",
             cal_hits.load(Ordering::SeqCst)
         );
-        assert_eq!(inbox_hits.load(Ordering::SeqCst), 0, "non-visible Mail must stay throttled at >10m idle");
-        assert_eq!(todo_hits.load(Ordering::SeqCst), 0, "non-visible Tasks must stay throttled at >10m idle");
+        assert_eq!(
+            inbox_hits.load(Ordering::SeqCst),
+            0,
+            "non-visible Mail must stay throttled at >10m idle"
+        );
+        assert_eq!(
+            todo_hits.load(Ordering::SeqCst),
+            0,
+            "non-visible Tasks must stay throttled at >10m idle"
+        );
 
         // 3. Visible Tasks at >10 min (720 s) idle retains full active_slow_ms (1000 ms) cadence.
         ctrl.set_focus(FocusTarget {
@@ -5278,7 +5496,11 @@ mod tests {
             "visible Tasks must stay on active cadence past 10 min idle, got {}",
             todo_hits.load(Ordering::SeqCst)
         );
-        assert_eq!(cal_hits.load(Ordering::SeqCst), 0, "non-visible Calendar must stay throttled at >10m idle");
+        assert_eq!(
+            cal_hits.load(Ordering::SeqCst),
+            0,
+            "non-visible Calendar must stay throttled at >10m idle"
+        );
 
         // 4. Detached / headless FocusTarget::default() at >10 min idle performs 0 active polls.
         ctrl.set_focus(FocusTarget::default());
@@ -5330,14 +5552,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_todo_poll_preserves_sqlite_sort_order_and_calendar_poll_preserves_future_events() {
+    async fn test_todo_poll_preserves_sqlite_sort_order_and_calendar_poll_preserves_future_events()
+    {
         use axum::{http::StatusCode, routing::get, Json, Router};
 
         let now = chrono::Utc::now();
         let in_window_start = (now + chrono::Duration::days(2)).to_rfc3339();
-        let in_window_end = (now + chrono::Duration::days(2) + chrono::Duration::hours(1)).to_rfc3339();
+        let in_window_end =
+            (now + chrono::Duration::days(2) + chrono::Duration::hours(1)).to_rfc3339();
         let future_start = (now + chrono::Duration::days(45)).to_rfc3339();
-        let future_end = (now + chrono::Duration::days(45) + chrono::Duration::hours(1)).to_rfc3339();
+        let future_end =
+            (now + chrono::Duration::days(45) + chrono::Duration::hours(1)).to_rfc3339();
 
         let in_window_start_c = in_window_start.clone();
         let in_window_end_c = in_window_end.clone();
@@ -5462,8 +5687,16 @@ mod tests {
             "poll_todo_quiet must emit SQLite sorted order instead of raw unsorted Graph order"
         );
 
-        poll_calendar_quiet(&graph, &storage, &tx, &shared, &mut backoff, &mut breakers, "fp")
-            .await;
+        poll_calendar_quiet(
+            &graph,
+            &storage,
+            &tx,
+            &shared,
+            &mut backoff,
+            &mut breakers,
+            "fp",
+        )
+        .await;
 
         let mut cal_ids = Vec::new();
         while let Ok(ev) = rx.try_recv() {
@@ -5657,12 +5890,16 @@ mod tests {
             .expect("active Sent folder synced");
         let work_todo_pos = events
             .iter()
-            .position(|e| matches!(e, CoreEvent::TodoTasksUpdated { list_id, .. } if list_id == "l-work"))
+            .position(
+                |e| matches!(e, CoreEvent::TodoTasksUpdated { list_id, .. } if list_id == "l-work"),
+            )
             .expect("active Work todo list synced");
         let busy_false_positions: Vec<usize> = events
             .iter()
             .enumerate()
-            .filter_map(|(i, e)| matches!(e, CoreEvent::SyncStateChanged { busy: false, .. }).then_some(i))
+            .filter_map(|(i, e)| {
+                matches!(e, CoreEvent::SyncStateChanged { busy: false, .. }).then_some(i)
+            })
             .collect();
         assert_eq!(busy_false_positions.len(), 1);
         assert!(
@@ -5814,7 +6051,10 @@ mod tests {
         res.unwrap();
         assert_eq!(profile.as_ref().map(|p| p.id.as_str()), Some("u-boot"));
         assert_eq!(me_hits.load(Ordering::SeqCst), 1);
-        assert_eq!(storage.list_todo_tasks(Some("l-def"), true).unwrap().len(), 1);
+        assert_eq!(
+            storage.list_todo_tasks(Some("l-def"), true).unwrap().len(),
+            1
+        );
     }
 
     #[tokio::test]
@@ -6003,7 +6243,9 @@ mod tests {
             ),
         )
         .await
-        .expect("RefreshAll must overlap profile, mail, active hydration, calendar, todo, and contacts");
+        .expect(
+            "RefreshAll must overlap profile, mail, active hydration, calendar, todo, and contacts",
+        );
 
         assert_eq!(
             todo_list_hits.load(Ordering::SeqCst),
@@ -6197,7 +6439,11 @@ mod tests {
             subject: id.into(),
             received_at: "2026-11-25T10:00:00Z".into(),
             body_loaded,
-            body_plain: if body_loaded { "Already loaded".into() } else { String::new() },
+            body_plain: if body_loaded {
+                "Already loaded".into()
+            } else {
+                String::new()
+            },
             ..Default::default()
         };
         storage
@@ -6227,8 +6473,20 @@ mod tests {
         let urls = requested_urls.lock().unwrap();
         assert_eq!(urls.len(), 2);
         assert!(urls.iter().all(|u| !u.contains("m-p1")));
-        assert!(storage.get_mail_message("m-p2").unwrap().unwrap().body_loaded);
-        assert!(storage.get_mail_message("m-p3").unwrap().unwrap().body_loaded);
+        assert!(
+            storage
+                .get_mail_message("m-p2")
+                .unwrap()
+                .unwrap()
+                .body_loaded
+        );
+        assert!(
+            storage
+                .get_mail_message("m-p3")
+                .unwrap()
+                .unwrap()
+                .body_loaded
+        );
         ctrl.request(SyncCommand::Shutdown);
     }
 }

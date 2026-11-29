@@ -174,7 +174,10 @@ pub(crate) struct MailListPage {
 
 /// Adds `"sync_complete": false` to a mail list response whose folder is still being bootstrapped
 /// (see `sync::sync_mail_folder_for_listing`). The key is absent in every other case.
-pub(crate) fn with_sync_complete_marker(mut out: serde_json::Value, sync_complete: bool) -> serde_json::Value {
+pub(crate) fn with_sync_complete_marker(
+    mut out: serde_json::Value,
+    sync_complete: bool,
+) -> serde_json::Value {
     if !sync_complete {
         out["sync_complete"] = json!(false);
     }
@@ -274,9 +277,7 @@ pub(crate) fn mail_message_public_json(msg: &MailMessage) -> serde_json::Value {
 
 pub(crate) fn mail_list_json(messages: &[MailMessage], compact: bool) -> serde_json::Value {
     if !compact {
-        return serde_json::Value::Array(
-            messages.iter().map(mail_message_public_json).collect(),
-        );
+        return serde_json::Value::Array(messages.iter().map(mail_message_public_json).collect());
     }
     serde_json::Value::Array(
         messages
@@ -382,7 +383,10 @@ pub(super) fn print_mail_list_output(
             ))?
         );
     } else if page.messages.is_empty() {
-        println!("No messages found in '{}'.", sanitize_terminal_inline(folder));
+        println!(
+            "No messages found in '{}'.",
+            sanitize_terminal_inline(folder)
+        );
     } else {
         for m in &page.messages {
             let unread_mark = if m.is_read { " " } else { "*" };
@@ -474,13 +478,7 @@ pub(super) async fn cmd_mail_list(
                     filtered
                         .matched
                         .into_iter()
-                        .map(|m| {
-                            storage
-                                .get_mail_message(&m.id)
-                                .ok()
-                                .flatten()
-                                .unwrap_or(m)
-                        })
+                        .map(|m| storage.get_mail_message(&m.id).ok().flatten().unwrap_or(m))
                         .collect()
                 } else {
                     filtered.matched
@@ -526,8 +524,9 @@ pub(super) async fn cmd_mail_list(
                     || daemon_warm
                     || is_cursor_fresh(&storage, &[cli_key.as_str(), delta_key.as_str()], ttl)
                 {
-                    let has_any_cached =
-                        !storage.list_mail_summaries(Some(&resolved.id), 1)?.is_empty();
+                    let has_any_cached = !storage
+                        .list_mail_summaries(Some(&resolved.id), 1)?
+                        .is_empty();
                     if has_any_cached {
                         let scope = mail_cursor_scope(
                             &resolved.id,
@@ -565,7 +564,9 @@ pub(super) async fn cmd_mail_list(
         Err(err) => return Err(wrap_graph_permission_error(&graph, err).await),
     };
 
-    let has_any_cached = !storage.list_mail_summaries(Some(&resolved.id), 1)?.is_empty();
+    let has_any_cached = !storage
+        .list_mail_summaries(Some(&resolved.id), 1)?
+        .is_empty();
     let cli_key = format!("cli:mail:{}", resolved.id);
     let delta_key = format!("mail_delta:{}", resolved.id);
     let should_fetch = refresh
@@ -624,7 +625,9 @@ pub(super) async fn cmd_mail_list(
                             {
                                 Ok(res) => res,
                                 Err(retry_err) => {
-                                    return Err(wrap_graph_permission_error(&graph, retry_err).await);
+                                    return Err(
+                                        wrap_graph_permission_error(&graph, retry_err).await
+                                    );
                                 }
                             }
                         }
@@ -641,13 +644,7 @@ pub(super) async fn cmd_mail_list(
                 filtered
                     .matched
                     .into_iter()
-                    .map(|m| {
-                        storage
-                            .get_mail_message(&m.id)
-                            .ok()
-                            .flatten()
-                            .unwrap_or(m)
-                    })
+                    .map(|m| storage.get_mail_message(&m.id).ok().flatten().unwrap_or(m))
                     .collect()
             } else {
                 filtered.matched
@@ -689,7 +686,9 @@ pub(super) async fn cmd_mail_list(
                             {
                                 Ok(outcome) => outcome,
                                 Err(retry_err) => {
-                                    return Err(wrap_graph_permission_error(&graph, retry_err).await);
+                                    return Err(
+                                        wrap_graph_permission_error(&graph, retry_err).await
+                                    );
                                 }
                             }
                         }
@@ -736,7 +735,10 @@ pub(super) async fn cmd_mail_list(
 }
 
 pub(super) fn print_mail_read_text(msg: &MailMessage, raw_html: bool) {
-    println!("Subject: {}", sanitize_terminal_inline(msg.effective_subject()));
+    println!(
+        "Subject: {}",
+        sanitize_terminal_inline(msg.effective_subject())
+    );
     println!("From: {}", sanitize_terminal_inline(&msg.from_display()));
     if !msg.to_recipients.is_empty() {
         let to_list: Vec<String> = msg
@@ -909,7 +911,10 @@ pub(super) async fn cmd_mail_read(
                             cfg.image_protocol,
                         ) {
                             Ok(rendered) => {
-                                println!("\n[Image preview: {}]", sanitize_terminal_inline(&att.name));
+                                println!(
+                                    "\n[Image preview: {}]",
+                                    sanitize_terminal_inline(&att.name)
+                                );
                                 print_rendered_preview(&rendered)?;
                             }
                             Err(err) => {
@@ -1402,7 +1407,11 @@ pub(super) async fn cmd_mail_search(
     } else {
         let (_auth, graph, storage) = open_runtime(cfg, true).await?;
         let folder_filter = match folder.map(str::trim).filter(|s| !s.is_empty()) {
-            Some(f) => Some(resolver::resolve_mail_folder(&graph, &storage, f, false).await?.id),
+            Some(f) => Some(
+                resolver::resolve_mail_folder(&graph, &storage, f, false)
+                    .await?
+                    .id,
+            ),
             None => None,
         };
         let hits = storage.search_mail(query, folder_filter.as_deref(), limit)?;

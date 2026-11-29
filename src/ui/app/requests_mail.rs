@@ -117,9 +117,10 @@ impl AppState {
         let Some(id) = self.active_mail_id.clone() else {
             return;
         };
-        let archive_id = find_folder_by_wellknown(&self.mail_folders, "archive", &["Archive", "보관함"])
-            .map(|f| f.id.clone())
-            .unwrap_or_else(|| "archive".to_string());
+        let archive_id =
+            find_folder_by_wellknown(&self.mail_folders, "archive", &["Archive", "보관함"])
+                .map(|f| f.id.clone())
+                .unwrap_or_else(|| "archive".to_string());
 
         let prev_msg = self.mail_snapshot(&id);
         let prev_sel = ui.mail_list_scroll.selected_idx.unwrap_or(0);
@@ -215,7 +216,9 @@ impl AppState {
         }
         self.bump_mail_gen();
         if in_trash {
-            let _ = self.storage.delete_mail_messages_by_ids(std::slice::from_ref(&id));
+            let _ = self
+                .storage
+                .delete_mail_messages_by_ids(std::slice::from_ref(&id));
         } else {
             let _ = self.storage.move_mail_folder_local(&id, &trash_id);
         }
@@ -224,7 +227,11 @@ impl AppState {
             self.bump_folders_gen();
         }
         self.reselect_after_removal(ui, prev_sel);
-        ui.info(if in_trash { "Deleted permanently" } else { "Moved to Trash" });
+        ui.info(if in_trash {
+            "Deleted permanently"
+        } else {
+            "Moved to Trash"
+        });
 
         if tokio::runtime::Handle::try_current().is_err() {
             return;
@@ -493,7 +500,10 @@ impl AppState {
             .map(|_| previous_key)
     }
 
-    pub(super) fn store_compose(&mut self, compose: &MailComposeOverlay) -> anyhow::Result<MailDraftEntry> {
+    pub(super) fn store_compose(
+        &mut self,
+        compose: &MailComposeOverlay,
+    ) -> anyhow::Result<MailDraftEntry> {
         let key = compose.mode.draft_key();
         let mut entry = compose.to_draft_entry();
         if let Some(stored_key) = self.stored_compose_key(&key, &compose.compose_id) {
@@ -601,7 +611,8 @@ impl AppState {
     ) -> bool {
         let draft_key = compose.mode.draft_key();
         let compose_id = compose.compose_id.clone();
-        let creating_thread = !matches!(compose.mode, MailComposeMode::New) && entry.draft_id.is_none();
+        let creating_thread =
+            !matches!(compose.mode, MailComposeMode::New) && entry.draft_id.is_none();
         if entry.synced.thread_creation_pending || entry.synced.send_pending {
             let error = if entry.synced.thread_creation_pending {
                 "Outlook did not confirm draft creation. Check Outlook Drafts for this reply or forward."
@@ -615,7 +626,9 @@ impl AppState {
             let Some(key) = self.stored_compose_key(&draft_key, &compose_id) else {
                 return false;
             };
-            let Some(local) = self.draft_store.mail.get_mut(&key) else { return false };
+            let Some(local) = self.draft_store.mail.get_mut(&key) else {
+                return false;
+            };
             local.synced.thread_creation_pending = creating_thread;
             local.synced.send_pending = send;
             if let Err(err) = self.persist_draft_store() {

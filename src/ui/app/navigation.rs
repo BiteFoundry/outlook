@@ -42,37 +42,40 @@ impl AppState {
             }
 
             let read_st = storage.clone();
-            let (folders, msgs, events, contacts, lists, tasks) = tokio::task::spawn_blocking(move || {
-                let folders = read_st.list_mail_folders().unwrap_or_default();
-                let inbox_id =
-                    find_folder_by_wellknown(&folders, "inbox", &["Inbox", "받은 편지함"])
-                        .map(|f| f.id.clone())
-                        .unwrap_or_else(|| "inbox".to_string());
-                let msgs = read_st
-                    .list_mail_summaries_filtered(Some(&inbox_id), false, false, false, 150)
-                    .unwrap_or_default();
-                let events = read_st
-                    .list_calendar_events(
-                        Some(&crate::sync::calendar_cache_window_start()),
-                        None,
-                        200,
-                    )
-                    .unwrap_or_default();
-                let contacts = read_st.list_contacts(None, 200).unwrap_or_default();
-                let lists = read_st.list_todo_lists().unwrap_or_default();
-                let def_list_id = lists
-                    .iter()
-                    .find(|l| l.wellknown_list_name.as_deref() == Some("defaultList"))
-                    .or_else(|| lists.first())
-                    .map(|l| l.id.clone());
-                let tasks = match def_list_id {
-                    Some(ref lid) => read_st.list_todo_tasks(Some(lid), true).unwrap_or_default(),
-                    None => Vec::new(),
-                };
-                (folders, msgs, events, contacts, lists, tasks)
-            })
-            .await
-            .unwrap_or_default();
+            let (folders, msgs, events, contacts, lists, tasks) =
+                tokio::task::spawn_blocking(move || {
+                    let folders = read_st.list_mail_folders().unwrap_or_default();
+                    let inbox_id =
+                        find_folder_by_wellknown(&folders, "inbox", &["Inbox", "받은 편지함"])
+                            .map(|f| f.id.clone())
+                            .unwrap_or_else(|| "inbox".to_string());
+                    let msgs = read_st
+                        .list_mail_summaries_filtered(Some(&inbox_id), false, false, false, 150)
+                        .unwrap_or_default();
+                    let events = read_st
+                        .list_calendar_events(
+                            Some(&crate::sync::calendar_cache_window_start()),
+                            None,
+                            200,
+                        )
+                        .unwrap_or_default();
+                    let contacts = read_st.list_contacts(None, 200).unwrap_or_default();
+                    let lists = read_st.list_todo_lists().unwrap_or_default();
+                    let def_list_id = lists
+                        .iter()
+                        .find(|l| l.wellknown_list_name.as_deref() == Some("defaultList"))
+                        .or_else(|| lists.first())
+                        .map(|l| l.id.clone());
+                    let tasks = match def_list_id {
+                        Some(ref lid) => {
+                            read_st.list_todo_tasks(Some(lid), true).unwrap_or_default()
+                        }
+                        None => Vec::new(),
+                    };
+                    (folders, msgs, events, contacts, lists, tasks)
+                })
+                .await
+                .unwrap_or_default();
 
             let _ = tx.send(UiMsg::BootstrapDone {
                 me,
@@ -157,7 +160,8 @@ impl AppState {
                 } else {
                     self.active_folder_id.clone()
                 };
-                self.sync_ctrl.request(SyncCommand::SyncFolder { folder_id });
+                self.sync_ctrl
+                    .request(SyncCommand::SyncFolder { folder_id });
             }
             ActiveView::Calendar => {
                 self.sync_ctrl.request(SyncCommand::SyncCalendar);
@@ -201,13 +205,18 @@ impl AppState {
             if self.mail_messages.is_empty() {
                 self.loading_mail = true;
             }
-            self.sync_ctrl.request(SyncCommand::SyncFolder { folder_id });
+            self.sync_ctrl
+                .request(SyncCommand::SyncFolder { folder_id });
         }
     }
 
     /// Opportunistically prefetches uncached message bodies for rows adjacent to `selected_row_idx`
     /// (next 2 + previous 1) in a single bounded `$batch` call on interactive navigation only.
-    pub(super) fn queue_adjacent_mail_prefetch(&self, rows: &[MailListRow], selected_row_idx: usize) {
+    pub(super) fn queue_adjacent_mail_prefetch(
+        &self,
+        rows: &[MailListRow],
+        selected_row_idx: usize,
+    ) {
         if rows.len() <= 1 {
             return;
         }
@@ -282,11 +291,7 @@ impl AppState {
             .get(rows[clamped].primary_msg_idx)
             .map(|m| m.id.clone())
         {
-            if self
-                .pinned_mail
-                .as_ref()
-                .is_some_and(|p| p.id != msg_id)
-            {
+            if self.pinned_mail.as_ref().is_some_and(|p| p.id != msg_id) {
                 self.pinned_mail = None;
                 self.bump_mail_gen();
             }

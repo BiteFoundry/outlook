@@ -37,7 +37,11 @@ fn palette_commands() -> Vec<PaletteItem> {
         ("Sync / Refresh All", "Ctrl+R / F5", Action::RefreshAll),
         ("Cycle Color Theme", "", Action::CycleTheme),
         ("Switch to Mail Tab", "1 / Alt+1", Action::SelectNavTab(0)),
-        ("Switch to Calendar Tab", "2 / Alt+2", Action::SelectNavTab(1)),
+        (
+            "Switch to Calendar Tab",
+            "2 / Alt+2",
+            Action::SelectNavTab(1),
+        ),
         ("Switch to Tasks Tab", "3 / Alt+3", Action::SelectNavTab(2)),
         ("New Calendar Event", "n", Action::OpenEventForm),
         ("New To Do Task", "", Action::OpenNewTodoTask),
@@ -55,20 +59,48 @@ fn palette_commands() -> Vec<PaletteItem> {
             "Ctrl+D",
             Action::ToggleDensity,
         ),
-        ("Preview Image Attachment", "v / Alt+v", Action::OpenImagePreview),
-        ("Open Interactive HTML Preview", "H", Action::OpenHtmlPreview),
+        (
+            "Preview Image Attachment",
+            "v / Alt+v",
+            Action::OpenImagePreview,
+        ),
+        (
+            "Open Interactive HTML Preview",
+            "H",
+            Action::OpenHtmlPreview,
+        ),
         ("Extract Links from Item", "u", Action::OpenLinkExtractor),
-        ("Toggle Inline Link URLs (href)", "h", Action::ToggleShowLinkUrls),
-        ("Attach File (File Picker)", "Ctrl+F", Action::OpenFilePicker),
-        ("View Attachments", "A", Action::OpenOverlay(OverlayKind::Attachments)),
+        (
+            "Toggle Inline Link URLs (href)",
+            "h",
+            Action::ToggleShowLinkUrls,
+        ),
+        (
+            "Attach File (File Picker)",
+            "Ctrl+F",
+            Action::OpenFilePicker,
+        ),
+        (
+            "View Attachments",
+            "A",
+            Action::OpenOverlay(OverlayKind::Attachments),
+        ),
         ("Move Email to Folder", "m", Action::OpenFolderPicker),
         ("Toggle Left Sidebar", "Ctrl+B", Action::ToggleNavRail),
         ("Toggle Notifications", "", Action::ToggleNotify),
-        ("Toggle Inline Image Previews", "", Action::ToggleInlineImages),
+        (
+            "Toggle Inline Image Previews",
+            "",
+            Action::ToggleInlineImages,
+        ),
         ("Load Older Mail", "o", Action::LoadOlderMail),
         ("Check for Updates", "", Action::CheckForUpdates),
         ("Install Self-Update", "", Action::ApplySelfUpdate),
-        ("Settings", "Ctrl+,", Action::OpenOverlay(OverlayKind::Settings)),
+        (
+            "Settings",
+            "Ctrl+,",
+            Action::OpenOverlay(OverlayKind::Settings),
+        ),
         (
             "Keyboard Shortcuts Help",
             "?",
@@ -108,7 +140,11 @@ fn folder_items(app: &AppState) -> Vec<PaletteItem> {
 
     let paths = crate::ui::nav_pane::folder_display_paths(&app.mail_folders);
     for folder in &app.mail_folders {
-        let unread_bonus = if folder.unread_item_count > 0 { 180 } else { 80 };
+        let unread_bonus = if folder.unread_item_count > 0 {
+            180
+        } else {
+            80
+        };
         let shortcut = if folder.unread_item_count > 0 {
             format!("{} unread", folder.unread_item_count)
         } else {

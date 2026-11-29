@@ -1,4 +1,3 @@
-use std::sync::{atomic::{AtomicUsize, Ordering}, Arc, RwLock};
 use axum::{
     extract::{Path, RawQuery},
     http::StatusCode,
@@ -7,8 +6,6 @@ use axum::{
     Json, Router,
 };
 use base64::{engine::general_purpose::STANDARD as B64_STANDARD, Engine as _};
-use serde_json::{json, Value};
-use tokio::net::TcpListener;
 use outlook_cli::{
     auth::{AuthManager, StoredTokens},
     graph::GraphClient,
@@ -16,6 +13,12 @@ use outlook_cli::{
     serve,
     storage::Storage,
 };
+use serde_json::{json, Value};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, RwLock,
+};
+use tokio::net::TcpListener;
 
 use crate::server::*;
 
@@ -208,7 +211,12 @@ async fn regression_outlook_outlook_02_preserves_cached_attachments_after_move()
     }
 
     // 1. Move m-att-1 -> archive (Graph response has body + hasAttachments=true, omits attachments)
-    let mv = run_outlook_cli(&dir, &base_url, &token, &["move", "m-att-1", "archive", "--json"]);
+    let mv = run_outlook_cli(
+        &dir,
+        &base_url,
+        &token,
+        &["move", "m-att-1", "archive", "--json"],
+    );
     assert!(
         mv.status.success(),
         "move m-att-1 failed: {}",
@@ -386,12 +394,21 @@ async fn regression_outlook_outlook_02_preserves_cached_attachments_after_move()
         &dir,
         &base_url,
         &token,
-        &["read", "m-explicit-empty-moved", "--cached", "--json", "--full"],
+        &[
+            "read",
+            "m-explicit-empty-moved",
+            "--cached",
+            "--json",
+            "--full",
+        ],
     );
     assert!(read_empty.status.success());
     let empty_val: Value = serde_json::from_slice(&read_empty.stdout).unwrap();
     assert_eq!(
-        empty_val["message"]["attachments"].as_array().unwrap().len(),
+        empty_val["message"]["attachments"]
+            .as_array()
+            .unwrap()
+            .len(),
         0,
         "explicit attachments=[] must not revive old cached attachments"
     );
@@ -415,7 +432,10 @@ async fn regression_outlook_outlook_02_preserves_cached_attachments_after_move()
     assert_eq!(no_att_val["message"]["body_loaded"], true);
     assert_eq!(no_att_val["message"]["has_attachments"], false);
     assert_eq!(
-        no_att_val["message"]["attachments"].as_array().unwrap().len(),
+        no_att_val["message"]["attachments"]
+            .as_array()
+            .unwrap()
+            .len(),
         0,
         "hasAttachments=false must not revive old cached attachments"
     );
@@ -432,7 +452,13 @@ async fn regression_outlook_outlook_02_preserves_cached_attachments_after_move()
         &dir,
         &base_url,
         &token,
-        &["read", "m-server-list-moved", "--cached", "--json", "--full"],
+        &[
+            "read",
+            "m-server-list-moved",
+            "--cached",
+            "--json",
+            "--full",
+        ],
     );
     assert!(read_srv.status.success());
     let srv_val: Value = serde_json::from_slice(&read_srv.stdout).unwrap();
@@ -449,7 +475,8 @@ async fn regression_outlook_outlook_02_preserves_cached_attachments_after_move()
         &["move", "m-fail-move", "archive", "--json"],
     );
     assert!(!mv_fail.status.success());
-    let mv_fail_json: Value = serde_json::from_slice(&mv_fail.stdout).expect("move --json failure must emit JSON on stdout");
+    let mv_fail_json: Value = serde_json::from_slice(&mv_fail.stdout)
+        .expect("move --json failure must emit JSON on stdout");
     assert_eq!(mv_fail_json["ok"], false);
     assert!(mv_fail_json["error"]["code"].is_string());
     assert!(mv_fail_json["error"]["message"].is_string());
@@ -459,7 +486,8 @@ async fn regression_outlook_outlook_02_preserves_cached_attachments_after_move()
     );
 
     // 5a. Control: same failure without --json leaves stdout empty and writes Error: to stderr
-    let mv_fail_text = run_outlook_cli(&dir, &base_url, &token, &["move", "m-fail-move", "archive"]);
+    let mv_fail_text =
+        run_outlook_cli(&dir, &base_url, &token, &["move", "m-fail-move", "archive"]);
     assert!(!mv_fail_text.status.success());
     assert!(
         mv_fail_text.stdout.is_empty(),
@@ -472,9 +500,15 @@ async fn regression_outlook_outlook_02_preserves_cached_attachments_after_move()
 
     // 5b. W2: delete --json without --yes emits confirmation_required with 0 Graph calls
     let calls_before_del = graph_calls.load(Ordering::SeqCst);
-    let del_no_yes = run_outlook_cli(&dir, &base_url, &token, &["delete", "m-fail-move", "--json"]);
+    let del_no_yes = run_outlook_cli(
+        &dir,
+        &base_url,
+        &token,
+        &["delete", "m-fail-move", "--json"],
+    );
     assert!(!del_no_yes.status.success());
-    let del_json: Value = serde_json::from_slice(&del_no_yes.stdout).expect("delete --json failure must emit JSON on stdout");
+    let del_json: Value = serde_json::from_slice(&del_no_yes.stdout)
+        .expect("delete --json failure must emit JSON on stdout");
     assert_eq!(del_json["ok"], false);
     assert_eq!(del_json["error"]["code"], "confirmation_required");
     assert_eq!(graph_calls.load(Ordering::SeqCst), calls_before_del);
@@ -502,8 +536,7 @@ async fn regression_outlook_outlook_03_filters_before_limit_across_surfaces() {
 
     let make_msg_json = |folder: &str, id: &str, idx: usize, matches: bool| -> Value {
         let mins_ago = idx as i64;
-        let ts = chrono::DateTime::parse_from_rfc3339("2026-11-21T12:00:00Z")
-            .unwrap()
+        let ts = chrono::DateTime::parse_from_rfc3339("2026-11-21T12:00:00Z").unwrap()
             - chrono::Duration::minutes(mins_ago);
         json!({
             "id": id,
@@ -650,7 +683,15 @@ async fn regression_outlook_outlook_03_filters_before_limit_across_surfaces() {
         vec!["--unread", "--focused"],
         vec!["--flagged", "--focused"],
     ] {
-        let mut args = vec!["mail", "--folder", "inbox", "--limit", "5", "--refresh", "--json"];
+        let mut args = vec![
+            "mail",
+            "--folder",
+            "inbox",
+            "--limit",
+            "5",
+            "--refresh",
+            "--json",
+        ];
         args.extend(filter_args.iter().copied());
         let out = run_outlook_cli(&dir, &base_url, &token, &args);
         assert!(
@@ -673,7 +714,18 @@ async fn regression_outlook_outlook_03_filters_before_limit_across_surfaces() {
         &dir,
         &base_url,
         &token,
-        &["mail", "--folder", "inbox", "--unread", "--flagged", "--limit", "5", "--refresh", "--json", "--compact"],
+        &[
+            "mail",
+            "--folder",
+            "inbox",
+            "--unread",
+            "--flagged",
+            "--limit",
+            "5",
+            "--refresh",
+            "--json",
+            "--compact",
+        ],
     );
     assert!(out_online_compact.status.success());
     let val_oc: Value = serde_json::from_slice(&out_online_compact.stdout).unwrap();
@@ -684,7 +736,15 @@ async fn regression_outlook_outlook_03_filters_before_limit_across_surfaces() {
         &dir,
         &base_url,
         &token,
-        &["mail", "--folder", "inbox", "--limit", "5", "--refresh", "--json"],
+        &[
+            "mail",
+            "--folder",
+            "inbox",
+            "--limit",
+            "5",
+            "--refresh",
+            "--json",
+        ],
     );
     assert!(out_unfiltered.status.success());
     let val_unf: Value = serde_json::from_slice(&out_unfiltered.stdout).unwrap();
@@ -703,7 +763,15 @@ async fn regression_outlook_outlook_03_filters_before_limit_across_surfaces() {
         vec!["--flagged", "--focused"],
     ] {
         for compact_flag in [false, true] {
-            let mut args = vec!["mail", "--folder", "inbox", "--limit", "5", "--offline", "--json"];
+            let mut args = vec![
+                "mail",
+                "--folder",
+                "inbox",
+                "--limit",
+                "5",
+                "--offline",
+                "--json",
+            ];
             args.extend(filter_args.iter().copied());
             if compact_flag {
                 args.push("--compact");
@@ -753,7 +821,10 @@ async fn regression_outlook_outlook_03_filters_before_limit_across_surfaces() {
         json!({ "folder": "inbox", "unread": true, "flagged": true, "limit": 5, "offline": false }),
     )
     .await;
-    assert!(!mcp_online_err, "MCP online list_messages error: {mcp_online}");
+    assert!(
+        !mcp_online_err,
+        "MCP online list_messages error: {mcp_online}"
+    );
     assert_eq!(extract_ids(&mcp_online), expected_top5);
     assert!(
         storage.get_mail_message("m-keep-older").unwrap().is_some(),
@@ -769,7 +840,10 @@ async fn regression_outlook_outlook_03_filters_before_limit_across_surfaces() {
         json!({ "folder": "inbox", "focused": true, "limit": 5, "offline": true, "compact": true }),
     )
     .await;
-    assert!(!mcp_offline_err, "MCP offline list_messages error: {mcp_offline}");
+    assert!(
+        !mcp_offline_err,
+        "MCP offline list_messages error: {mcp_offline}"
+    );
     assert_eq!(extract_ids(&mcp_offline), expected_top5);
 
     // 4. HTTP serve (/v1/mail/messages) online + offline
@@ -806,7 +880,16 @@ async fn regression_outlook_outlook_03_filters_before_limit_across_surfaces() {
         &dir,
         &base_url,
         &token,
-        &["mail", "--folder", "Sparse", "--unread", "--limit", "5", "--refresh", "--json"],
+        &[
+            "mail",
+            "--folder",
+            "Sparse",
+            "--unread",
+            "--limit",
+            "5",
+            "--refresh",
+            "--json",
+        ],
     );
     assert!(
         out_sparse.status.success(),
@@ -912,10 +995,7 @@ async fn regression_outlook_outlook_04_applies_computed_window_offline_and_cache
                             .as_deref()
                             .map(|win_s| e >= win_s || s >= win_s)
                             .unwrap_or(true);
-                        let ok_end = end_param
-                            .as_deref()
-                            .map(|win_e| s <= win_e)
-                            .unwrap_or(true);
+                        let ok_end = end_param.as_deref().map(|win_e| s <= win_e).unwrap_or(true);
                         ok_start && ok_end
                     })
                     .cloned()
@@ -954,9 +1034,24 @@ async fn regression_outlook_outlook_04_applies_computed_window_offline_and_cache
     let storage = Storage::open(&db_path).unwrap();
     let seed_events: Vec<CalendarEvent> = vec![
         ("ev-past", "Past Meeting", &ev_past_start, &ev_past_end),
-        ("ev-spanning", "Spanning Window Start", &ev_span_start, &ev_span_end),
-        ("ev-inside", "Inside Today Window", &ev_inside_start, &ev_inside_end),
-        ("ev-future", "Far Future Meeting", &ev_future_start, &ev_future_end),
+        (
+            "ev-spanning",
+            "Spanning Window Start",
+            &ev_span_start,
+            &ev_span_end,
+        ),
+        (
+            "ev-inside",
+            "Inside Today Window",
+            &ev_inside_start,
+            &ev_inside_end,
+        ),
+        (
+            "ev-future",
+            "Far Future Meeting",
+            &ev_future_start,
+            &ev_future_end,
+        ),
     ]
     .into_iter()
     .map(|(id, subj, s, e)| CalendarEvent {
@@ -1016,7 +1111,15 @@ async fn regression_outlook_outlook_04_applies_computed_window_offline_and_cache
         &dir,
         &base_url,
         &token,
-        &["calendar", "--from", &today_str, "--days", "1", "--offline", "--json"],
+        &[
+            "calendar",
+            "--from",
+            &today_str,
+            "--days",
+            "1",
+            "--offline",
+            "--json",
+        ],
     );
     assert!(out_from_offline.status.success());
     let val_from_offline: Value = serde_json::from_slice(&out_from_offline.stdout).unwrap();
@@ -1093,7 +1196,9 @@ async fn regression_outlook_outlook_04_applies_computed_window_offline_and_cache
     });
     let http = reqwest::Client::new();
     let http_days: Value = http
-        .get(format!("http://{api_addr}/v1/calendar/events?days=1&offline=true"))
+        .get(format!(
+            "http://{api_addr}/v1/calendar/events?days=1&offline=true"
+        ))
         .send()
         .await
         .unwrap()

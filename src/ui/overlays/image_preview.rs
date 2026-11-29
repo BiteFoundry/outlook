@@ -291,7 +291,10 @@ impl ImagePreviewOverlay {
                 .borders(Borders::ALL)
                 .border_type(BorderType::Rounded)
                 .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
-                .title(Line::from(Span::styled(" Image Preview ", theme.title(true))))
+                .title(Line::from(Span::styled(
+                    " Image Preview ",
+                    theme.title(true),
+                )))
                 .border_style(theme.border_style(true));
             frame.render_widget(Paragraph::new("No image to display").block(block), rect);
             return;
@@ -358,7 +361,12 @@ impl ImagePreviewOverlay {
             return;
         }
 
-        let img_area = Rect::new(inner.x, inner.y, inner.width, inner.height.saturating_sub(1));
+        let img_area = Rect::new(
+            inner.x,
+            inner.y,
+            inner.width,
+            inner.height.saturating_sub(1),
+        );
         let footer_area = Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1);
 
         let err_opt = self
@@ -440,15 +448,16 @@ impl ImagePreviewOverlay {
                     .saturating_add(target_rect.height as usize)
                     .min(rendered.lines.len());
                 let visible_lines: Vec<Line<'static>> = rendered.lines[start..end].to_vec();
-                frame.render_widget(
-                    Paragraph::new(visible_lines).scroll((0, sx)),
-                    target_rect,
-                );
+                frame.render_widget(Paragraph::new(visible_lines).scroll((0, sx)), target_rect);
             }
 
             if show_scrollbar {
-                let sb_area =
-                    Rect::new(img_area.right().saturating_sub(1), img_area.y, 1, img_area.height);
+                let sb_area = Rect::new(
+                    img_area.right().saturating_sub(1),
+                    img_area.y,
+                    1,
+                    img_area.height,
+                );
                 let mut sb_state = ScrollbarState::new(max_scroll_y.saturating_add(1) as usize)
                     .position(sy as usize);
                 let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
@@ -634,11 +643,17 @@ mod tests {
         // j/k and PageDown/PageUp scroll vertically
         assert_eq!(overlay.handle(&Action::Input('j')), OverlayOutcome::Handled);
         assert_eq!(overlay.scroll_y, 2);
-        assert_eq!(overlay.handle(&Action::ScrollPageDown), OverlayOutcome::Handled);
+        assert_eq!(
+            overlay.handle(&Action::ScrollPageDown),
+            OverlayOutcome::Handled
+        );
         assert_eq!(overlay.scroll_y, 12);
         assert_eq!(overlay.handle(&Action::Input('k')), OverlayOutcome::Handled);
         assert_eq!(overlay.scroll_y, 10);
-        assert_eq!(overlay.handle(&Action::ScrollPageUp), OverlayOutcome::Handled);
+        assert_eq!(
+            overlay.handle(&Action::ScrollPageUp),
+            OverlayOutcome::Handled
+        );
         assert_eq!(overlay.scroll_y, 0);
 
         // Zoom + / 0 / - still dispatch LoadPreviewImage
@@ -704,13 +719,15 @@ mod tests {
         let (mut app, mut ui) = make_test_app_and_ui();
         let mut msg = mail_with_attachments();
         msg.attachments.clear();
-        msg.body_html =
-            "<p>Screenshot:</p><img src=\"cid:screenshot.png@outlook\">".to_string();
+        msg.body_html = "<p>Screenshot:</p><img src=\"cid:screenshot.png@outlook\">".to_string();
 
         let mut overlay = ImagePreviewOverlay::from_mail_message(&msg, None)
             .expect("cid inline img must produce preview overlay");
         assert_eq!(overlay.items.len(), 1);
-        assert_eq!(overlay.current().unwrap().att_id(), "cid:screenshot.png@outlook");
+        assert_eq!(
+            overlay.current().unwrap().att_id(),
+            "cid:screenshot.png@outlook"
+        );
 
         let area = Rect::new(0, 0, 100, 30);
         let fit = overlay.fit_box(area.width, area.height);
@@ -732,9 +749,7 @@ mod tests {
                 })
                 .unwrap();
             let buf = terminal.backend().buffer();
-            let top_row: String = (0..area.width)
-                .map(|x| buf[(x, 1)].symbol())
-                .collect();
+            let top_row: String = (0..area.width).map(|x| buf[(x, 1)].symbol()).collect();
             assert!(
                 top_row.contains(badge),
                 "expected {badge} in title row: {top_row}"
@@ -782,7 +797,8 @@ mod tests {
         assert!(pending.cache_key.starts_with(&format!("{cache_key}#crop:")));
         assert_eq!(pending.protocol, proto);
 
-        ui.active_pixel_graphics = vec![(pending.cache_key.clone(), pending.rect, pending.protocol)];
+        ui.active_pixel_graphics =
+            vec![(pending.cache_key.clone(), pending.rect, pending.protocol)];
 
         let mut skipped_inside = 0usize;
         terminal
@@ -906,7 +922,10 @@ mod tests {
             }
 
             // ScrollBottom clamps in-place on draw
-            assert_eq!(overlay.handle(&Action::ScrollBottom), OverlayOutcome::Handled);
+            assert_eq!(
+                overlay.handle(&Action::ScrollBottom),
+                OverlayOutcome::Handled
+            );
             assert_eq!(overlay.scroll_y, u16::MAX);
             terminal
                 .draw(|frame| {
@@ -973,8 +992,14 @@ mod tests {
             (10, 20),
             TerminalImageProtocol::Sixel,
         );
-        assert_ne!(k1, k2, "different cell_px must produce different cache keys");
-        assert_ne!(k1, k3, "different zoom_pct must produce different cache keys");
+        assert_ne!(
+            k1, k2,
+            "different cell_px must produce different cache keys"
+        );
+        assert_ne!(
+            k1, k3,
+            "different zoom_pct must produce different cache keys"
+        );
         assert!(k1.contains("10x20"));
         assert!(k2.contains("16x32"));
         assert!(k3.contains("150%"));

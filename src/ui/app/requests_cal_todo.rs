@@ -227,7 +227,9 @@ impl AppState {
             "notStarted".to_string()
         };
         let list_id = task.list_id.clone();
-        let _ = self.storage.set_todo_task_completed_local(&task_id, completed);
+        let _ = self
+            .storage
+            .set_todo_task_completed_local(&task_id, completed);
         if ui.todo_hide_completed && completed {
             let vis = self.visible_todo_tasks(ui);
             if vis.is_empty() {
@@ -363,11 +365,7 @@ impl AppState {
         let Some(task_id) = self.active_todo_task_id.clone() else {
             return;
         };
-        let prev_task = self
-            .todo_tasks
-            .iter()
-            .find(|t| t.id == task_id)
-            .cloned();
+        let prev_task = self.todo_tasks.iter().find(|t| t.id == task_id).cloned();
         let list_id = prev_task
             .as_ref()
             .map(|t| t.list_id.clone())

@@ -70,7 +70,10 @@ impl GraphRecipient {
         if address.is_empty() {
             return None;
         }
-        let name = ea.name.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        let name = ea
+            .name
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         Some(EmailRecipient { name, address })
     }
 }
@@ -273,9 +276,7 @@ pub(crate) fn normalize_outlook_body(
     body: Option<&GraphOutlookBody>,
     preview: &str,
 ) -> (String, String) {
-    let raw_content = body
-        .and_then(|b| b.content.as_deref())
-        .unwrap_or("");
+    let raw_content = body.and_then(|b| b.content.as_deref()).unwrap_or("");
     let content_type = body
         .and_then(|b| b.content_type.as_deref())
         .unwrap_or("html");
@@ -580,9 +581,7 @@ impl GraphMailMessage {
 
         MailMessage {
             id: self.id,
-            internet_message_id: self
-                .internet_message_id
-                .filter(|s| !s.trim().is_empty()),
+            internet_message_id: self.internet_message_id.filter(|s| !s.trim().is_empty()),
             conversation_id: self.conversation_id.filter(|s| !s.trim().is_empty()),
             folder_id: self.parent_folder_id.filter(|s| !s.trim().is_empty()),
             subject: self.subject.unwrap_or_default(),
@@ -681,9 +680,7 @@ pub(crate) fn mail_list_first_page_url(folder_id: &str, top: usize, header_only:
             format!("/me/mailFolders/{}/messages", urlencoding::encode(&folder))
         }
     };
-    format!(
-        "{base_path}?$top={page_top}&$orderby=receivedDateTime desc&$select={select_fields}"
-    )
+    format!("{base_path}?$top={page_top}&$orderby=receivedDateTime desc&$select={select_fields}")
 }
 
 pub(crate) fn initial_mail_delta_url(folder_id: &str) -> String {
@@ -737,8 +734,7 @@ impl GraphClient {
     /// A `404` for a child listing is a legitimate absence (the parent was deleted mid-listing).
     pub async fn list_mail_folders_complete(&self) -> Result<(Vec<MailFolder>, bool)> {
         let mut complete = true;
-        let mut next_url =
-            Some("/me/mailFolders?$top=100&includeHiddenFolders=false".to_string());
+        let mut next_url = Some("/me/mailFolders?$top=100&includeHiddenFolders=false".to_string());
         let mut folders = Vec::new();
         let mut seen_ids = HashSet::new();
 
@@ -909,9 +905,9 @@ impl GraphClient {
                     stream::iter(frontier.iter().cloned())
                         .map(|parent_id| async move {
                             let url = format!(
-                                "/me/mailFolders/{}/childFolders?$top=100&includeHiddenFolders=false",
-                                urlencoding::encode(&parent_id)
-                            );
+                        "/me/mailFolders/{}/childFolders?$top=100&includeHiddenFolders=false",
+                        urlencoding::encode(&parent_id)
+                    );
                             let res = self.get_json::<GraphListPage<GraphMailFolder>>(&url).await;
                             (parent_id, res)
                         })
@@ -970,7 +966,10 @@ impl GraphClient {
             let Some(next_url) = page.next_link else {
                 return true;
             };
-            match self.get_json::<GraphListPage<GraphMailFolder>>(&next_url).await {
+            match self
+                .get_json::<GraphListPage<GraphMailFolder>>(&next_url)
+                .await
+            {
                 Ok(next_page) => page = next_page,
                 Err(_) => return false,
             }
@@ -1047,7 +1046,10 @@ impl GraphClient {
         };
         let (mut skip, mut url) = match start {
             Some((s, u)) => (s, u),
-            None => (0, mail_list_first_page_url(folder_id, page_size, header_only)),
+            None => (
+                0,
+                mail_list_first_page_url(folder_id, page_size, header_only),
+            ),
         };
         seen_urls.insert(canonical_pagination_key(&url).to_string());
         let mut pages = 0usize;
@@ -1090,9 +1092,7 @@ impl GraphClient {
                 }
             }
 
-            let next_trimmed = next
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty());
+            let next_trimmed = next.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
 
             if matched.len() == limit {
                 return match next_trimmed {
@@ -1269,7 +1269,10 @@ impl GraphClient {
     }
 
     /// Fetches full bodies and expanded attachments for multiple messages via `POST /$batch` (chunked by 20).
-    pub async fn batch_get_mail_messages(&self, message_ids: &[String]) -> Result<Vec<MailMessage>> {
+    pub async fn batch_get_mail_messages(
+        &self,
+        message_ids: &[String],
+    ) -> Result<Vec<MailMessage>> {
         let mut seen = std::collections::HashSet::new();
         let mut unique_ids = Vec::new();
         for id in message_ids {
@@ -1338,7 +1341,8 @@ impl GraphClient {
     /// Sends an email via `/me/sendMail` (or draft + chunked upload session when total attachments exceed 3 MiB
     /// or `draft_id` is set), supporting both file attachments and inline `cid:` images.
     pub async fn send_mail(&self, mail: &OutgoingMail) -> Result<()> {
-        let (staged, total_size, any_over_limit) = stage_file_attachments(&mail.attachments).await?;
+        let (staged, total_size, any_over_limit) =
+            stage_file_attachments(&mail.attachments).await?;
         let inline_total: u64 = mail
             .inline_images
             .iter()
@@ -1388,7 +1392,12 @@ impl GraphClient {
         }
 
         message["isDraft"] = serde_json::Value::Bool(true);
-        let draft_id = match mail.draft_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let draft_id = match mail
+            .draft_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             Some(existing_id) => {
                 let patch_path = format!("/me/messages/{}", urlencoding::encode(existing_id));
                 self.patch_json(&patch_path, &message).await?;
@@ -1432,7 +1441,8 @@ impl GraphClient {
         fetch_saved: bool,
         mut progress: impl FnMut(DraftSaveChange),
     ) -> Result<Option<MailMessage>> {
-        let (staged, total_size, any_over_limit) = stage_file_attachments(&mail.attachments).await?;
+        let (staged, total_size, any_over_limit) =
+            stage_file_attachments(&mail.attachments).await?;
         let original = if let Some(id) = mail.forward_of_id.as_deref() {
             Some((id, "createForward"))
         } else {
@@ -1749,11 +1759,13 @@ impl GraphClient {
     }
 
     pub async fn set_mail_read(&self, message_id: &str, is_read: bool) -> Result<()> {
-        self.update_mail_flags(message_id, Some(is_read), None).await
+        self.update_mail_flags(message_id, Some(is_read), None)
+            .await
     }
 
     pub async fn set_mail_flag(&self, message_id: &str, flagged: bool) -> Result<()> {
-        self.update_mail_flags(message_id, None, Some(flagged)).await
+        self.update_mail_flags(message_id, None, Some(flagged))
+            .await
     }
 
     /// Updates `isRead` and/or `flag.flagStatus` in a single Graph `PATCH /me/messages/{id}` request.
@@ -1769,16 +1781,14 @@ impl GraphClient {
         }
         if let Some(flag_val) = flagged {
             let status = if flag_val { "flagged" } else { "notFlagged" };
-            body.insert(
-                "flag".into(),
-                serde_json::json!({ "flagStatus": status }),
-            );
+            body.insert("flag".into(), serde_json::json!({ "flagStatus": status }));
         }
         if body.is_empty() {
             return Ok(());
         }
         let path = format!("/me/messages/{}", urlencoding::encode(message_id.trim()));
-        self.patch_json(&path, &serde_json::Value::Object(body)).await
+        self.patch_json(&path, &serde_json::Value::Object(body))
+            .await
     }
 
     /// Moves a mail message to `destination_folder_id` (supports well-known names such as
@@ -1886,9 +1896,12 @@ impl GraphClient {
         attachment: &MailAttachment,
         dest_dir: &Path,
     ) -> Result<DownloadedFile> {
-        tokio::fs::create_dir_all(dest_dir)
-            .await
-            .with_context(|| format!("Failed to create download directory: {}", dest_dir.display()))?;
+        tokio::fs::create_dir_all(dest_dir).await.with_context(|| {
+            format!(
+                "Failed to create download directory: {}",
+                dest_dir.display()
+            )
+        })?;
 
         let raw_name = if attachment.name.trim().is_empty() {
             format!("attachment_{}", attachment.id)
@@ -1912,7 +1925,9 @@ impl GraphClient {
             let bytes = decode_b64_whitespace_tolerant(b64)?;
             tokio::fs::write(&dest_path, &bytes)
                 .await
-                .with_context(|| format!("Failed to save mail attachment: {}", dest_path.display()))?;
+                .with_context(|| {
+                    format!("Failed to save mail attachment: {}", dest_path.display())
+                })?;
             bytes.len() as u64
         } else {
             let msg_enc = urlencoding::encode(message_id.trim());
@@ -1925,9 +1940,11 @@ impl GraphClient {
                     let (_name, _ct, bytes) = self
                         .fetch_mail_attachment_bytes(message_id, &attachment.id)
                         .await?;
-                    tokio::fs::write(&dest_path, &bytes).await.with_context(|| {
-                        format!("Failed to save mail attachment: {}", dest_path.display())
-                    })?;
+                    tokio::fs::write(&dest_path, &bytes)
+                        .await
+                        .with_context(|| {
+                            format!("Failed to save mail attachment: {}", dest_path.display())
+                        })?;
                     bytes.len() as u64
                 }
             }
@@ -1977,7 +1994,8 @@ impl GraphClient {
             content_id: None,
             content_bytes_b64: Some(BASE64_STANDARD.encode(&bytes)),
         };
-        self.download_mail_attachment(message_id, &att, dest_dir).await
+        self.download_mail_attachment(message_id, &att, dest_dir)
+            .await
     }
 
     /// Searches remote mailbox via `/me/messages?$search="..."` (or scoped to
@@ -2102,7 +2120,9 @@ fn decode_b64_whitespace_tolerant(b64: &str) -> Result<Vec<u8>> {
         .context("Failed to decode mail attachment base64 content")
 }
 
-async fn stage_file_attachments(paths: &[std::path::PathBuf]) -> Result<(Vec<StagedFile<'_>>, u64, bool)> {
+async fn stage_file_attachments(
+    paths: &[std::path::PathBuf],
+) -> Result<(Vec<StagedFile<'_>>, u64, bool)> {
     let mut staged = Vec::with_capacity(paths.len());
     let mut total_size: u64 = 0;
     let mut any_over_limit = false;
@@ -2291,7 +2311,9 @@ pub(crate) fn rewrite_inline_image_cids(
     html
 }
 
-fn build_inline_image_attachments_json(inline_images: &[InlineImageUpload]) -> Vec<serde_json::Value> {
+fn build_inline_image_attachments_json(
+    inline_images: &[InlineImageUpload],
+) -> Vec<serde_json::Value> {
     inline_images
         .iter()
         .map(|img| {
@@ -2738,7 +2760,10 @@ pub(crate) mod tests {
         assert!(page1[0].body_loaded);
         assert!(page1[0].flagged);
         assert!(page1[0].is_focused());
-        assert_eq!(page1[0].internet_message_id.as_deref(), Some("<m1@example.com>"));
+        assert_eq!(
+            page1[0].internet_message_id.as_deref(),
+            Some("<m1@example.com>")
+        );
         assert_eq!(page1[0].reply_to[0].address, "reply@example.com");
         assert!(page1[0].body_plain.contains("Hello World"));
         assert!(!page1[1].is_focused());
@@ -2751,7 +2776,8 @@ pub(crate) mod tests {
         assert!(!all_sent[0].body_loaded);
         assert_eq!(all_sent[2].body_plain, "Preview fallback");
 
-        let (upserted, removed, dlink) = client.delta_mail_messages("inbox", None, 25).await.unwrap();
+        let (upserted, removed, dlink) =
+            client.delta_mail_messages("inbox", None, 25).await.unwrap();
         assert_eq!(upserted.len(), 1);
         assert_eq!(upserted[0].id, "m-up");
         assert!(!upserted[0].body_loaded);
@@ -2763,7 +2789,10 @@ pub(crate) mod tests {
         assert_eq!(invite.attachments.len(), 1);
         assert!(invite.attachments[0].is_inline);
         assert_eq!(invite.attachments[0].content_id.as_deref(), Some("logo-1"));
-        assert_eq!(invite.attachments[0].content_bytes_b64.as_deref(), Some("aGVsbG8="));
+        assert_eq!(
+            invite.attachments[0].content_bytes_b64.as_deref(),
+            Some("aGVsbG8=")
+        );
         let mr = invite.meeting_request.unwrap();
         assert_eq!(mr.meeting_message_type.as_deref(), Some("meetingRequest"));
         assert_eq!(mr.event_id.as_deref(), Some("ev-123"));
@@ -2956,7 +2985,10 @@ pub(crate) mod tests {
                 "<p>See <img src=\"cid:img-cid-1@outlook\"></p>"
             );
             assert_eq!(p0["message"]["attachments"][0]["isInline"], true);
-            assert_eq!(p0["message"]["attachments"][0]["contentId"], "img-cid-1@outlook");
+            assert_eq!(
+                p0["message"]["attachments"][0]["contentId"],
+                "img-cid-1@outlook"
+            );
             assert_eq!(p0["message"]["attachments"][1]["contentType"], "text/plain");
         }
 
@@ -2983,7 +3015,10 @@ pub(crate) mod tests {
         let ranges = rec_check.chunk_ranges.lock().unwrap().clone();
         assert_eq!(ranges.len(), 2);
         assert_eq!(ranges[0], ("bytes 0-3276799/3600000".to_string(), false));
-        assert_eq!(ranges[1], ("bytes 3276800-3599999/3600000".to_string(), false));
+        assert_eq!(
+            ranges[1],
+            ("bytes 3276800-3599999/3600000".to_string(), false)
+        );
 
         // 3. save_draft creates and patches
         let d_new = client
@@ -3070,19 +3105,21 @@ pub(crate) mod tests {
             )
             .route(
                 "/v1.0/me/messages",
-                get(|headers: HeaderMap, Query(params): Query<HashMap<String, String>>| async move {
-                    assert_eq!(
-                        headers
-                            .get("consistencylevel")
-                            .and_then(|v| v.to_str().ok()),
-                        Some("eventual")
-                    );
-                    let search = params.get("$search").cloned().unwrap_or_default();
-                    assert!(search.contains("invoice"));
-                    Json(serde_json::json!({
-                        "value": [{ "id": "m-hit", "subject": "Invoice #1" }]
-                    }))
-                }),
+                get(
+                    |headers: HeaderMap, Query(params): Query<HashMap<String, String>>| async move {
+                        assert_eq!(
+                            headers
+                                .get("consistencylevel")
+                                .and_then(|v| v.to_str().ok()),
+                            Some("eventual")
+                        );
+                        let search = params.get("$search").cloned().unwrap_or_default();
+                        assert!(search.contains("invoice"));
+                        Json(serde_json::json!({
+                            "value": [{ "id": "m-hit", "subject": "Invoice #1" }]
+                        }))
+                    },
+                ),
             )
             .route(
                 "/v1.0/$batch",
@@ -3162,12 +3199,18 @@ pub(crate) mod tests {
         assert_eq!(dl_img.file_name, "inline-image-1.png");
         assert_eq!(std::fs::read(&dl_img.path).unwrap(), png_bytes);
 
-        let (name2, ct2, bytes2) = client.fetch_mail_attachment_bytes("m1", "a2").await.unwrap();
+        let (name2, ct2, bytes2) = client
+            .fetch_mail_attachment_bytes("m1", "a2")
+            .await
+            .unwrap();
         assert_eq!(name2, "raw.bin");
         assert_eq!(ct2, "application/octet-stream");
         assert_eq!(bytes2, vec![1, 2, 3]);
 
-        let hits = client.search_mail_remote("invoice \"2026\"", 10).await.unwrap();
+        let hits = client
+            .search_mail_remote("invoice \"2026\"", 10)
+            .await
+            .unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].id, "m-hit");
 
@@ -3312,19 +3355,43 @@ pub(crate) mod tests {
 
         let client = test_graph_client(&format!("http://{addr}/v1.0"));
         let (folders, complete) = client.list_mail_folders_complete().await.unwrap();
-        assert!(complete, "every child listing answered 200, so the tree is complete");
+        assert!(
+            complete,
+            "every child listing answered 200, so the tree is complete"
+        );
 
         let by_id: HashMap<String, MailFolder> =
             folders.into_iter().map(|f| (f.id.clone(), f)).collect();
         assert_eq!(by_id["f-inbox"].well_known_name.as_deref(), Some("inbox"));
-        assert_eq!(by_id["f-sent"].well_known_name.as_deref(), Some("sentitems"));
+        assert_eq!(
+            by_id["f-sent"].well_known_name.as_deref(),
+            Some("sentitems")
+        );
         assert_eq!(by_id["f-drafts"].well_known_name.as_deref(), Some("drafts"));
-        assert_eq!(by_id["f-deleted"].well_known_name.as_deref(), Some("deleteditems"));
-        assert_eq!(by_id["f-junk"].well_known_name.as_deref(), Some("junkemail"));
-        assert_eq!(by_id["f-archive"].well_known_name.as_deref(), Some("archive"));
-        assert_eq!(by_id["f-projects"].parent_folder_id.as_deref(), Some("f-inbox"));
-        assert_eq!(by_id["f-2026"].parent_folder_id.as_deref(), Some("f-projects"));
-        assert_eq!(by_id["f-2026-p2"].parent_folder_id.as_deref(), Some("f-projects"));
+        assert_eq!(
+            by_id["f-deleted"].well_known_name.as_deref(),
+            Some("deleteditems")
+        );
+        assert_eq!(
+            by_id["f-junk"].well_known_name.as_deref(),
+            Some("junkemail")
+        );
+        assert_eq!(
+            by_id["f-archive"].well_known_name.as_deref(),
+            Some("archive")
+        );
+        assert_eq!(
+            by_id["f-projects"].parent_folder_id.as_deref(),
+            Some("f-inbox")
+        );
+        assert_eq!(
+            by_id["f-2026"].parent_folder_id.as_deref(),
+            Some("f-projects")
+        );
+        assert_eq!(
+            by_id["f-2026-p2"].parent_folder_id.as_deref(),
+            Some("f-projects")
+        );
         assert_eq!(by_id.len(), 9);
 
         let delta_err = client
@@ -3437,9 +3504,15 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn test_list_mail_folders_complete_flags_throttled_child_listing_as_partial() {
         let (folders, complete) = folder_tree_listing_with_fault("throttled").await;
-        assert!(!complete, "a 429 child sub-response must mark the tree partial");
+        assert!(
+            !complete,
+            "a 429 child sub-response must mark the tree partial"
+        );
         // The siblings that did answer are still returned so they can be merged into the cache.
-        assert_eq!(folder_ids(&folders), ["f-a", "f-b", "f-b-1", "f-in-1", "f-inbox"]);
+        assert_eq!(
+            folder_ids(&folders),
+            ["f-a", "f-b", "f-b-1", "f-in-1", "f-inbox"]
+        );
     }
 
     #[tokio::test]
@@ -3447,13 +3520,19 @@ pub(crate) mod tests {
         // 404 means the parent vanished between the two calls: there is nothing left to list under it.
         let (folders, complete) = folder_tree_listing_with_fault("gone").await;
         assert!(complete);
-        assert_eq!(folder_ids(&folders), ["f-a", "f-b", "f-b-1", "f-in-1", "f-inbox"]);
+        assert_eq!(
+            folder_ids(&folders),
+            ["f-a", "f-b", "f-b-1", "f-in-1", "f-inbox"]
+        );
     }
 
     #[tokio::test]
     async fn test_list_mail_folders_complete_flags_failed_child_next_page_as_partial() {
         let (folders, complete) = folder_tree_listing_with_fault("nextfail").await;
-        assert!(!complete, "a failed @odata.nextLink page must mark the tree partial");
+        assert!(
+            !complete,
+            "a failed @odata.nextLink page must mark the tree partial"
+        );
         assert_eq!(
             folder_ids(&folders),
             ["f-a", "f-a-1", "f-b", "f-b-1", "f-in-1", "f-inbox"]
@@ -3552,8 +3631,10 @@ pub(crate) mod tests {
             "<html><body dir=\"ltr\"><p>Updated reply</p><div id=\"divRplyFwdMsg\"><p>Original</p></div></body></html>"
         );
 
-        let (out_c, preserved_c) =
-            splice_draft_body_preserving_quote("<p>Plain standalone draft</p>", "<p>Replacement</p>");
+        let (out_c, preserved_c) = splice_draft_body_preserving_quote(
+            "<p>Plain standalone draft</p>",
+            "<p>Replacement</p>",
+        );
         assert!(!preserved_c);
         assert_eq!(out_c, "<p>Replacement</p>");
     }
@@ -3577,7 +3658,10 @@ pub(crate) mod tests {
         .unwrap();
         let msg = raw_distinct.into_mail_message(true);
         assert_eq!(msg.categories, vec!["Executive", "Q4"]);
-        let sender = msg.sender.as_ref().expect("distinct sender must be preserved");
+        let sender = msg
+            .sender
+            .as_ref()
+            .expect("distinct sender must be preserved");
         assert_eq!(sender.address, "cos@contoso.com");
         assert_eq!(sender.name.as_deref(), Some("Chief of Staff"));
 
@@ -3595,8 +3679,14 @@ pub(crate) mod tests {
         assert!(msg_same.sender.is_none());
         assert!(msg_same.categories.is_empty());
         let val = serde_json::to_value(&msg_same).unwrap();
-        assert!(val.get("sender").is_none(), "None sender skipped on serialize");
-        assert!(val.get("categories").is_none(), "empty categories skipped on serialize");
+        assert!(
+            val.get("sender").is_none(),
+            "None sender skipped on serialize"
+        );
+        assert!(
+            val.get("categories").is_none(),
+            "empty categories skipped on serialize"
+        );
     }
 
     #[tokio::test]

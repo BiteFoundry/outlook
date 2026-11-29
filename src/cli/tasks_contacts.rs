@@ -192,8 +192,7 @@ pub(super) async fn cmd_todo_tasks(
         if let Ok(storage) = open_storage_only(cfg) {
             if let Ok(resolved) = resolver::resolve_todo_list_cached(&storage, list) {
                 let cursor_key = format!("cli:todo_tasks:{}", resolved.id);
-                if cached || daemon_warm || is_cursor_fresh(&storage, &[cursor_key.as_str()], ttl)
-                {
+                if cached || daemon_warm || is_cursor_fresh(&storage, &[cursor_key.as_str()], ttl) {
                     let mut tasks =
                         storage.list_todo_tasks(Some(&resolved.id), include_completed)?;
                     if !tasks.is_empty() {

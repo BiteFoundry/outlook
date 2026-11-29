@@ -25,13 +25,7 @@ use anyhow::Result;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, BufReader};
 
-use crate::{
-    cli,
-    config::AppConfig,
-    graph::GraphClient,
-    resolver,
-    storage::Storage,
-};
+use crate::{cli, config::AppConfig, graph::GraphClient, resolver, storage::Storage};
 
 use args::{format_error, Args};
 
@@ -133,9 +127,11 @@ async fn resolve_mail_folder_mcp(
 ) -> Result<crate::models::MailFolder, String> {
     if offline {
         let q = folder_query.to_string();
-        return with_storage(storage, move |s| resolver::resolve_mail_folder_cached(s, &q))
-            .await
-            .map_err(format_error);
+        return with_storage(storage, move |s| {
+            resolver::resolve_mail_folder_cached(s, &q)
+        })
+        .await
+        .map_err(format_error);
     }
     map_graph_result(
         graph,
@@ -177,7 +173,8 @@ pub async fn run(config: AppConfig, graph: GraphClient, storage: Storage) -> Res
         tokio::spawn(async move {
             match bg_graph.list_mail_folders().await {
                 Ok(folders) => {
-                    let _ = with_storage(&bg_storage, move |s| s.upsert_mail_folders(&folders)).await;
+                    let _ =
+                        with_storage(&bg_storage, move |s| s.upsert_mail_folders(&folders)).await;
                 }
                 Err(err) => {
                     eprintln!(
@@ -305,7 +302,9 @@ async fn call_tool(
         "update_task" => workspace::handle_update_task(graph, storage, args).await,
         "update_message" => mail::handle_update_message(graph, storage, args).await,
         "delete_message" => mail::handle_delete_message(graph, storage, args).await,
-        "download_attachment" => mail::handle_download_attachment(config, graph, storage, args).await,
+        "download_attachment" => {
+            mail::handle_download_attachment(config, graph, storage, args).await
+        }
         "search_mail" => mail::handle_search_mail(graph, storage, args).await,
         "list_events" => calendar::handle_list_events(graph, storage, args).await,
         "get_event" => calendar::handle_get_event(graph, storage, args).await,

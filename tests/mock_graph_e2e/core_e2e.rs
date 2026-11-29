@@ -1,22 +1,28 @@
-use std::sync::{atomic::Ordering, Arc, RwLock};
 use axum::{extract::State, http::header, routing::get, Json, Router};
-use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
-use tokio::net::TcpListener;
 use outlook_cli::{
     auth::{AuthManager, StoredTokens},
     config::ImageProtocolPreference,
     graph::GraphClient,
-    img_preview,
-    mcp,
-    models::{CalendarEvent, EventRsvpAction, InlineImageUpload, MailMessage, OutgoingEvent, OutgoingMail, OutgoingTodoTask, RichBlock, SyncCursor, TodoTask},
+    img_preview, mcp,
+    models::{
+        CalendarEvent, EventRsvpAction, InlineImageUpload, MailMessage, OutgoingEvent,
+        OutgoingMail, OutgoingTodoTask, RichBlock, SyncCursor, TodoTask,
+    },
     parser,
     serve::{self, ServeOptions},
     storage::Storage,
     sync,
-    ui::{action::{self, Action}, app::{AppState as UiAppState, UiState}, overlays::{image_preview::ImagePreviewOverlay, Overlay, OverlayKind}},
+    ui::{
+        action::{self, Action},
+        app::{AppState as UiAppState, UiState},
+        overlays::{image_preview::ImagePreviewOverlay, Overlay, OverlayKind},
+    },
     updater,
 };
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::sync::{atomic::Ordering, Arc, RwLock};
+use tokio::net::TcpListener;
 
 use crate::server::*;
 
@@ -152,8 +158,12 @@ async fn e2e_mock_graph_auth_shared_m365_mail_delta_and_cid_sixel_preview() {
 
     let folders = graph.list_mail_folders().await.expect("list_mail_folders");
     assert_eq!(folders.len(), 4);
-    assert!(folders.iter().any(|f| f.well_known_name.as_deref() == Some("inbox")));
-    assert!(folders.iter().any(|f| f.well_known_name.as_deref() == Some("archive")));
+    assert!(folders
+        .iter()
+        .any(|f| f.well_known_name.as_deref() == Some("inbox")));
+    assert!(folders
+        .iter()
+        .any(|f| f.well_known_name.as_deref() == Some("archive")));
     storage.upsert_mail_folders(&folders).unwrap();
 
     let header_msgs = graph
@@ -186,10 +196,7 @@ async fn e2e_mock_graph_auth_shared_m365_mail_delta_and_cid_sixel_preview() {
         .upsert_mail_messages(std::slice::from_ref(&hydrated))
         .unwrap();
 
-    let blocks = parser::html_in::parse_message_blocks(
-        &hydrated.body_html,
-        &hydrated.attachments,
-    );
+    let blocks = parser::html_in::parse_message_blocks(&hydrated.body_html, &hydrated.attachments);
     let plain = parser::html_in::blocks_to_plain(&blocks);
     assert!(!plain.contains("secret-noise"));
     assert!(!plain.contains("#ff0000"));
@@ -322,7 +329,14 @@ async fn e2e_mock_graph_auth_shared_m365_mail_delta_and_cid_sixel_preview() {
     let (event_tx, _event_rx) = tokio::sync::mpsc::unbounded_channel();
     let sync_ctl = sync::spawn_sync_engine(cfg.clone(), graph.clone(), storage.clone(), event_tx);
     let (ui_tx, mut ui_rx) = tokio::sync::mpsc::unbounded_channel();
-    let mut ui_app = UiAppState::new(cfg.clone(), auth.clone(), graph.clone(), storage.clone(), sync_ctl, ui_tx);
+    let mut ui_app = UiAppState::new(
+        cfg.clone(),
+        auth.clone(),
+        graph.clone(),
+        storage.clone(),
+        sync_ctl,
+        ui_tx,
+    );
     ui_app.mail_messages = vec![stored_hydrated.clone()];
     ui_app.active_mail_id = Some(stored_hydrated.id.clone());
     let mut ui_state = UiState::from_config(&cfg);
@@ -338,11 +352,8 @@ async fn e2e_mock_graph_auth_shared_m365_mail_delta_and_cid_sixel_preview() {
     let mut decoded_ok = false;
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
     while tokio::time::Instant::now() < deadline {
-        if let Ok(Some(msg)) = tokio::time::timeout(
-            std::time::Duration::from_millis(250),
-            ui_rx.recv(),
-        )
-        .await
+        if let Ok(Some(msg)) =
+            tokio::time::timeout(std::time::Duration::from_millis(250), ui_rx.recv()).await
         {
             ui_app.handle_ui_msg(&mut ui_state, msg);
             if let Some(Overlay::ImagePreview(ref ov)) = ui_state.overlays.last() {
@@ -368,7 +379,10 @@ async fn e2e_mock_graph_auth_shared_m365_mail_delta_and_cid_sixel_preview() {
             }
         }
     }
-    assert!(decoded_ok, "ImagePreviewOverlay must decode inline cid image");
+    assert!(
+        decoded_ok,
+        "ImagePreviewOverlay must decode inline cid image"
+    );
     assert_eq!(
         state.attachment_fetch_calls.load(Ordering::SeqCst),
         calls_before_overlay,
@@ -420,7 +434,9 @@ async fn e2e_mock_graph_auth_shared_m365_mail_delta_and_cid_sixel_preview() {
     graph.set_mail_read("msg-html-cid", false).await.unwrap();
     storage.set_mail_read_local("msg-html-cid", false).unwrap();
     graph.set_mail_flag("msg-html-cid", true).await.unwrap();
-    storage.set_mail_flagged_local("msg-html-cid", true).unwrap();
+    storage
+        .set_mail_flagged_local("msg-html-cid", true)
+        .unwrap();
 
     let moved = graph
         .move_mail_message("msg-html-cid", "archive")
@@ -505,7 +521,11 @@ async fn e2e_mock_graph_calendar_rsvp_contacts_and_todo() {
     );
 
     graph
-        .respond_calendar_event("evt-existing-1", EventRsvpAction::Accept, Some("See you there"))
+        .respond_calendar_event(
+            "evt-existing-1",
+            EventRsvpAction::Accept,
+            Some("See you there"),
+        )
         .await
         .unwrap();
     storage
@@ -568,9 +588,17 @@ async fn e2e_mock_graph_calendar_rsvp_contacts_and_todo() {
         .search_contacts_and_directory("contoso.com", 20)
         .await
         .expect("search_contacts_and_directory");
-    assert_eq!(merged_contacts.len(), 2, "bob@contoso.com should be deduplicated");
-    assert!(merged_contacts.iter().any(|c| c.display_name == "Bob Reviewer" && c.source == "contact"));
-    assert!(merged_contacts.iter().any(|c| c.display_name == "Carol Organizer" && c.source == "directory"));
+    assert_eq!(
+        merged_contacts.len(),
+        2,
+        "bob@contoso.com should be deduplicated"
+    );
+    assert!(merged_contacts
+        .iter()
+        .any(|c| c.display_name == "Bob Reviewer" && c.source == "contact"));
+    assert!(merged_contacts
+        .iter()
+        .any(|c| c.display_name == "Carol Organizer" && c.source == "directory"));
     storage.upsert_contacts(&merged_contacts).unwrap();
     assert_eq!(storage.list_contacts(Some("carol"), 10).unwrap().len(), 1);
 
@@ -728,7 +756,9 @@ async fn e2e_agent_surfaces_http_openapi_mcp_and_self_updater() {
     assert_eq!(folders_json["folders"].as_array().unwrap().len(), 4);
 
     let msgs_json: Value = http
-        .get(format!("{api_base}/v1/mail/messages?folder=inbox&offline=true"))
+        .get(format!(
+            "{api_base}/v1/mail/messages?folder=inbox&offline=true"
+        ))
         .send()
         .await
         .unwrap()
@@ -746,7 +776,10 @@ async fn e2e_agent_surfaces_http_openapi_mcp_and_self_updater() {
         .await
         .unwrap();
     assert_eq!(events_json["events"].as_array().unwrap().len(), 1);
-    assert_eq!(events_json["events"][0]["start_iso"], "2026-11-19T10:00:00Z");
+    assert_eq!(
+        events_json["events"][0]["start_iso"],
+        "2026-11-19T10:00:00Z"
+    );
     assert_eq!(events_json["events"][0]["end_iso"], "2026-11-19T10:30:00Z");
 
     let tasks_json: Value = http
@@ -795,7 +828,10 @@ async fn e2e_agent_surfaces_http_openapi_mcp_and_self_updater() {
     .await
     .unwrap();
     assert_eq!(init_resp["result"]["serverInfo"]["name"], "outlook");
-    assert_eq!(init_resp["result"]["serverInfo"]["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        init_resp["result"]["serverInfo"]["version"],
+        env!("CARGO_PKG_VERSION")
+    );
 
     assert!(mcp::handle_rpc_line(
         &cfg,
@@ -958,7 +994,10 @@ async fn e2e_agent_surfaces_http_openapi_mcp_and_self_updater() {
     assert!(check_res.update_available);
     assert!(!check_res.updated);
     assert_eq!(check_res.latest_version, version);
-    assert_eq!(check_res.asset_name.as_deref(), Some(versioned_asset.as_str()));
+    assert_eq!(
+        check_res.asset_name.as_deref(),
+        Some(versioned_asset.as_str())
+    );
     gh_check_server.abort();
 
     // 4b. Mandatory SHA256SUMS.txt verification (missing -> bad hash -> valid hash)
@@ -1030,7 +1069,10 @@ async fn e2e_agent_surfaces_http_openapi_mcp_and_self_updater() {
     .await
     .unwrap_err();
     assert!(err_missing.to_string().contains("SHA256SUMS.txt"));
-    assert_eq!(std::fs::read(&fake_exe).unwrap(), b"OLD-OUTLOOK-0.1.0-BINARY");
+    assert_eq!(
+        std::fs::read(&fake_exe).unwrap(),
+        b"OLD-OUTLOOK-0.1.0-BINARY"
+    );
 
     // Mismatched SHA256SUMS.txt -> refused before replacing fake_exe
     *gh_state.sums_text.write().unwrap() = Some(format!(
@@ -1047,7 +1089,10 @@ async fn e2e_agent_surfaces_http_openapi_mcp_and_self_updater() {
     .await
     .unwrap_err();
     assert!(format!("{err_bad_hash:#}").contains("SHA-256"));
-    assert_eq!(std::fs::read(&fake_exe).unwrap(), b"OLD-OUTLOOK-0.1.0-BINARY");
+    assert_eq!(
+        std::fs::read(&fake_exe).unwrap(),
+        b"OLD-OUTLOOK-0.1.0-BINARY"
+    );
 
     // Valid SHA256SUMS.txt -> applied cleanly
     *gh_state.sums_text.write().unwrap() = Some(format!("{valid_digest}  {raw_bin_asset}\n"));

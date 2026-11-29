@@ -1,4 +1,3 @@
-use std::sync::{atomic::{AtomicUsize, Ordering}, Arc, RwLock};
 use axum::{
     extract::{Path, RawQuery},
     http::StatusCode,
@@ -7,13 +6,17 @@ use axum::{
     Json, Router,
 };
 use base64::{engine::general_purpose::STANDARD as B64_STANDARD, Engine as _};
-use serde_json::{json, Value};
-use tokio::net::TcpListener;
 use outlook_cli::{
     auth::{AuthManager, StoredTokens},
     graph::GraphClient,
     storage::Storage,
 };
+use serde_json::{json, Value};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, RwLock,
+};
+use tokio::net::TcpListener;
 
 use crate::server::*;
 
@@ -155,7 +158,11 @@ async fn plan_outlook_cursor_rejects_changed_folder_or_filter() {
 
     // Acquire c: cursor and g: cursor
     let c_p1 = run_outlook_cli(&dir, &base_url, &token, &["mail", "--json", "--limit", "2"]);
-    assert!(c_p1.status.success(), "{}", String::from_utf8_lossy(&c_p1.stderr));
+    assert!(
+        c_p1.status.success(),
+        "{}",
+        String::from_utf8_lossy(&c_p1.stderr)
+    );
     let c_v1: Value = serde_json::from_slice(&c_p1.stdout).unwrap();
     let c_cur = c_v1["next_cursor"].as_str().unwrap().to_string();
     assert!(c_cur.starts_with("c:"));
@@ -172,7 +179,11 @@ async fn plan_outlook_cursor_rejects_changed_folder_or_filter() {
         &token,
         &["mail", "--unread", "--limit", "5", "--refresh", "--json"],
     );
-    assert!(g_p1.status.success(), "{}", String::from_utf8_lossy(&g_p1.stderr));
+    assert!(
+        g_p1.status.success(),
+        "{}",
+        String::from_utf8_lossy(&g_p1.stderr)
+    );
     let g_v1: Value = serde_json::from_slice(&g_p1.stdout).unwrap();
     let g_cur = g_v1["next_cursor"].as_str().unwrap().to_string();
     assert!(g_cur.starts_with("g:"));
@@ -189,10 +200,24 @@ async fn plan_outlook_cursor_rejects_changed_folder_or_filter() {
 
     // 1..5 CLI mismatches
     let cli_bad_cases: Vec<Vec<&str>> = vec![
-        vec!["mail", "--folder", "Sprint", "--json", "--limit", "2", "--cursor", &c_cur],
-        vec!["mail", "--unread", "--json", "--limit", "2", "--cursor", &c_cur],
-        vec!["mail", "--folder", "Sprint", "--unread", "--json", "--limit", "5", "--cursor", &g_cur],
-        vec!["mail", "--flagged", "--json", "--limit", "5", "--cursor", &g_cur],
+        vec![
+            "mail", "--folder", "Sprint", "--json", "--limit", "2", "--cursor", &c_cur,
+        ],
+        vec![
+            "mail", "--unread", "--json", "--limit", "2", "--cursor", &c_cur,
+        ],
+        vec![
+            "mail", "--folder", "Sprint", "--unread", "--json", "--limit", "5", "--cursor", &g_cur,
+        ],
+        vec![
+            "mail",
+            "--flagged",
+            "--json",
+            "--limit",
+            "5",
+            "--cursor",
+            &g_cur,
+        ],
         vec!["mail", "--json", "--limit", "5", "--cursor", &g_cur],
     ];
     for args in cli_bad_cases {
@@ -234,7 +259,11 @@ async fn plan_outlook_cursor_rejects_changed_folder_or_filter() {
         &token,
         &["mail", "--json", "--limit", "2", "--cursor", &c_cur],
     );
-    assert!(c_p2.status.success(), "{}", String::from_utf8_lossy(&c_p2.stderr));
+    assert!(
+        c_p2.status.success(),
+        "{}",
+        String::from_utf8_lossy(&c_p2.stderr)
+    );
     let c_v2: Value = serde_json::from_slice(&c_p2.stdout).unwrap();
     let c_ids2: Vec<String> = c_v2["messages"]
         .as_array()
@@ -249,9 +278,15 @@ async fn plan_outlook_cursor_rejects_changed_folder_or_filter() {
         &dir,
         &base_url,
         &token,
-        &["mail", "--unread", "--limit", "5", "--json", "--cursor", &g_cur],
+        &[
+            "mail", "--unread", "--limit", "5", "--json", "--cursor", &g_cur,
+        ],
     );
-    assert!(g_p2.status.success(), "{}", String::from_utf8_lossy(&g_p2.stderr));
+    assert!(
+        g_p2.status.success(),
+        "{}",
+        String::from_utf8_lossy(&g_p2.stderr)
+    );
     let g_v2: Value = serde_json::from_slice(&g_p2.stdout).unwrap();
     let g_ids2: Vec<String> = g_v2["messages"]
         .as_array()
@@ -259,7 +294,10 @@ async fn plan_outlook_cursor_rejects_changed_folder_or_filter() {
         .iter()
         .map(|m| m["id"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(g_ids2, vec!["inb-005", "inb-006", "inb-007", "inb-008", "inb-009"]);
+    assert_eq!(
+        g_ids2,
+        vec!["inb-005", "inb-006", "inb-007", "inb-008", "inb-009"]
+    );
     assert!(g_ids2.iter().all(|id| !g_ids1.contains(id)));
 
     server.abort();
@@ -387,7 +425,11 @@ async fn plan_outlook_cursor_rejects_changed_query_or_operation() {
         &token,
         &["search", "alpha", "--remote", "--limit", "50", "--json"],
     );
-    assert!(s1.status.success(), "{}", String::from_utf8_lossy(&s1.stderr));
+    assert!(
+        s1.status.success(),
+        "{}",
+        String::from_utf8_lossy(&s1.stderr)
+    );
     let s1_val: Value = serde_json::from_slice(&s1.stdout).unwrap();
     let search_cur = s1_val["next_cursor"].as_str().unwrap().to_string();
 
@@ -407,8 +449,26 @@ async fn plan_outlook_cursor_rejects_changed_query_or_operation() {
 
     // 1..4 CLI mismatches
     let bad_cli: Vec<Vec<&str>> = vec![
-        vec!["search", "beta", "--remote", "--limit", "50", "--json", "--cursor", &search_cur],
-        vec!["search", "ALPHA", "--remote", "--limit", "50", "--json", "--cursor", &search_cur],
+        vec![
+            "search",
+            "beta",
+            "--remote",
+            "--limit",
+            "50",
+            "--json",
+            "--cursor",
+            &search_cur,
+        ],
+        vec![
+            "search",
+            "ALPHA",
+            "--remote",
+            "--limit",
+            "50",
+            "--json",
+            "--cursor",
+            &search_cur,
+        ],
         vec!["mail", "--json", "--cursor", &search_cur],
         vec!["task-lists", "--json", "--cursor", &folders_cur],
         vec!["folders", "--json", "--cursor", &lists_cur],
@@ -451,9 +511,22 @@ async fn plan_outlook_cursor_rejects_changed_query_or_operation() {
         &dir,
         &base_url,
         &token,
-        &["search", " alpha ", "--remote", "--limit", "20", "--json", "--cursor", &search_cur],
+        &[
+            "search",
+            " alpha ",
+            "--remote",
+            "--limit",
+            "20",
+            "--json",
+            "--cursor",
+            &search_cur,
+        ],
     );
-    assert!(s2_cli.status.success(), "{}", String::from_utf8_lossy(&s2_cli.stderr));
+    assert!(
+        s2_cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&s2_cli.stderr)
+    );
     let s2_cli_val: Value = serde_json::from_slice(&s2_cli.stdout).unwrap();
     assert_eq!(s2_cli_val["returned"], 20);
     assert_eq!(s2_cli_val["remote"][0]["id"], "alpha-050");
@@ -554,7 +627,11 @@ async fn plan_outlook_lim_filter_scan_stops_at_page_cap() {
         &token,
         &["mail", "--unread", "--limit", "5", "--refresh", "--json"],
     );
-    assert!(p1.status.success(), "{}", String::from_utf8_lossy(&p1.stderr));
+    assert!(
+        p1.status.success(),
+        "{}",
+        String::from_utf8_lossy(&p1.stderr)
+    );
     let v1: Value = serde_json::from_slice(&p1.stdout).unwrap();
     assert_eq!(msg_page_calls.load(Ordering::SeqCst), 20);
     assert_eq!(v1["messages"], json!([]));
@@ -571,9 +648,15 @@ async fn plan_outlook_lim_filter_scan_stops_at_page_cap() {
         &dir,
         &base_url,
         &token,
-        &["mail", "--unread", "--limit", "5", "--json", "--cursor", &cur],
+        &[
+            "mail", "--unread", "--limit", "5", "--json", "--cursor", &cur,
+        ],
     );
-    assert!(p2.status.success(), "{}", String::from_utf8_lossy(&p2.stderr));
+    assert!(
+        p2.status.success(),
+        "{}",
+        String::from_utf8_lossy(&p2.stderr)
+    );
     let v2: Value = serde_json::from_slice(&p2.stdout).unwrap();
     assert_eq!(v2["returned"], 1);
     assert_eq!(v2["messages"][0]["id"], "scan-0600");
@@ -644,7 +727,11 @@ async fn plan_outlook_lim_folders_and_task_lists_page() {
             args.push(c);
         }
         let out = run_outlook_cli(&dir, &base_url, &token, &args);
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let v: Value = serde_json::from_slice(&out.stdout).unwrap();
         let items = v["folders"].as_array().unwrap();
         page_lens.push(items.len());
@@ -665,7 +752,12 @@ async fn plan_outlook_lim_folders_and_task_lists_page() {
     assert_eq!(page_lens, vec![50, 50, 20]);
     assert_eq!(folder_ids.len(), 120);
 
-    let f_all = run_outlook_cli(&dir, &base_url, &token, &["folders", "--json", "--limit", "1000"]);
+    let f_all = run_outlook_cli(
+        &dir,
+        &base_url,
+        &token,
+        &["folders", "--json", "--limit", "1000"],
+    );
     assert!(f_all.status.success());
     let f_all_val: Value = serde_json::from_slice(&f_all.stdout).unwrap();
     assert_eq!(f_all_val["returned"], 120);
@@ -686,7 +778,11 @@ async fn plan_outlook_lim_folders_and_task_lists_page() {
             args.push(c);
         }
         let out = run_outlook_cli(&dir, &base_url, &token, &args);
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let v: Value = serde_json::from_slice(&out.stdout).unwrap();
         let items = v["lists"].as_array().unwrap();
         list_lens.push(items.len());
@@ -767,7 +863,10 @@ async fn plan_outlook_lim_folders_and_task_lists_page() {
     )
     .await;
     assert!(err_cr);
-    assert_eq!(msg_cr.as_str(), Some("cursor cannot be combined with refresh"));
+    assert_eq!(
+        msg_cr.as_str(),
+        Some("cursor cannot be combined with refresh")
+    );
 
     server.abort();
 }
@@ -858,7 +957,11 @@ async fn plan_outlook_09_10_truncation_is_disclosed() {
             "--json",
         ],
     );
-    assert!(cal2.status.success(), "{}", String::from_utf8_lossy(&cal2.stderr));
+    assert!(
+        cal2.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cal2.stderr)
+    );
     let cal2_v: Value = serde_json::from_slice(&cal2.stdout).unwrap();
     assert_eq!(cal2_v["returned"], 2);
     assert_eq!(cal2_v["has_more"], true);
@@ -934,8 +1037,17 @@ async fn plan_outlook_09_10_truncation_is_disclosed() {
     assert_eq!(cal_off3_v["has_more"], false);
 
     // Tasks online limit 2 -> has_more true, limit 5 -> has_more false
-    let t2 = run_outlook_cli(&dir, &base_url, &token, &["tasks", "--limit", "2", "--json"]);
-    assert!(t2.status.success(), "{}", String::from_utf8_lossy(&t2.stderr));
+    let t2 = run_outlook_cli(
+        &dir,
+        &base_url,
+        &token,
+        &["tasks", "--limit", "2", "--json"],
+    );
+    assert!(
+        t2.status.success(),
+        "{}",
+        String::from_utf8_lossy(&t2.stderr)
+    );
     let t2_v: Value = serde_json::from_slice(&t2.stdout).unwrap();
     assert_eq!(t2_v["returned"], 2);
     assert_eq!(t2_v["has_more"], true);
@@ -947,7 +1059,11 @@ async fn plan_outlook_09_10_truncation_is_disclosed() {
         &token,
         &["tasks", "--limit", "5", "--refresh", "--json"],
     );
-    assert!(t5.status.success(), "{}", String::from_utf8_lossy(&t5.stderr));
+    assert!(
+        t5.status.success(),
+        "{}",
+        String::from_utf8_lossy(&t5.stderr)
+    );
     let t5_v: Value = serde_json::from_slice(&t5.stdout).unwrap();
     assert_eq!(t5_v["returned"], 5);
     assert_eq!(t5_v["has_more"], false);
@@ -1056,7 +1172,12 @@ async fn plan_outlook_11_directory_failure_keeps_personal_results() {
 
     // 200 OK
     users_status.store(200, Ordering::SeqCst);
-    let out_200 = run_outlook_cli(&dir, &base_url, &token, &["contacts", "--query", "Bob", "--json"]);
+    let out_200 = run_outlook_cli(
+        &dir,
+        &base_url,
+        &token,
+        &["contacts", "--query", "Bob", "--json"],
+    );
     assert!(out_200.status.success());
     let v_200: Value = serde_json::from_slice(&out_200.stdout).unwrap();
     assert_eq!(v_200["directory"]["status"], "ok");
@@ -1065,14 +1186,21 @@ async fn plan_outlook_11_directory_failure_keeps_personal_results() {
 
     // 403 Forbidden (CLI JSON, CLI text, MCP)
     users_status.store(403, Ordering::SeqCst);
-    let out_403 = run_outlook_cli(&dir, &base_url, &token, &["contacts", "--query", "Bob", "--json"]);
+    let out_403 = run_outlook_cli(
+        &dir,
+        &base_url,
+        &token,
+        &["contacts", "--query", "Bob", "--json"],
+    );
     assert!(out_403.status.success());
     assert!(out_403.stderr.is_empty());
     let v_403: Value = serde_json::from_slice(&out_403.stdout).unwrap();
     assert_eq!(v_403["contacts"].as_array().unwrap().len(), 1);
     assert_eq!(v_403["contacts"][0]["display_name"], "Bob Reviewer");
     assert_eq!(v_403["directory"]["status"], "forbidden");
-    assert!(v_403["directory"]["error"].as_str().is_some_and(|s| !s.is_empty()));
+    assert!(v_403["directory"]["error"]
+        .as_str()
+        .is_some_and(|s| !s.is_empty()));
 
     let out_403_txt = run_outlook_cli(&dir, &base_url, &token, &["contacts", "--query", "Bob"]);
     assert!(out_403_txt.status.success());
@@ -1095,12 +1223,19 @@ async fn plan_outlook_11_directory_failure_keeps_personal_results() {
 
     // 500 Internal Server Error (CLI JSON, CLI text, MCP)
     users_status.store(500, Ordering::SeqCst);
-    let out_500 = run_outlook_cli(&dir, &base_url, &token, &["contacts", "--query", "Bob", "--json"]);
+    let out_500 = run_outlook_cli(
+        &dir,
+        &base_url,
+        &token,
+        &["contacts", "--query", "Bob", "--json"],
+    );
     assert!(out_500.status.success());
     let v_500: Value = serde_json::from_slice(&out_500.stdout).unwrap();
     assert_eq!(v_500["contacts"][0]["display_name"], "Bob Reviewer");
     assert_eq!(v_500["directory"]["status"], "error");
-    assert!(v_500["directory"]["error"].as_str().is_some_and(|s| !s.is_empty()));
+    assert!(v_500["directory"]["error"]
+        .as_str()
+        .is_some_and(|s| !s.is_empty()));
 
     let out_500_txt = run_outlook_cli(&dir, &base_url, &token, &["contacts", "--query", "Bob"]);
     assert!(out_500_txt.status.success());
@@ -1120,7 +1255,12 @@ async fn plan_outlook_11_directory_failure_keeps_personal_results() {
     assert_eq!(mcp_500["directory"]["status"], "error");
 
     // Offline -> not_queried
-    let out_off = run_outlook_cli(&dir, &base_url, &token, &["contacts", "--offline", "--json"]);
+    let out_off = run_outlook_cli(
+        &dir,
+        &base_url,
+        &token,
+        &["contacts", "--offline", "--json"],
+    );
     assert!(out_off.status.success());
     let v_off: Value = serde_json::from_slice(&out_off.stdout).unwrap();
     assert_eq!(v_off["directory"]["status"], "not_queried");
@@ -1193,7 +1333,11 @@ async fn plan_outlook_12_cli_download_offline() {
 
     // Seed cache via compact read
     let seed = run_outlook_cli(&dir, &base_url, &token, &["read", "msg-dl-off", "--json"]);
-    assert!(seed.status.success(), "{}", String::from_utf8_lossy(&seed.stderr));
+    assert!(
+        seed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&seed.stderr)
+    );
 
     let calls_before = graph_calls.load(Ordering::SeqCst);
 
@@ -1213,7 +1357,11 @@ async fn plan_outlook_12_cli_download_offline() {
             "--json",
         ],
     );
-    assert!(ok_dl.status.success(), "{}", String::from_utf8_lossy(&ok_dl.stderr));
+    assert!(
+        ok_dl.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ok_dl.stderr)
+    );
     let ok_val: Value = serde_json::from_slice(&ok_dl.stdout).unwrap();
     let keys: BTreeSet<&str> = ok_val
         .as_object()
@@ -1236,7 +1384,10 @@ async fn plan_outlook_12_cli_download_offline() {
     assert_eq!(keys, expected_keys);
     assert_eq!(ok_val["ok"], true);
     assert_eq!(ok_val["size_bytes"], payload_len);
-    assert_eq!(std::fs::read(ok_val["path"].as_str().unwrap()).unwrap(), payload_bytes);
+    assert_eq!(
+        std::fs::read(ok_val["path"].as_str().unwrap()).unwrap(),
+        payload_bytes
+    );
     assert_eq!(graph_calls.load(Ordering::SeqCst), calls_before);
 
     // 2. Uncached attachment offline download -> exit 1, explicit error, 0 Graph calls
@@ -1307,8 +1458,17 @@ async fn plan_outlook_04_event_compact_default() {
     });
     let dir = tempfile::tempdir().unwrap();
 
-    let out_compact = run_outlook_cli(&dir, &base_url, &token, &["event", "ev-compact-1", "--json"]);
-    assert!(out_compact.status.success(), "{}", String::from_utf8_lossy(&out_compact.stderr));
+    let out_compact = run_outlook_cli(
+        &dir,
+        &base_url,
+        &token,
+        &["event", "ev-compact-1", "--json"],
+    );
+    assert!(
+        out_compact.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out_compact.stderr)
+    );
     let v_compact: Value = serde_json::from_slice(&out_compact.stdout).unwrap();
     let ev_c = v_compact["event"].as_object().unwrap();
     assert!(ev_c.get("body_html").is_none());
@@ -1331,7 +1491,11 @@ async fn plan_outlook_04_event_compact_default() {
         &token,
         &["event", "ev-compact-1", "--json", "--full"],
     );
-    assert!(out_full.status.success(), "{}", String::from_utf8_lossy(&out_full.stderr));
+    assert!(
+        out_full.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out_full.stderr)
+    );
     let v_full: Value = serde_json::from_slice(&out_full.stdout).unwrap();
     let ev_f = v_full["event"].as_object().unwrap();
     assert_eq!(ev_f["body_html"], "<p>Review slides</p>");
@@ -1413,8 +1577,17 @@ async fn out_01_02_all_day_create_and_utc_normalized_calendar_times() {
     let dir = tempfile::tempdir().unwrap();
 
     // OUT-02: offset-less Graph UTC values are reported as RFC3339 UTC; all-day values stay floating.
-    let listed = run_outlook_cli(&dir, &base_url, &token, &["calendar", "--days", "1", "--json"]);
-    assert!(listed.status.success(), "{}", String::from_utf8_lossy(&listed.stderr));
+    let listed = run_outlook_cli(
+        &dir,
+        &base_url,
+        &token,
+        &["calendar", "--days", "1", "--json"],
+    );
+    assert!(
+        listed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&listed.stderr)
+    );
     let listed: Value = serde_json::from_slice(&listed.stdout).unwrap();
     let by_id = |id: &str| {
         listed["events"]
@@ -1428,7 +1601,10 @@ async fn out_01_02_all_day_create_and_utc_normalized_calendar_times() {
     assert_eq!(by_id("ev-wire")["start_iso"], "2026-11-19T10:00:00Z");
     assert_eq!(by_id("ev-wire")["end_iso"], "2026-11-19T10:30:00Z");
     assert_eq!(by_id("ev-z")["start_iso"], "2026-11-19T11:00:00Z");
-    assert_eq!(by_id("ev-all-day")["start_iso"], "2026-11-20T00:00:00.0000000");
+    assert_eq!(
+        by_id("ev-all-day")["start_iso"],
+        "2026-11-20T00:00:00.0000000"
+    );
 
     // OUT-01: an all-day create sends midnight boundaries (Graph answers 400 otherwise).
     let all_day = run_outlook_cli(
@@ -1436,11 +1612,22 @@ async fn out_01_02_all_day_create_and_utc_normalized_calendar_times() {
         &base_url,
         &token,
         &[
-            "create-event", "--subject", "PTO", "--start", "2026-11-23", "--end", "2026-11-24",
-            "--all-day", "--json",
+            "create-event",
+            "--subject",
+            "PTO",
+            "--start",
+            "2026-11-23",
+            "--end",
+            "2026-11-24",
+            "--all-day",
+            "--json",
         ],
     );
-    assert!(all_day.status.success(), "{}", String::from_utf8_lossy(&all_day.stderr));
+    assert!(
+        all_day.status.success(),
+        "{}",
+        String::from_utf8_lossy(&all_day.stderr)
+    );
     let all_day: Value = serde_json::from_slice(&all_day.stdout).unwrap();
     assert_eq!(all_day["ok"], true);
     assert_eq!(all_day["event"]["is_all_day"], true);
@@ -1464,7 +1651,16 @@ async fn out_01_02_all_day_create_and_utc_normalized_calendar_times() {
             &dir,
             &base_url,
             &token,
-            &["create-event", "--subject", "PTO", "--start", start, "--end", end, "--all-day"],
+            &[
+                "create-event",
+                "--subject",
+                "PTO",
+                "--start",
+                start,
+                "--end",
+                end,
+                "--all-day",
+            ],
         );
         assert!(!rejected.status.success());
         let stderr = String::from_utf8_lossy(&rejected.stderr);
@@ -1478,21 +1674,45 @@ async fn out_01_02_all_day_create_and_utc_normalized_calendar_times() {
         &base_url,
         &token,
         &[
-            "create-event", "--subject", "Standup", "--start", "2026-11-23 09:00", "--end",
-            "2026-11-23 09:30", "--time-zone", "Asia/Seoul", "--json",
+            "create-event",
+            "--subject",
+            "Standup",
+            "--start",
+            "2026-11-23 09:00",
+            "--end",
+            "2026-11-23 09:30",
+            "--time-zone",
+            "Asia/Seoul",
+            "--json",
         ],
     );
-    assert!(zoned.status.success(), "{}", String::from_utf8_lossy(&zoned.stderr));
+    assert!(
+        zoned.status.success(),
+        "{}",
+        String::from_utf8_lossy(&zoned.stderr)
+    );
     let instant = run_outlook_cli(
         &dir,
         &base_url,
         &token,
         &[
-            "create-event", "--subject", "Instant", "--start", "2026-11-23T09:00:00+09:00",
-            "--end", "2026-11-23T09:30:00+09:00", "--time-zone", "Asia/Seoul", "--json",
+            "create-event",
+            "--subject",
+            "Instant",
+            "--start",
+            "2026-11-23T09:00:00+09:00",
+            "--end",
+            "2026-11-23T09:30:00+09:00",
+            "--time-zone",
+            "Asia/Seoul",
+            "--json",
         ],
     );
-    assert!(instant.status.success(), "{}", String::from_utf8_lossy(&instant.stderr));
+    assert!(
+        instant.status.success(),
+        "{}",
+        String::from_utf8_lossy(&instant.stderr)
+    );
     let instant: Value = serde_json::from_slice(&instant.stdout).unwrap();
     assert_eq!(instant["event"]["start_iso"], "2026-11-23T00:00:00Z");
     {
@@ -1567,7 +1787,11 @@ fn out_03_doctor_reports_scopes_the_token_is_missing() {
     let token = make_regression_jwt();
     let dir = tempfile::tempdir().unwrap();
     let out = run_outlook_cli(&dir, "http://127.0.0.1:9", &token, &["doctor", "--json"]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let doctor: Value = serde_json::from_slice(&out.stdout).unwrap();
 
     let configured: Vec<&str> = doctor["configured_scopes"]

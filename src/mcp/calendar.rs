@@ -59,10 +59,7 @@ fn event_read_json(ev: &crate::models::CalendarEvent, compact: bool) -> Value {
     json!({ "event": val })
 }
 
-fn project_calendar_event_fields(
-    ev: &crate::models::CalendarEvent,
-    requested: &[String],
-) -> Value {
+fn project_calendar_event_fields(ev: &crate::models::CalendarEvent, requested: &[String]) -> Value {
     let mut out = serde_json::Map::new();
     out.insert("id".into(), json!(ev.id));
     let mut matched_fields: Vec<String> = Vec::new();
@@ -149,18 +146,13 @@ pub(super) async fn handle_list_events(
     let compact = args.optional_bool("compact")?.unwrap_or(true);
 
     let (start_iso, end_iso) =
-        cli::default_calendar_window(from.as_deref(), to.as_deref(), days)
-            .map_err(format_error)?;
+        cli::default_calendar_window(from.as_deref(), to.as_deref(), days).map_err(format_error)?;
 
     let (events, has_more) = if offline {
         let s_filter = start_iso.clone();
         let e_filter = end_iso.clone();
         let mut rows = with_storage(storage, move |s| {
-            s.list_calendar_events(
-                Some(&s_filter),
-                Some(&e_filter),
-                limit.saturating_add(1),
-            )
+            s.list_calendar_events(Some(&s_filter), Some(&e_filter), limit.saturating_add(1))
         })
         .await
         .map_err(format_error)?;
@@ -225,8 +217,7 @@ pub(super) async fn handle_get_event(
             .map_err(format_error)?
             .ok_or_else(|| format!("calendar event not found in cache: {event_id}"))?
     } else {
-        let fetched =
-            map_graph_result(graph, graph.get_calendar_event(&event_id).await).await?;
+        let fetched = map_graph_result(graph, graph.get_calendar_event(&event_id).await).await?;
         let fetched_clone = fetched.clone();
         let _ = with_storage(storage, move |s| {
             s.upsert_calendar_events(std::slice::from_ref(&fetched_clone))
@@ -277,8 +268,7 @@ pub(super) async fn handle_create_event(
         attendees,
         is_online_meeting,
     };
-    let created =
-        map_graph_result(graph, graph.create_calendar_event(&outgoing).await).await?;
+    let created = map_graph_result(graph, graph.create_calendar_event(&outgoing).await).await?;
     let created_clone = created.clone();
     let _ = with_storage(storage, move |s| {
         s.upsert_calendar_events(std::slice::from_ref(&created_clone))
@@ -327,8 +317,7 @@ pub(super) async fn handle_respond_event(
 ) -> Result<Value, String> {
     let event_id = args.required_str("event_id")?;
     let response_raw = args.required_str("response")?;
-    let normalized =
-        cli::normalize_rsvp_response(&response_raw).map_err(format_error)?;
+    let normalized = cli::normalize_rsvp_response(&response_raw).map_err(format_error)?;
     let comment = args.optional_str("comment")?;
     map_graph_result(
         graph,

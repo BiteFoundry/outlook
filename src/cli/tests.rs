@@ -33,20 +33,27 @@ mod scope_tests {
             "Contacts.Read",
         ]);
         assert_eq!(
-            missing_configured_scopes(&configured, &list(&["user.read", "Mail.ReadWrite", "Contacts.Read"])),
+            missing_configured_scopes(
+                &configured,
+                &list(&["user.read", "Mail.ReadWrite", "Contacts.Read"])
+            ),
             ["User.ReadBasic.All"]
         );
         // A read/write grant covers the read-only scope; offline_access never appears in `scp`.
         assert!(missing_configured_scopes(
             &configured,
-            &list(&["User.Read", "User.ReadBasic.All", "Mail.ReadWrite", "Contacts.ReadWrite"])
+            &list(&[
+                "User.Read",
+                "User.ReadBasic.All",
+                "Mail.ReadWrite",
+                "Contacts.ReadWrite"
+            ])
         )
         .is_empty());
         // Opaque tokens (no `scp`) cannot be judged.
         assert!(missing_configured_scopes(&configured, &[]).is_empty());
     }
 }
-
 
 #[test]
 fn parses_default_tui_without_subcommand() {
@@ -376,9 +383,7 @@ fn env_help_documents_all_outlook_vars() {
 
 #[test]
 fn fast_help_version_and_normalizers_work() {
-    assert!(
-        try_fast_help_or_version_from(["outlook", "--help"], Persona::Outlook).is_some()
-    );
+    assert!(try_fast_help_or_version_from(["outlook", "--help"], Persona::Outlook).is_some());
     assert!(try_fast_help_or_version_from(["outlook", "-V"], Persona::Outlook).is_some());
     assert!(try_fast_help_or_version_from(["outlook", "mail"], Persona::Outlook).is_none());
 
@@ -560,8 +565,8 @@ fn parses_hyphen_text_and_markdown_values_across_all_audit_paths() {
         ));
 
         // 4. edit-draft --body and --subject
-        let cli = parse_cli_from(["outlook", "edit-draft", "id", "--body", sample, "--json"])
-            .unwrap();
+        let cli =
+            parse_cli_from(["outlook", "edit-draft", "id", "--body", sample, "--json"]).unwrap();
         assert!(matches!(
             cli.command.unwrap(),
             Command::EditDraft {
@@ -573,8 +578,7 @@ fn parses_hyphen_text_and_markdown_values_across_all_audit_paths() {
             } if message_id == "id" && body == sample
         ));
         let cli =
-            parse_cli_from(["outlook", "edit-draft", "id", "--subject", sample, "--json"])
-                .unwrap();
+            parse_cli_from(["outlook", "edit-draft", "id", "--subject", sample, "--json"]).unwrap();
         assert!(matches!(
             cli.command.unwrap(),
             Command::EditDraft {
@@ -614,8 +618,8 @@ fn parses_hyphen_text_and_markdown_values_across_all_audit_paths() {
         ));
 
         // 6. add-task title + --notes and --body alias
-        let cli = parse_cli_from(["outlook", "add-task", sample, "--notes", sample, "--json"])
-            .unwrap();
+        let cli =
+            parse_cli_from(["outlook", "add-task", sample, "--notes", sample, "--json"]).unwrap();
         assert!(matches!(
             cli.command.unwrap(),
             Command::AddTask {
@@ -625,8 +629,8 @@ fn parses_hyphen_text_and_markdown_values_across_all_audit_paths() {
                 ..
             } if title == sample && notes == sample
         ));
-        let cli = parse_cli_from(["outlook", "add-task", "Test", "--body", sample, "--json"])
-            .unwrap();
+        let cli =
+            parse_cli_from(["outlook", "add-task", "Test", "--body", sample, "--json"]).unwrap();
         assert!(matches!(
             cli.command.unwrap(),
             Command::AddTask {
@@ -638,9 +642,16 @@ fn parses_hyphen_text_and_markdown_values_across_all_audit_paths() {
         ));
 
         // 7. rsvp --comment
-        let cli =
-            parse_cli_from(["outlook", "rsvp", "id", "accept", "--comment", sample, "--json"])
-                .unwrap();
+        let cli = parse_cli_from([
+            "outlook",
+            "rsvp",
+            "id",
+            "accept",
+            "--comment",
+            sample,
+            "--json",
+        ])
+        .unwrap();
         assert!(matches!(
             cli.command.unwrap(),
             Command::Rsvp {
@@ -653,8 +664,7 @@ fn parses_hyphen_text_and_markdown_values_across_all_audit_paths() {
 
         // 9. update-task --title (and sibling update-event --subject/--title)
         let cli =
-            parse_cli_from(["outlook", "update-task", "id", "--title", sample, "--json"])
-                .unwrap();
+            parse_cli_from(["outlook", "update-task", "id", "--title", sample, "--json"]).unwrap();
         assert!(matches!(
             cli.command.unwrap(),
             Command::UpdateTask {
@@ -665,8 +675,7 @@ fn parses_hyphen_text_and_markdown_values_across_all_audit_paths() {
             } if task_id == "id" && title == sample
         ));
         let cli =
-            parse_cli_from(["outlook", "update-event", "id", "--title", sample, "--json"])
-                .unwrap();
+            parse_cli_from(["outlook", "update-event", "id", "--title", sample, "--json"]).unwrap();
         assert!(matches!(
             cli.command.unwrap(),
             Command::UpdateEvent {
@@ -813,13 +822,75 @@ fn preserves_equals_positional_separator_flags_missing_values_and_help() {
     // Missing option values (including `--help`/`-h` immediately after a value-taking option)
     // or flag-looking tokens must NOT be swallowed as values
     let must_fail: &[&[&str]] = &[
-        &["outlook", "send", "--to", "a@b", "--subject", "Test", "--body", "--json"],
-        &["outlook", "send", "--to", "a@b", "--subject", "Test", "--body", "--dry-run"],
-        &["outlook", "send", "--to", "a@b", "--subject", "Test", "--body", "--help"],
-        &["outlook", "send", "--to", "a@b", "--subject", "Test", "--body", "-h"],
-        &["outlook", "send", "--to", "a@b", "--subject", "Test", "--body", "--"],
-        &["outlook", "send", "--to", "a@b", "--subject", "Test", "--body", "-a"],
-        &["outlook", "send", "--to", "a@b", "--subject", "--body", "Hi"],
+        &[
+            "outlook",
+            "send",
+            "--to",
+            "a@b",
+            "--subject",
+            "Test",
+            "--body",
+            "--json",
+        ],
+        &[
+            "outlook",
+            "send",
+            "--to",
+            "a@b",
+            "--subject",
+            "Test",
+            "--body",
+            "--dry-run",
+        ],
+        &[
+            "outlook",
+            "send",
+            "--to",
+            "a@b",
+            "--subject",
+            "Test",
+            "--body",
+            "--help",
+        ],
+        &[
+            "outlook",
+            "send",
+            "--to",
+            "a@b",
+            "--subject",
+            "Test",
+            "--body",
+            "-h",
+        ],
+        &[
+            "outlook",
+            "send",
+            "--to",
+            "a@b",
+            "--subject",
+            "Test",
+            "--body",
+            "--",
+        ],
+        &[
+            "outlook",
+            "send",
+            "--to",
+            "a@b",
+            "--subject",
+            "Test",
+            "--body",
+            "-a",
+        ],
+        &[
+            "outlook",
+            "send",
+            "--to",
+            "a@b",
+            "--subject",
+            "--body",
+            "Hi",
+        ],
         &["outlook", "edit-draft", "id", "--body", "--json"],
         &["outlook", "edit-draft", "id", "--body", "--dry-run"],
         &["outlook", "edit-draft", "id", "--body", "--help"],
@@ -851,7 +922,15 @@ fn preserves_equals_positional_separator_flags_missing_values_and_help() {
         &["outlook", "reply", "id", "-a"],
         &["outlook", "reply", "id", "--dry-run", "- 목록 항목"],
         &["outlook", "forward", "id", "--to", "a@b", "--dry-run"],
-        &["outlook", "forward", "id", "--dry-run", "- 목록 항목", "--to", "a@b"],
+        &[
+            "outlook",
+            "forward",
+            "id",
+            "--dry-run",
+            "- 목록 항목",
+            "--to",
+            "a@b",
+        ],
         &["outlook", "search", "--json"],
         &["outlook", "search", "--remote"],
         &["outlook", "search", "--dry-run"],
@@ -862,7 +941,14 @@ fn preserves_equals_positional_separator_flags_missing_values_and_help() {
         // Non-text parsers (IDs, emails, dates, enums, numbers) stay unchanged
         &["outlook", "reply", "- 목록 항목", "body"],
         &["outlook", "rsvp", "id", "- 목록 항목"],
-        &["outlook", "send", "--to", "- 목록 항목", "--subject", "Test"],
+        &[
+            "outlook",
+            "send",
+            "--to",
+            "- 목록 항목",
+            "--subject",
+            "Test",
+        ],
         &[
             "outlook",
             "create-event",
@@ -891,14 +977,39 @@ fn preserves_equals_positional_separator_flags_missing_values_and_help() {
     let help_cases: &[&[&str]] = &[
         &["outlook", "send", "--help"],
         &["outlook", "send", "-h"],
-        &["outlook", "send", "--to", "a@b", "--subject", "Test", "--body", "- 목록 항목", "--help"],
+        &[
+            "outlook",
+            "send",
+            "--to",
+            "a@b",
+            "--subject",
+            "Test",
+            "--body",
+            "- 목록 항목",
+            "--help",
+        ],
         &["outlook", "reply", "id", "- 목록 항목", "--help"],
         &["outlook", "reply", "id", "--help"],
         &["outlook", "reply", "id", "-h"],
-        &["outlook", "forward", "id", "- 목록 항목", "--to", "a@b", "--help"],
+        &[
+            "outlook",
+            "forward",
+            "id",
+            "- 목록 항목",
+            "--to",
+            "a@b",
+            "--help",
+        ],
         &["outlook", "edit-draft", "--help"],
         &["outlook", "edit-draft", "-h"],
-        &["outlook", "edit-draft", "id", "--body", "- 목록 항목", "--help"],
+        &[
+            "outlook",
+            "edit-draft",
+            "id",
+            "--body",
+            "- 목록 항목",
+            "--help",
+        ],
         &[
             "outlook",
             "create-event",
@@ -912,10 +1023,40 @@ fn preserves_equals_positional_separator_flags_missing_values_and_help() {
             "- 목록 항목",
             "--help",
         ],
-        &["outlook", "add-task", "Test", "--notes", "- 목록 항목", "--help"],
-        &["outlook", "rsvp", "id", "accept", "--comment", "- 목록 항목", "--help"],
-        &["outlook", "send", "--to", "a@b", "--subject", "- 목록 항목", "--help"],
-        &["outlook", "update-task", "id", "--title", "- 목록 항목", "--help"],
+        &[
+            "outlook",
+            "add-task",
+            "Test",
+            "--notes",
+            "- 목록 항목",
+            "--help",
+        ],
+        &[
+            "outlook",
+            "rsvp",
+            "id",
+            "accept",
+            "--comment",
+            "- 목록 항목",
+            "--help",
+        ],
+        &[
+            "outlook",
+            "send",
+            "--to",
+            "a@b",
+            "--subject",
+            "- 목록 항목",
+            "--help",
+        ],
+        &[
+            "outlook",
+            "update-task",
+            "id",
+            "--title",
+            "- 목록 항목",
+            "--help",
+        ],
         &["outlook", "search", "- 목록 항목", "--help"],
         &["outlook", "search", "--help"],
         &["outlook", "search", "-h"],
@@ -973,8 +1114,14 @@ fn normal_commands_skip_rewrite_tree_and_preserve_bare_dash() {
     assert!(!has_potential_hyphen_text(&to_os(&["--body", "-"])));
 
     // Separate hyphen-prefixed free text triggers the single-tree rewrite path.
-    assert!(has_potential_hyphen_text(&to_os(&["--body", "- 목록 항목"])));
-    assert!(has_potential_hyphen_text(&to_os(&["id", "- first\n- second"])));
+    assert!(has_potential_hyphen_text(&to_os(&[
+        "--body",
+        "- 목록 항목"
+    ])));
+    assert!(has_potential_hyphen_text(&to_os(&[
+        "id",
+        "- first\n- second"
+    ])));
     assert!(has_potential_hyphen_text(&to_os(&["---"])));
     assert!(has_potential_hyphen_text(&to_os(&["-- note"])));
     assert!(has_potential_hyphen_text(&to_os(&["--limit", "-1"])));
@@ -1045,10 +1192,19 @@ fn page_cursor_parses_each_prefix_and_rejects_garbage() {
         ("", "invalid cursor: malformed"),
         ("c:a", "invalid cursor: malformed"),
         ("c:2026-11-20T09:00:00Z|m", "invalid cursor: malformed"),
-        ("c:4f5129f:2026-11-20T09:00:00Z|m", "invalid cursor: malformed"),
-        ("c:4f5129fz:2026-11-20T09:00:00Z|m", "invalid cursor: malformed"),
+        (
+            "c:4f5129f:2026-11-20T09:00:00Z|m",
+            "invalid cursor: malformed",
+        ),
+        (
+            "c:4f5129fz:2026-11-20T09:00:00Z|m",
+            "invalid cursor: malformed",
+        ),
         ("c:4f5129f1:|m", "invalid cursor: malformed"),
-        ("c:4f5129f1:2026-11-20T09:00:00Z|", "invalid cursor: malformed"),
+        (
+            "c:4f5129f1:2026-11-20T09:00:00Z|",
+            "invalid cursor: malformed",
+        ),
         ("g:99e80d3c:x|u", "invalid cursor: malformed"),
         ("g:99e80d3c:0|", "invalid cursor: malformed"),
         ("o:f74800ea:-1", "invalid cursor: malformed"),
@@ -1157,7 +1313,9 @@ fn fast_storage_path_never_borrows_another_accounts_cache_while_signed_in() {
 #[test]
 fn error_code_classifies_documented_failures() {
     assert_eq!(
-        error_code(&anyhow::anyhow!("Ambiguous mail folder 'Reports' matches 2 folders")),
+        error_code(&anyhow::anyhow!(
+            "Ambiguous mail folder 'Reports' matches 2 folders"
+        )),
         "ambiguous"
     );
     assert_eq!(
@@ -1258,7 +1416,10 @@ fn format_graph_error_appends_hint_only_for_invalid_recipients() {
     let text = format!("{formatted:#}");
     assert!(text.starts_with(raw));
     assert!(text.contains("\nHint: recipients must be SMTP addresses"));
-    assert_eq!(error_code(&formatted), error_code(&anyhow::anyhow!("{raw}")));
+    assert_eq!(
+        error_code(&formatted),
+        error_code(&anyhow::anyhow!("{raw}"))
+    );
 
     let raw_404 = "Graph API error (GET https://graph.microsoft.com/v1.0/me/messages/missing): 404 Not Found [ErrorItemNotFound]";
     let formatted_404 = format_graph_error(anyhow::anyhow!("{raw_404}"), None);

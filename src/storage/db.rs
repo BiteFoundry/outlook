@@ -72,7 +72,9 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
             .context("Failed to drop legacy Teams/OneNote tables")?;
 
             // Recreate sync_cursors if upgrading from legacy schema lacking `history_next_link`.
-            if table_exists(conn, "sync_cursors") && !column_exists(conn, "sync_cursors", "history_next_link") {
+            if table_exists(conn, "sync_cursors")
+                && !column_exists(conn, "sync_cursors", "history_next_link")
+            {
                 conn.execute_batch("DROP TABLE IF EXISTS sync_cursors;")
                     .context("Failed to upgrade sync_cursors schema")?;
             }
@@ -286,7 +288,8 @@ fn table_exists(conn: &Connection, table_name: &str) -> bool {
 }
 
 fn column_exists(conn: &Connection, table_name: &str, col_name: &str) -> bool {
-    let sql = format!("SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table_name}') WHERE name = ?1)");
+    let sql =
+        format!("SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table_name}') WHERE name = ?1)");
     conn.query_row(&sql, [col_name], |row| row.get(0))
         .unwrap_or(false)
 }
@@ -299,14 +302,38 @@ fn migrate_legacy_outlook_columns(conn: &Connection) -> Result<()> {
         .context("Failed to migrate mail_folders.child_folder_count")?;
     }
     let mail_migrations = [
-        ("internet_message_id", "ALTER TABLE mail_messages ADD COLUMN internet_message_id TEXT;"),
-        ("reply_to_json", "ALTER TABLE mail_messages ADD COLUMN reply_to_json TEXT NOT NULL DEFAULT '[]';"),
-        ("inference_classification", "ALTER TABLE mail_messages ADD COLUMN inference_classification TEXT;"),
-        ("body_loaded", "ALTER TABLE mail_messages ADD COLUMN body_loaded INTEGER NOT NULL DEFAULT 0;"),
-        ("meeting_request_json", "ALTER TABLE mail_messages ADD COLUMN meeting_request_json TEXT;"),
-        ("last_modified_at", "ALTER TABLE mail_messages ADD COLUMN last_modified_at TEXT;"),
-        ("sender_json", "ALTER TABLE mail_messages ADD COLUMN sender_json TEXT;"),
-        ("categories_json", "ALTER TABLE mail_messages ADD COLUMN categories_json TEXT NOT NULL DEFAULT '[]';"),
+        (
+            "internet_message_id",
+            "ALTER TABLE mail_messages ADD COLUMN internet_message_id TEXT;",
+        ),
+        (
+            "reply_to_json",
+            "ALTER TABLE mail_messages ADD COLUMN reply_to_json TEXT NOT NULL DEFAULT '[]';",
+        ),
+        (
+            "inference_classification",
+            "ALTER TABLE mail_messages ADD COLUMN inference_classification TEXT;",
+        ),
+        (
+            "body_loaded",
+            "ALTER TABLE mail_messages ADD COLUMN body_loaded INTEGER NOT NULL DEFAULT 0;",
+        ),
+        (
+            "meeting_request_json",
+            "ALTER TABLE mail_messages ADD COLUMN meeting_request_json TEXT;",
+        ),
+        (
+            "last_modified_at",
+            "ALTER TABLE mail_messages ADD COLUMN last_modified_at TEXT;",
+        ),
+        (
+            "sender_json",
+            "ALTER TABLE mail_messages ADD COLUMN sender_json TEXT;",
+        ),
+        (
+            "categories_json",
+            "ALTER TABLE mail_messages ADD COLUMN categories_json TEXT NOT NULL DEFAULT '[]';",
+        ),
     ];
     for (col, ddl) in mail_migrations {
         if !column_exists(conn, "mail_messages", col) {
@@ -315,13 +342,34 @@ fn migrate_legacy_outlook_columns(conn: &Connection) -> Result<()> {
         }
     }
     let calendar_migrations = [
-        ("categories_json", "ALTER TABLE calendar_events ADD COLUMN categories_json TEXT NOT NULL DEFAULT '[]';"),
-        ("show_as", "ALTER TABLE calendar_events ADD COLUMN show_as TEXT;"),
-        ("sensitivity", "ALTER TABLE calendar_events ADD COLUMN sensitivity TEXT;"),
-        ("event_type", "ALTER TABLE calendar_events ADD COLUMN event_type TEXT;"),
-        ("has_attachments", "ALTER TABLE calendar_events ADD COLUMN has_attachments INTEGER NOT NULL DEFAULT 0;"),
-        ("is_recurring", "ALTER TABLE calendar_events ADD COLUMN is_recurring INTEGER NOT NULL DEFAULT 0;"),
-        ("recurrence_json", "ALTER TABLE calendar_events ADD COLUMN recurrence_json TEXT;"),
+        (
+            "categories_json",
+            "ALTER TABLE calendar_events ADD COLUMN categories_json TEXT NOT NULL DEFAULT '[]';",
+        ),
+        (
+            "show_as",
+            "ALTER TABLE calendar_events ADD COLUMN show_as TEXT;",
+        ),
+        (
+            "sensitivity",
+            "ALTER TABLE calendar_events ADD COLUMN sensitivity TEXT;",
+        ),
+        (
+            "event_type",
+            "ALTER TABLE calendar_events ADD COLUMN event_type TEXT;",
+        ),
+        (
+            "has_attachments",
+            "ALTER TABLE calendar_events ADD COLUMN has_attachments INTEGER NOT NULL DEFAULT 0;",
+        ),
+        (
+            "is_recurring",
+            "ALTER TABLE calendar_events ADD COLUMN is_recurring INTEGER NOT NULL DEFAULT 0;",
+        ),
+        (
+            "recurrence_json",
+            "ALTER TABLE calendar_events ADD COLUMN recurrence_json TEXT;",
+        ),
     ];
     for (col, ddl) in calendar_migrations {
         if !column_exists(conn, "calendar_events", col) {
@@ -431,7 +479,10 @@ mod tests {
                 assert!(table_exists(&conn, required), "{required} should exist");
             }
             for legacy in LEGACY_TEAMS_ONENOTE_TABLES {
-                assert!(!table_exists(&conn, legacy), "legacy {legacy} must not exist");
+                assert!(
+                    !table_exists(&conn, legacy),
+                    "legacy {legacy} must not exist"
+                );
             }
             trigram
         };

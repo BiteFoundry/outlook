@@ -140,10 +140,7 @@ impl AppState {
                 let hydrated = *hydrated;
                 let summary = Self::mail_summary_from(&hydrated);
                 let mut found_in_list = false;
-                if let Some(existing) = self
-                    .mail_messages
-                    .iter_mut()
-                    .find(|m| m.id == hydrated.id)
+                if let Some(existing) = self.mail_messages.iter_mut().find(|m| m.id == hydrated.id)
                 {
                     *existing = summary.clone();
                     found_in_list = true;

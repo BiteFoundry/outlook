@@ -3,12 +3,8 @@
 use serde_json::{json, Value};
 
 use crate::{
-    auth::diagnose_access_token_scopes,
-    cli,
-    config::AppConfig,
-    graph::GraphClient,
-    models::OutgoingTodoTask,
-    storage::Storage,
+    auth::diagnose_access_token_scopes, cli, config::AppConfig, graph::GraphClient,
+    models::OutgoingTodoTask, storage::Storage,
 };
 
 use super::{
@@ -121,8 +117,7 @@ pub(super) async fn handle_list_tasks(
         .unwrap_or(50);
     let offline = args.optional_bool("offline")?.unwrap_or(false);
 
-    let resolved =
-        resolve_todo_list_mcp(storage, graph, list_query.as_deref(), offline).await?;
+    let resolved = resolve_todo_list_mcp(storage, graph, list_query.as_deref(), offline).await?;
     let list_id = resolved.id.clone();
 
     let (mut tasks, has_more) = if offline {
@@ -174,7 +169,9 @@ pub(super) async fn handle_create_task(
     let list_query = args.optional_str("list")?;
     let title = args.required_str("title")?;
     let body_plain = args.optional_str("notes")?.or(args.optional_str("body")?);
-    let due_raw = args.optional_str("due")?.or(args.optional_str("due_date_iso")?);
+    let due_raw = args
+        .optional_str("due")?
+        .or(args.optional_str("due_date_iso")?);
     let due_date_iso = due_raw
         .map(|raw| cli::normalize_todo_due_iso(&raw))
         .transpose()
@@ -185,8 +182,7 @@ pub(super) async fn handle_create_task(
         .transpose()
         .map_err(format_error)?;
 
-    let resolved =
-        resolve_todo_list_mcp(storage, graph, list_query.as_deref(), false).await?;
+    let resolved = resolve_todo_list_mcp(storage, graph, list_query.as_deref(), false).await?;
 
     let outgoing = OutgoingTodoTask {
         title,
@@ -195,8 +191,7 @@ pub(super) async fn handle_create_task(
         importance,
     };
     let created =
-        map_graph_result(graph, graph.create_todo_task(&resolved.id, &outgoing).await)
-            .await?;
+        map_graph_result(graph, graph.create_todo_task(&resolved.id, &outgoing).await).await?;
     let created_clone = created.clone();
     let _ = with_storage(storage, move |s| {
         s.upsert_todo_tasks(std::slice::from_ref(&created_clone))
@@ -244,8 +239,7 @@ pub(super) async fn handle_complete_task(
     let task_id = args.required_str("task_id")?;
     let completed = args.optional_bool("completed")?.unwrap_or(true);
 
-    let resolved =
-        resolve_todo_list_mcp(storage, graph, list_query.as_deref(), false).await?;
+    let resolved = resolve_todo_list_mcp(storage, graph, list_query.as_deref(), false).await?;
     let updated = map_graph_result(
         graph,
         graph

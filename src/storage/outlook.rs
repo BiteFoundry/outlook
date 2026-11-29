@@ -170,7 +170,8 @@ pub fn list_mail_folders(conn: &Connection) -> Result<Vec<MailFolder>> {
             total_item_count: row.get(6)?,
         })
     })?;
-    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(Into::into)
 }
 
 pub fn find_well_known_folder_id(conn: &Connection, well_known: &str) -> Result<Option<String>> {
@@ -337,16 +338,8 @@ fn upsert_mail_messages_in_tx(tx: &Transaction<'_>, messages: &[MailMessage]) ->
     )?;
 
     for msg in messages {
-        let from_json = msg
-            .from
-            .as_ref()
-            .map(serde_json::to_string)
-            .transpose()?;
-        let sender_json = msg
-            .sender
-            .as_ref()
-            .map(serde_json::to_string)
-            .transpose()?;
+        let from_json = msg.from.as_ref().map(serde_json::to_string).transpose()?;
+        let sender_json = msg.sender.as_ref().map(serde_json::to_string).transpose()?;
         let categories_json = serde_json::to_string(&msg.categories)?;
         let to_json = serde_json::to_string(&msg.to_recipients)?;
         let cc_json = serde_json::to_string(&msg.cc_recipients)?;
@@ -460,12 +453,15 @@ fn upsert_mail_messages_in_tx(tx: &Transaction<'_>, messages: &[MailMessage]) ->
 
             let preserve_hydrated = header_over_hydrated && !invalidate_body;
 
-            let eff_categories_json =
-                if !msg.body_loaded && categories_json == "[]" && ex.categories_json != "[]" && !incoming_newer_modified {
-                    ex.categories_json.as_str()
-                } else {
-                    categories_json.as_str()
-                };
+            let eff_categories_json = if !msg.body_loaded
+                && categories_json == "[]"
+                && ex.categories_json != "[]"
+                && !incoming_newer_modified
+            {
+                ex.categories_json.as_str()
+            } else {
+                categories_json.as_str()
+            };
 
             let eff_to_json = if preserve_hydrated && to_json == "[]" && ex.to_json != "[]" {
                 ex.to_json.as_str()
@@ -692,14 +688,14 @@ fn query_mail_rows(
         extra_clauses.push_str(" AND m.flagged = 1");
     }
     if focused_only {
-        extra_clauses.push_str(
-            " AND LOWER(COALESCE(m.inference_classification, 'focused')) != 'other'",
-        );
+        extra_clauses
+            .push_str(" AND LOWER(COALESCE(m.inference_classification, 'focused')) != 'other'");
     }
 
     if let Some(folder) = filter {
         if before.is_some() {
-            extra_clauses.push_str(" AND (m.received_at < ?3 OR (m.received_at = ?3 AND m.id < ?4))");
+            extra_clauses
+                .push_str(" AND (m.received_at < ?3 OR (m.received_at = ?3 AND m.id < ?4))");
         }
         let sql = format!(
             "
@@ -717,10 +713,12 @@ fn query_mail_rows(
         } else {
             stmt.query_map(params![folder, limit as i64], mapper)?
         };
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     } else {
         if before.is_some() {
-            extra_clauses.push_str(" AND (m.received_at < ?2 OR (m.received_at = ?2 AND m.id < ?3))");
+            extra_clauses
+                .push_str(" AND (m.received_at < ?2 OR (m.received_at = ?2 AND m.id < ?3))");
         }
         let sql = format!(
             "
@@ -738,7 +736,8 @@ fn query_mail_rows(
         } else {
             stmt.query_map(params![limit as i64], mapper)?
         };
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     }
 }
 
@@ -880,7 +879,8 @@ pub fn list_smart_folder_summaries(
         );
         let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(params![ex_fid, limit as i64], map_mail_summary_row)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     } else {
         let sql = format!(
             "
@@ -894,7 +894,8 @@ pub fn list_smart_folder_summaries(
         );
         let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(params![limit as i64], map_mail_summary_row)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     }
 }
 
@@ -923,31 +924,31 @@ pub fn count_smart_folder_messages(
         ))",
     );
 
-    let count: i64 = if let Some(ex_fid) = excluded_folder_id.map(str::trim).filter(|s| !s.is_empty())
-    {
-        let sql = format!(
-            "
+    let count: i64 =
+        if let Some(ex_fid) = excluded_folder_id.map(str::trim).filter(|s| !s.is_empty()) {
+            let sql = format!(
+                "
             SELECT COUNT(*)
             FROM mail_messages m
             WHERE 1 = 1
               {extra_clauses}
               AND COALESCE(m.folder_id, '') != ?1
             "
-        );
-        let mut stmt = conn.prepare_cached(&sql)?;
-        stmt.query_row(params![ex_fid], |row| row.get(0))?
-    } else {
-        let sql = format!(
-            "
+            );
+            let mut stmt = conn.prepare_cached(&sql)?;
+            stmt.query_row(params![ex_fid], |row| row.get(0))?
+        } else {
+            let sql = format!(
+                "
             SELECT COUNT(*)
             FROM mail_messages m
             WHERE 1 = 1
               {extra_clauses}
             "
-        );
-        let mut stmt = conn.prepare_cached(&sql)?;
-        stmt.query_row([], |row| row.get(0))?
-    };
+            );
+            let mut stmt = conn.prepare_cached(&sql)?;
+            stmt.query_row([], |row| row.get(0))?
+        };
     Ok(count.max(0) as i32)
 }
 
@@ -966,7 +967,8 @@ pub(super) fn list_mail_summaries_through(
     );
     let mut stmt = conn.prepare_cached(&sql)?;
     let rows = stmt.query_map(params![folder_id, received_at, id], map_mail_summary_row)?;
-    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(Into::into)
 }
 
 pub fn get_mail_message(conn: &Connection, message_id: &str) -> Result<Option<MailMessage>> {
@@ -987,7 +989,9 @@ pub fn get_mail_message(conn: &Connection, message_id: &str) -> Result<Option<Ma
 /// avoiding fetching large HTML/text blobs and 9 JSON deserializations.
 pub fn is_mail_body_loaded(conn: &Connection, message_id: &str) -> Result<bool> {
     let mut stmt = conn.prepare_cached("SELECT body_loaded FROM mail_messages WHERE id = ?1")?;
-    let loaded: Option<i32> = stmt.query_row(params![message_id], |row| row.get(0)).optional()?;
+    let loaded: Option<i32> = stmt
+        .query_row(params![message_id], |row| row.get(0))
+        .optional()?;
     Ok(loaded.is_some_and(|v| v != 0))
 }
 
@@ -1036,7 +1040,8 @@ pub fn existing_mail_id_set(conn: &Connection, message_ids: &[&str]) -> Result<H
 pub fn set_mail_read_local(conn: &mut Connection, message_id: &str, is_read: bool) -> Result<()> {
     let tx = conn.transaction()?;
     {
-        let mut sel = tx.prepare_cached("SELECT folder_id, is_read FROM mail_messages WHERE id = ?1")?;
+        let mut sel =
+            tx.prepare_cached("SELECT folder_id, is_read FROM mail_messages WHERE id = ?1")?;
         let existing: Option<(Option<String>, i32)> = sel
             .query_row(params![message_id], |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?;
@@ -1062,9 +1067,8 @@ pub fn set_mail_read_local(conn: &mut Connection, message_id: &str, is_read: boo
 
 pub fn set_mail_flagged_local(conn: &Connection, message_id: &str, flagged: bool) -> Result<()> {
     let flag_i = bool_to_i32(flagged);
-    let mut stmt = conn.prepare_cached(
-        "UPDATE mail_messages SET flagged = ?2 WHERE id = ?1 AND flagged != ?2",
-    )?;
+    let mut stmt = conn
+        .prepare_cached("UPDATE mail_messages SET flagged = ?2 WHERE id = ?1 AND flagged != ?2")?;
     stmt.execute(params![message_id, flag_i])?;
     Ok(())
 }
@@ -1197,7 +1201,8 @@ pub fn replace_moved_mail_local_ex(
         };
         let old_rowid: Option<i64> = {
             let mut sel = tx.prepare_cached("SELECT rowid FROM mail_messages WHERE id = ?1")?;
-            sel.query_row(params![old_id], |row| row.get(0)).optional()?
+            sel.query_row(params![old_id], |row| row.get(0))
+                .optional()?
         };
 
         let mut effective = moved.clone();
@@ -1710,7 +1715,8 @@ pub fn list_calendar_events(
             );
             let mut stmt = conn.prepare_cached(&sql)?;
             let rows = stmt.query_map(params![s, e, limit as i64], map_calendar_event_row)?;
-            rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(Into::into)
         }
         (Some(s), None) => {
             let sql = format!(
@@ -1718,7 +1724,8 @@ pub fn list_calendar_events(
             );
             let mut stmt = conn.prepare_cached(&sql)?;
             let rows = stmt.query_map(params![s, limit as i64], map_calendar_event_row)?;
-            rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(Into::into)
         }
         (None, Some(e)) => {
             let sql = format!(
@@ -1726,7 +1733,8 @@ pub fn list_calendar_events(
             );
             let mut stmt = conn.prepare_cached(&sql)?;
             let rows = stmt.query_map(params![e, limit as i64], map_calendar_event_row)?;
-            rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(Into::into)
         }
         (None, None) => {
             let sql = format!(
@@ -1734,7 +1742,8 @@ pub fn list_calendar_events(
             );
             let mut stmt = conn.prepare_cached(&sql)?;
             let rows = stmt.query_map(params![limit as i64], map_calendar_event_row)?;
-            rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(Into::into)
         }
     }
 }
@@ -1840,8 +1849,7 @@ pub fn replace_personal_contacts(conn: &mut Connection, contacts: &[ContactItem]
         upsert_contacts_in_tx(&tx, contacts)?;
         let keep: HashSet<&str> = contacts.iter().map(|c| c.id.as_str()).collect();
         let existing_ids: Vec<String> = {
-            let mut sel =
-                tx.prepare_cached("SELECT id FROM contacts WHERE source = 'contact'")?;
+            let mut sel = tx.prepare_cached("SELECT id FROM contacts WHERE source = 'contact'")?;
             let rows = sel.query_map([], |row| row.get(0))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
@@ -1887,7 +1895,8 @@ pub fn list_contacts(
             ",
         )?;
         let rows = stmt.query_map(params![pattern, limit as i64], map_contact_row)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     } else {
         let mut stmt = conn.prepare_cached(
             "
@@ -1901,7 +1910,8 @@ pub fn list_contacts(
             ",
         )?;
         let rows = stmt.query_map(params![limit as i64], map_contact_row)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     }
 }
 
@@ -1992,7 +2002,8 @@ pub fn list_todo_lists(conn: &Connection) -> Result<Vec<TodoList>> {
             is_shared: is_shared_int != 0,
         })
     })?;
-    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(Into::into)
 }
 
 pub fn upsert_todo_tasks(conn: &mut Connection, tasks: &[TodoTask]) -> Result<()> {
@@ -2116,7 +2127,8 @@ pub fn list_todo_tasks(
         );
         let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(params![lid], map_todo_task_row)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     } else {
         let sql = format!(
             "
@@ -2131,7 +2143,8 @@ pub fn list_todo_tasks(
         );
         let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map([], map_todo_task_row)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
     }
 }
 
@@ -2142,9 +2155,8 @@ pub fn set_todo_task_completed_local(
 ) -> Result<()> {
     let status = if completed { "completed" } else { "notStarted" };
     let completed_at = completed.then(|| chrono::Utc::now().to_rfc3339());
-    let mut stmt = conn.prepare_cached(
-        "UPDATE todo_tasks SET status = ?2, completed_at = ?3 WHERE id = ?1",
-    )?;
+    let mut stmt =
+        conn.prepare_cached("UPDATE todo_tasks SET status = ?2, completed_at = ?3 WHERE id = ?1")?;
     stmt.execute(params![task_id, status, completed_at])?;
     Ok(())
 }

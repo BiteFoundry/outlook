@@ -107,7 +107,11 @@ pub fn draw_list(
             Style::default()
         };
 
-        let gutter = if is_selected && list_focused { "▎" } else { " " };
+        let gutter = if is_selected && list_focused {
+            "▎"
+        } else {
+            " "
+        };
         let completed = task.is_completed();
         let checkbox = if completed { "[x]" } else { "[ ]" };
         let cb_style = if completed {
@@ -318,7 +322,10 @@ pub fn build_todo_detail_lines(
             theme.accent
         })
         .add_modifier(Modifier::BOLD);
-    let title_first = [Span::raw("  "), Span::styled(format!("{check} "), check_style)];
+    let title_first = [
+        Span::raw("  "),
+        Span::styled(format!("{check} "), check_style),
+    ];
     let title_cont = [Span::raw("      ")];
     for line in wrap_styled_spans(
         &[Span::styled(
@@ -365,7 +372,10 @@ pub fn build_todo_detail_lines(
 
     if let Some(ref due) = task.due_date_iso.as_deref().and_then(|d| d.get(..10)) {
         for line in wrap_styled_spans(
-            &[Span::styled(format!("Due Date:   {due}"), theme.accent_style())],
+            &[Span::styled(
+                format!("Due Date:   {due}"),
+                theme.accent_style(),
+            )],
             width,
             hanging,
         ) {
@@ -374,7 +384,10 @@ pub fn build_todo_detail_lines(
     }
     if let Some(ref rem) = task.reminder_iso.as_deref().and_then(|d| d.get(..16)) {
         for line in wrap_styled_spans(
-            &[Span::styled(format!("Reminder:   {rem}"), theme.muted_style())],
+            &[Span::styled(
+                format!("Reminder:   {rem}"),
+                theme.muted_style(),
+            )],
             width,
             hanging,
         ) {
@@ -468,7 +481,13 @@ mod tests {
         let rendered_title = title_lines
             .iter()
             .enumerate()
-            .map(|(i, l)| if i == 0 { l.trim_start_matches("  [x] ") } else { l.trim() })
+            .map(|(i, l)| {
+                if i == 0 {
+                    l.trim_start_matches("  [x] ")
+                } else {
+                    l.trim()
+                }
+            })
             .collect::<String>();
         assert_eq!(norm(&rendered_title), norm(title));
 

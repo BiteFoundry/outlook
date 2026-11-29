@@ -12,11 +12,15 @@ use std::{
 };
 
 /// Environment variables read for extra root CAs, in this order. All of them are additive.
-pub(crate) const EXTRA_CA_ENV_VARS: [&str; 3] =
-    ["OUTLOOK_EXTRA_CA_PEM", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"];
+pub(crate) const EXTRA_CA_ENV_VARS: [&str; 3] = [
+    "OUTLOOK_EXTRA_CA_PEM",
+    "SSL_CERT_FILE",
+    "NODE_EXTRA_CA_CERTS",
+];
 
 /// Text added to an error whose cause is an untrusted server certificate.
-pub(crate) const TLS_TRUST_HINT: &str = "TLS certificate was not trusted (unknown issuer). If your \
+pub(crate) const TLS_TRUST_HINT: &str =
+    "TLS certificate was not trusted (unknown issuer). If your \
 network uses a TLS-inspecting proxy, export its root CA as PEM and set OUTLOOK_EXTRA_CA_PEM=<path> \
 (SSL_CERT_FILE and NODE_EXTRA_CA_CERTS are also honoured), or install the CA into the OS trust \
 store. Run 'outlook doctor' to see which CA sources were loaded.";
@@ -105,7 +109,9 @@ pub(crate) fn load_extra_cas(sources: Vec<(&'static str, PathBuf)>) -> ExtraCas 
             Ok((certs, 0)) => (certs, None),
             Ok((certs, rejected)) => (
                 certs,
-                Some(format!("skipped {rejected} certificates that could not be used")),
+                Some(format!(
+                    "skipped {rejected} certificates that could not be used"
+                )),
             ),
             Err(err) => (Vec::new(), Some(err)),
         };
@@ -188,9 +194,9 @@ pub(crate) fn client_builder() -> reqwest::ClientBuilder {
 /// [`client_builder`] with an explicit set of extra CAs.
 pub(crate) fn client_builder_with(cas: &ExtraCas) -> reqwest::ClientBuilder {
     let builder = reqwest::Client::builder().tls_built_in_native_certs(cas.native_roots);
-    cas.certs
-        .iter()
-        .fold(builder, |builder, cert| builder.add_root_certificate(cert.clone()))
+    cas.certs.iter().fold(builder, |builder, cert| {
+        builder.add_root_certificate(cert.clone())
+    })
 }
 
 /// [`TLS_TRUST_HINT`] when any cause in the chain is an untrusted server certificate. Matching
@@ -335,7 +341,10 @@ mod tests {
         let sources = extra_ca_sources_from(|var| {
             (var == "NODE_EXTRA_CA_CERTS").then(|| "~/corp.pem".to_string())
         });
-        assert_eq!(sources, vec![("NODE_EXTRA_CA_CERTS", home.join("corp.pem"))]);
+        assert_eq!(
+            sources,
+            vec![("NODE_EXTRA_CA_CERTS", home.join("corp.pem"))]
+        );
     }
 
     #[test]
@@ -378,12 +387,16 @@ mod tests {
             .context("Graph HTTP request failed (GET https://graph.microsoft.com/v1.0/me)");
         assert_eq!(tls_trust_hint(&untrusted), Some(TLS_TRUST_HINT));
         let wrapped = format!("{:#}", with_tls_hint(untrusted));
-        assert!(wrapped.starts_with("TLS certificate was not trusted"), "{wrapped}");
+        assert!(
+            wrapped.starts_with("TLS certificate was not trusted"),
+            "{wrapped}"
+        );
         assert!(wrapped.contains("Graph HTTP request failed"), "{wrapped}");
 
         for other in [
             anyhow::anyhow!("operation timed out").context("Graph HTTP request failed"),
-            anyhow::anyhow!("Connection refused (os error 10061)").context("client error (Connect)"),
+            anyhow::anyhow!("Connection refused (os error 10061)")
+                .context("client error (Connect)"),
         ] {
             assert_eq!(tls_trust_hint(&other), None);
             let text = format!("{:#}", with_tls_hint(other));
