@@ -1,0 +1,40 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ 1 Mail (3) · 2 Cal · 3 │ Inbox         [All] [Threads] [+Compose] │ [r] [R] [f] [e] [u] [g] [m] [Del] [H: HTML] [A]
+ Ctrl+K     [All] [+New]│ ● Elena Park                       09:15 │  Q4 Platform v2.4 Release Sign-Off & Benchmarks  ⚑
+ FAVORITES              │   Q4 Platform v2.4 Release Sign- 📎  ⚑ ❗  │  ❗ High
+▎▾ Inbox               3│ ● Marcus Chen                      08:42 │  From: Elena Park <elena.park@ac 2025-11-19T09:15
+ ● Unread              4│   Incident Runbook & On-Call Handoff Lin │  To:   Alex Rivera <alex.rivera@acme.dev>, Marcus
+ ⚑ Flagged             2│ ● Priya Patel                      07:55 │        Chen <marcus.chen@acme.dev>
+ ✎ Drafts               │   Security Audit: Entra ID PKCE Sco 📎  ⚑ │  Cc:   Priya Patel <priya.patel@acme.dev>
+ ↗ Sent                 │   Sofia Morales                    16:20 │  [FILE v24-benchmarks.pdf]
+ ▣ Archive             ╭ Omni-Switcher · > cmd  # folder  @ contact  / search · Esc Close ──────╮─────────────────────
+ ⌫ Trash               │> @▏                                                                    │
+ FOLDERS               │                                                                        │ry checks are green
+ • Releases            │ Compose to Elena Park <elena.park@acme.dev>                  Org       │
+                       │ Compose to Marcus Chen <marcus.chen@acme.dev>                Org       │ (down from 48ms)
+                       │ Compose to Priya Patel <priya.patel@acme.dev>                Org       │ cold median
+                       │ Compose to Sofia Morales <sofia.morales@acme.dev>            Recent    │ross 24h soak
+                       │                                                                        │ase Dashboard and
+                       │                                                                        │ UTC.
+                       │                                                                        │
+                       │                                                                        │
+                       │                                                                        │
+                       │                                                                        │
+                       │                                                                        │
+                       │                                                                        │
+                       │                                                                        │
+                       │                                                                        │
+                       │                                                                        │
+                       │                                                                        │
+                       ╰────────────────────────────────────────────────────────────────────────╯
+                        │                                          │
+                        │                                          │
+                        │                                          │
+                        │                                          │
+                        │                                          │
+                        │                                          │
+                        │                                          │
+ [MODAL]  alex.rivera@acme.dev · Mail · Inbox · ✓ Synced                          ↑↓ Select · Enter Confirm · Esc Close

@@ -1,0 +1,40 @@
+---
+source: tests/tui_snapshots.rs
+expression: rendered
+---
+ 1 Mail (3) · 2 Cal · 3 │ Inbox         [All] [Threads] [+Compose] │ [r] [R] [f] [e] [u] [g] [m] [Del] [H: HTML] [A]
+ Ctrl+K     [All] [+New]│ ● Elena Park                       09:15 │  Q4 Platform v2.4 Release Sign-Off & Benchmarks  ⚑
+ FAVORITES              │   Q4 Platform v2.4 Release Sign- 📎  ⚑ ❗  │  ❗ High
+▎▾ Inbox               3│ ● Marcus Chen                      08:42 │  From: Elena Park <elena.park@ac 2025-11-19T09:15
+ ● Unread              4│   Incident Runbook & On-Call Handoff Lin │  To:   Alex Rivera <alex.rivera@acme.dev>, Marcus
+ ⚑ Flagged             2│ ● Priya Patel                      07:55 │        Chen <marcus.chen@acme.dev>
+ ✎ Drafts               │   Security Audit: Entra ID PKCE Sco 📎  ⚑ │  Cc:   Priya Patel <priya.patel@acme.dev>
+ ↗ Sent                 │   Sofia Morales                    16:20 │  [FILE v24-benchmarks.pdf]
+ ▣ Archive              │   Minimal-Chrome TUI Palette & Accessibi │  ────────────────────────────────────────────────
+ ⌫ Trash                │                                          │  ### v2.4 Canary Summary
+ FOLDERS              ╭ Settings · Enter Toggle/Open · Esc Close ────────────────────────────────╮y checks are green
+ • Releases           │ Notifications         On                                                 │
+                      │ Left sidebar          On                                                 │(down from 48ms)
+                      │ Thread grouping       On                                                 │cold median
+                      │ Focused inbox filter  Off                                                │oss 24h soak
+                      │ Inline image previews Off                                                │se Dashboard and
+                      │ Image protocol        Halfblock                                          │UTC.
+                      │ Message density       Cozy                                               │
+                      │ Color theme           Midnight Dark                                      │
+                      │ Download folder       /downloads/outlook                                 │
+                      │ Keyboard shortcuts    View help                                          │
+                      │ Graph URL             https://graph.microsoft.com/v1.0                   │
+                      │ Config file           /config/outlook-cli/config.toml                    │
+                      │                                                                          │
+                      │ Changes are saved automatically to config.toml                           │
+                      ╰──────────────────────────────────────────────────────────────────────────╯
+                        │                                          │
+                        │                                          │
+                        │                                          │
+                        │                                          │
+                        │                                          │
+                        │                                          │
+                        │                                          │
+                        │                                          │
+                        │                                          │
+ [MODAL]  alex.rivera@acme.dev · Mail · Inbox · ✓ Synced                          ↑↓ Select · Enter Confirm · Esc Close
