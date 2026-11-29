@@ -295,6 +295,7 @@ impl Keymap {
             Action::OpenOverlay(OverlayKind::ThemePicker),
         );
         map.bind(any, Char('b'), M::CONTROL, Action::ToggleNavRail);
+        map.bind(any, Char('m'), M::ALT, Action::ToggleMouseCapture);
 
         map
     }

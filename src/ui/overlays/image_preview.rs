@@ -23,7 +23,7 @@ use crate::{
     ui::{
         action::Action,
         app::{AppState, PendingPixelGraphic, UiState},
-        hitmap::{ButtonId, HitMap, HitTarget},
+        hitmap::{ButtonId, HitMap, HitTarget, ScrollbarId},
         overlays::{centered_rect, OverlayOutcome},
     },
 };
@@ -464,6 +464,19 @@ impl ImagePreviewOverlay {
                     .thumb_style(Style::default().fg(theme.accent))
                     .track_style(theme.muted_style());
                 frame.render_stateful_widget(scrollbar, sb_area, &mut sb_state);
+                let sb_geom = bitefoundry_tui_mouse::ScrollbarGeom::new(
+                    sb_area,
+                    usize::from(total_rows),
+                    usize::from(avail_h),
+                    usize::from(sy),
+                );
+                hitmap.add(
+                    sb_area,
+                    HitTarget::Scrollbar {
+                        id: ScrollbarId::ImagePreview,
+                        geom: sb_geom,
+                    },
+                );
             }
         } else if let Some(err) = err_opt {
             frame.render_widget(
@@ -480,15 +493,41 @@ impl ImagePreviewOverlay {
             );
         }
 
-        let footer =
-            " ↑↓/jk/Wheel: Scroll   [/]: Prev/Next   +/- (0): Zoom   p: Protocol   d: Save   Esc/q/v: Close ";
-        frame.render_widget(
-            Paragraph::new(Span::styled(
-                crate::ui::chrome::truncate_width(footer, footer_area.width as usize),
-                theme.muted_style(),
-            )),
-            footer_area,
-        );
+        let pills: &[(&str, ButtonId)] = &[
+            ("[←]", ButtonId::ImgPrev),
+            ("[→]", ButtonId::ImgNext),
+            ("[-]", ButtonId::ImgZoomOut),
+            ("[+]", ButtonId::ImgZoomIn),
+            ("[Fit]", ButtonId::ImgZoomFit),
+            ("[Protocol]", ButtonId::ImgProtocol),
+        ];
+        let mut x = footer_area.x.saturating_add(1);
+        for &(label, btn_id) in pills {
+            let w = label.width() as u16;
+            if x.saturating_add(w) > footer_area.right() {
+                break;
+            }
+            let pill_rect = Rect::new(x, footer_area.y, w, 1);
+            let pill_style = if ui.hover.is_hovered(pill_rect) {
+                theme.selection()
+            } else {
+                Style::default().fg(theme.accent).bg(theme.bg_elevated)
+            };
+            frame.render_widget(Paragraph::new(Span::styled(label, pill_style)), pill_rect);
+            hitmap.add(pill_rect, HitTarget::Button(btn_id));
+            x = x.saturating_add(w + 1);
+        }
+        let rem = footer_area.right().saturating_sub(x);
+        if rem >= 4 {
+            let hint = " ↑↓/Wheel: Scroll · d: Save · Esc/q/v: Close ";
+            frame.render_widget(
+                Paragraph::new(Span::styled(
+                    crate::ui::chrome::truncate_width(hint, rem as usize),
+                    theme.muted_style(),
+                )),
+                Rect::new(x, footer_area.y, rem, 1),
+            );
+        }
     }
 }
 

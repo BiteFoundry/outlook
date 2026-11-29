@@ -11,7 +11,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::app::{AppState, Focus, NarrowPane, UiState};
 use super::chrome::truncate_width;
-use super::hitmap::{ButtonId, HitMap, HitTarget};
+use super::hitmap::{ButtonId, DividerId, HitMap, HitTarget, ScrollbarId};
 use super::nav_pane::{TAB_CALENDAR, TAB_MAIL, TAB_TASKS};
 use super::toast::ToastKind;
 use super::{calendar_view, mail_view, nav_pane, overlays, todo_view};
@@ -55,6 +55,24 @@ pub fn compute_layout(
     medium_reader_fullscreen: bool,
     narrow_pane: NarrowPane,
 ) -> LayoutPlan {
+    compute_layout_with_widths(
+        area,
+        show_nav_rail,
+        medium_reader_fullscreen,
+        narrow_pane,
+        None,
+        None,
+    )
+}
+
+pub fn compute_layout_with_widths(
+    area: Rect,
+    show_nav_rail: bool,
+    medium_reader_fullscreen: bool,
+    narrow_pane: NarrowPane,
+    nav_width_override: Option<u16>,
+    list_width_override: Option<u16>,
+) -> LayoutPlan {
     if area.width < 10 || area.height < 4 {
         return LayoutPlan {
             status: Rect::new(area.x, area.bottom().saturating_sub(1), area.width, 1),
@@ -72,10 +90,20 @@ pub fn compute_layout(
 
     match mode {
         LayoutMode::Wide => {
-            let nav_w = if show_nav_rail { 24 } else { 0 };
+            let nav_w = if show_nav_rail {
+                let max_nav = (area.width / 3).max(16);
+                nav_width_override
+                    .map(|w| w.clamp(16, max_nav))
+                    .unwrap_or(24)
+            } else {
+                0
+            };
             let nav_sep = if nav_w > 0 { 1 } else { 0 };
             let remaining = area.width.saturating_sub(nav_w + nav_sep);
-            let list_w = remaining.saturating_sub(34).clamp(28, 42);
+            let max_list = remaining.saturating_sub(25).max(20);
+            let list_w = list_width_override
+                .map(|w| w.clamp(20, max_list))
+                .unwrap_or_else(|| remaining.saturating_sub(34).clamp(28, 42));
 
             let cols = Layout::default()
                 .direction(Direction::Horizontal)
@@ -98,7 +126,14 @@ pub fn compute_layout(
             }
         }
         LayoutMode::Medium => {
-            let nav_w = if show_nav_rail { 22 } else { 0 };
+            let nav_w = if show_nav_rail {
+                let max_nav = area.width.saturating_sub(31).max(16);
+                nav_width_override
+                    .map(|w| w.clamp(16, max_nav))
+                    .unwrap_or(22)
+            } else {
+                0
+            };
             let nav_sep = if nav_w > 0 { 1 } else { 0 };
             let cols = Layout::default()
                 .direction(Direction::Horizontal)
@@ -184,11 +219,13 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     };
     frame.render_widget(Paragraph::new("").style(base_bg), area);
 
-    let plan = compute_layout(
+    let plan = compute_layout_with_widths(
         area,
         ui.show_nav_rail,
         ui.medium_reader_fullscreen,
         ui.narrow_pane,
+        ui.nav_width_override,
+        ui.list_width_override,
     );
     ui.nav_area = plan.nav.unwrap_or_default();
     ui.mail_list_scroll.area = Rect::default();
@@ -215,6 +252,30 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     }
     if let Some(reader_area) = plan.reader {
         hitmap.add(reader_area, HitTarget::Pane(Focus::Reader));
+    }
+
+    // Register 3-cell generous divider grab zones (`pad = 1`) over background panes BEFORE
+    // interactive items/rows so adjacent rows and buttons are never shadowed, then register the
+    // exact 1-cell `│` hairline column (`pad = 0`) after the panes.
+    if let Some(nav_r) = plan.nav {
+        if let Some(right_r) = plan.list.or(plan.reader) {
+            let sep_x = nav_r.right();
+            if sep_x < right_r.x && sep_x < area.right() {
+                let wide_hit =
+                    bitefoundry_tui_mouse::divider_hit_rect(sep_x, nav_r.y, nav_r.height, 1);
+                hitmap.add(wide_hit, HitTarget::PaneDivider(DividerId::NavList));
+            }
+        }
+    }
+    if let (Some(list_r), Some(reader_r)) = (plan.list, plan.reader) {
+        if plan.mode == Some(LayoutMode::Wide) {
+            let sep_x = list_r.right();
+            if sep_x < reader_r.x && sep_x < area.right() {
+                let wide_hit =
+                    bitefoundry_tui_mouse::divider_hit_rect(sep_x, list_r.y, list_r.height, 1);
+                hitmap.add(wide_hit, HitTarget::PaneDivider(DividerId::ListReader));
+            }
+        }
     }
 
     match ui.active_nav_tab {
@@ -245,15 +306,22 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
         _ => {}
     }
 
-    // 1-cell vertical hairline separators between adjacent panes
+    // 1-cell vertical hairline separators between adjacent panes (+ exact 1-cell divider target)
     let focus = ui.focus();
     if let Some(nav_r) = plan.nav {
         if let Some(right_r) = plan.list.or(plan.reader) {
             let sep_x = nav_r.right();
             if sep_x < right_r.x && sep_x < area.right() {
+                let wide_hit =
+                    bitefoundry_tui_mouse::divider_hit_rect(sep_x, nav_r.y, nav_r.height, 1);
+                let exact_hit =
+                    bitefoundry_tui_mouse::divider_hit_rect(sep_x, nav_r.y, nav_r.height, 0);
+                hitmap.add(exact_hit, HitTarget::PaneDivider(DividerId::NavList));
+                let sep_highlighted = ui.divider_drag.active_id() == Some(DividerId::NavList)
+                    || ui.hover.is_hovered(wide_hit);
                 let sep_focused = matches!(focus, Focus::Nav | Focus::List)
                     || (focus == Focus::Reader && plan.list.is_none());
-                let sep_style = if sep_focused {
+                let sep_style = if sep_focused || sep_highlighted {
                     ui.theme.accent_style()
                 } else {
                     ui.theme.subtle_style()
@@ -267,8 +335,15 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
         if plan.mode == Some(LayoutMode::Wide) {
             let sep_x = list_r.right();
             if sep_x < reader_r.x && sep_x < area.right() {
+                let wide_hit =
+                    bitefoundry_tui_mouse::divider_hit_rect(sep_x, list_r.y, list_r.height, 1);
+                let exact_hit =
+                    bitefoundry_tui_mouse::divider_hit_rect(sep_x, list_r.y, list_r.height, 0);
+                hitmap.add(exact_hit, HitTarget::PaneDivider(DividerId::ListReader));
+                let sep_highlighted = ui.divider_drag.active_id() == Some(DividerId::ListReader)
+                    || ui.hover.is_hovered(wide_hit);
                 let sep_focused = matches!(focus, Focus::List | Focus::Reader);
-                let sep_style = if sep_focused {
+                let sep_style = if sep_focused || sep_highlighted {
                     ui.theme.accent_style()
                 } else {
                     ui.theme.subtle_style()
@@ -288,6 +363,8 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
             }
         }
     }
+
+    register_pane_scrollbars(frame, ui, &mut hitmap);
 
     draw_status_bar(frame, plan.status, app, ui, &mut hitmap);
     draw_toasts(frame, area, ui);
@@ -325,8 +402,103 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     }
     ui.overlays = overlays;
 
+    if let Some((pane, anchor, cursor)) = ui.drag_selection.active_range() {
+        bitefoundry_tui_mouse::render_selection_highlight(
+            frame.buffer_mut(),
+            pane,
+            anchor,
+            cursor,
+            Style::default(),
+        );
+    }
+
     ui.hitmap = hitmap;
     cursor_pos
+}
+
+fn register_pane_scrollbars(frame: &mut Frame, ui: &UiState, hitmap: &mut HitMap) {
+    let list_id = match ui.active_nav_tab {
+        TAB_CALENDAR => ScrollbarId::CalendarList,
+        TAB_TASKS => ScrollbarId::TodoList,
+        _ => ScrollbarId::MailList,
+    };
+    let detail_id = match ui.active_nav_tab {
+        TAB_CALENDAR => ScrollbarId::CalendarDetail,
+        TAB_TASKS => ScrollbarId::TodoDetail,
+        _ => ScrollbarId::MailReader,
+    };
+    let (list_scroll, list_viewport) = match ui.active_nav_tab {
+        TAB_CALENDAR => (
+            &ui.cal_list_scroll,
+            usize::from(ui.cal_list_scroll.area.height),
+        ),
+        TAB_TASKS => (
+            &ui.todo_list_scroll,
+            usize::from(ui.todo_list_scroll.area.height),
+        ),
+        _ => {
+            let row_h = if ui.density == crate::config::DensityMode::Cozy {
+                2
+            } else {
+                1
+            };
+            (
+                &ui.mail_list_scroll,
+                (usize::from(ui.mail_list_scroll.area.height) / row_h).max(1),
+            )
+        }
+    };
+    let detail_scroll = match ui.active_nav_tab {
+        TAB_CALENDAR => &ui.cal_detail_scroll,
+        TAB_TASKS => &ui.todo_detail_scroll,
+        _ => &ui.mail_read_scroll,
+    };
+    let detail_viewport = usize::from(detail_scroll.area.height);
+
+    for (id, area, total, viewport, offset) in [
+        (
+            list_id,
+            list_scroll.area,
+            list_scroll.total_lines,
+            list_viewport,
+            list_scroll.offset,
+        ),
+        (
+            detail_id,
+            detail_scroll.area,
+            detail_scroll.total_lines,
+            detail_viewport,
+            detail_scroll.offset,
+        ),
+    ] {
+        if area.width < 2 || area.height == 0 {
+            continue;
+        }
+        let track = Rect::new(area.right().saturating_sub(1), area.y, 1, area.height);
+        let geom = bitefoundry_tui_mouse::ScrollbarGeom::new(track, total, viewport, offset);
+        if !geom.is_scrollable() {
+            continue;
+        }
+        hitmap.add(track, HitTarget::Scrollbar { id, geom });
+
+        if ui.hover.is_hovered(track) || ui.scrollbar_drag.active_id() == Some(id) {
+            let thumb = geom.thumb_rect();
+            let buf = frame.buffer_mut();
+            let track_style = ui.theme.subtle_style();
+            let thumb_style = ui.theme.accent_style();
+            for y in track.top()..track.bottom() {
+                if let Some(cell) = buf.cell_mut((track.x, y)) {
+                    if y >= thumb.top() && y < thumb.bottom() {
+                        cell.set_symbol("█");
+                        cell.set_style(thumb_style);
+                    } else {
+                        cell.set_symbol("│");
+                        cell.set_style(track_style);
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn draw_vertical_hairline(frame: &mut Frame, x: u16, y: u16, height: u16, style: Style) {
@@ -1748,5 +1920,747 @@ mod tests {
             after_off < before_off,
             "compose body wheel-up must scroll offset up"
         );
+    }
+
+    #[test]
+    fn theme_picker_mouse_hover_filter_preview_confirm_and_cancel() {
+        use crate::ui::action::Action;
+        use crate::ui::overlays::{Overlay, OverlayKind};
+        use ratatui::{backend::TestBackend, Terminal};
+
+        let _lock = crate::config::TEST_ENV_LOCK.blocking_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let dir_str = dir.path().to_string_lossy().to_string();
+        let _env = crate::config::EnvVarGuard::set(&[
+            ("OUTLOOK_CONFIG_DIR", Some(&dir_str)),
+            ("NO_COLOR", None),
+        ]);
+
+        let (mut app, mut ui) = make_ui_test_harness();
+        let orig_theme = ui.theme.clone();
+        let mut term = Terminal::new(TestBackend::new(120, 36)).unwrap();
+
+        action::dispatch(
+            Action::OpenOverlay(OverlayKind::ThemePicker),
+            &mut app,
+            &mut ui,
+        );
+        term.draw(|f| {
+            let _ = draw(f, &mut app, &mut ui);
+        })
+        .unwrap();
+        assert!(
+            ui.theme_picker_layout.row_rects.len() >= 2,
+            "expected at least 2 theme rows in ThemePickerLayout"
+        );
+
+        // Hover over second visible row updates theme_picker_hover
+        let (target_idx, target_rect) = ui.theme_picker_layout.row_rects[1];
+        assert!(action::handle_mouse_move(
+            target_rect.x + 1,
+            target_rect.y,
+            &mut ui
+        ));
+        assert_eq!(ui.theme_picker_hover, Some(target_idx));
+
+        // Clicking the filter bar activates typing mode
+        let filter_r = ui.theme_picker_layout.filter_area;
+        action::dispatch(
+            Action::Click {
+                column: filter_r.x + 1,
+                row: filter_r.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        match ui.overlays.last() {
+            Some(Overlay::ThemePicker(p)) => assert!(p.filter_active),
+            other => panic!("expected ThemePicker overlay, got {other:?}"),
+        }
+
+        // Single-clicking an unselected row live-previews that theme
+        let other_row = ui
+            .theme_picker_layout
+            .row_rects
+            .iter()
+            .copied()
+            .find(|(idx, _)| match ui.overlays.last() {
+                Some(Overlay::ThemePicker(p)) => p.selected != *idx,
+                _ => false,
+            })
+            .expect("expected at least one unselected theme row");
+        action::dispatch(
+            Action::Click {
+                column: other_row.1.x + 1,
+                row: other_row.1.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        match ui.overlays.last() {
+            Some(Overlay::ThemePicker(p)) => assert_eq!(p.selected, other_row.0),
+            other => panic!("expected ThemePicker still open after first click, got {other:?}"),
+        }
+
+        // Clicking outside modal cancels and reverts to the original theme
+        action::dispatch(Action::Click { column: 0, row: 0 }, &mut app, &mut ui);
+        assert!(ui.overlays.is_empty());
+        assert_eq!(ui.theme.bg_canvas, orig_theme.bg_canvas);
+        assert_eq!(ui.theme_picker_hover, None);
+
+        // Re-open, click a row to preview, then click same selected row to confirm
+        action::dispatch(
+            Action::OpenOverlay(OverlayKind::ThemePicker),
+            &mut app,
+            &mut ui,
+        );
+        term.draw(|f| {
+            let _ = draw(f, &mut app, &mut ui);
+        })
+        .unwrap();
+        let pick_row = ui
+            .theme_picker_layout
+            .row_rects
+            .iter()
+            .copied()
+            .find(|(idx, _)| match ui.overlays.last() {
+                Some(Overlay::ThemePicker(p)) => p.selected != *idx,
+                _ => false,
+            })
+            .expect("expected unselected row");
+        action::dispatch(
+            Action::Click {
+                column: pick_row.1.x + 1,
+                row: pick_row.1.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert!(matches!(ui.overlays.last(), Some(Overlay::ThemePicker(_))));
+        action::dispatch(
+            Action::Click {
+                column: pick_row.1.x + 1,
+                row: pick_row.1.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert!(
+            ui.overlays.is_empty(),
+            "clicking selected theme row must confirm and close modal"
+        );
+        assert!(ui.active_theme_name.is_some());
+    }
+
+    #[test]
+    fn image_preview_toolbar_mouse_pills_drive_navigation_zoom_and_protocol() {
+        use crate::models::MailAttachment;
+        use crate::ui::action::Action;
+        use crate::ui::overlays::image_preview::ImagePreviewOverlay;
+        use crate::ui::overlays::Overlay;
+        use ratatui::{backend::TestBackend, Terminal};
+
+        let _lock = crate::config::TEST_ENV_LOCK.blocking_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let dir_str = dir.path().to_string_lossy().to_string();
+        let _env = crate::config::EnvVarGuard::set(&[
+            ("OUTLOOK_CONFIG_DIR", Some(&dir_str)),
+            ("NO_COLOR", None),
+        ]);
+
+        let (mut app, mut ui) = make_ui_test_harness();
+        let mut msg = sample_mail_msg("img-1", "Screenshots", "2026-11-25T10:00:00Z");
+        msg.attachments = vec![
+            MailAttachment {
+                id: "a1".into(),
+                name: "one.png".into(),
+                content_type: "image/png".into(),
+                size: 100,
+                is_inline: false,
+                content_id: None,
+                content_bytes_b64: None,
+            },
+            MailAttachment {
+                id: "a2".into(),
+                name: "two.png".into(),
+                content_type: "image/png".into(),
+                size: 100,
+                is_inline: false,
+                content_id: None,
+                content_bytes_b64: None,
+            },
+        ];
+        let overlay = ImagePreviewOverlay::from_mail_message(&msg, None).unwrap();
+        ui.push_overlay(Overlay::ImagePreview(overlay));
+
+        let mut term = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        term.draw(|f| {
+            let _ = draw(f, &mut app, &mut ui);
+        })
+        .unwrap();
+
+        for btn in [
+            ButtonId::ImgPrev,
+            ButtonId::ImgNext,
+            ButtonId::ImgZoomOut,
+            ButtonId::ImgZoomIn,
+            ButtonId::ImgZoomFit,
+            ButtonId::ImgProtocol,
+        ] {
+            assert!(
+                ui.hitmap.region_of(HitTarget::Button(btn)).is_some(),
+                "expected ImagePreview toolbar pill {btn:?} in hitmap"
+            );
+        }
+
+        let click_btn = |btn: ButtonId, app: &mut AppState, ui: &mut UiState| {
+            let r = ui
+                .hitmap
+                .region_of(HitTarget::Button(btn))
+                .expect("pill region");
+            action::dispatch(
+                Action::Click {
+                    column: r.x,
+                    row: r.y,
+                },
+                app,
+                ui,
+            );
+        };
+
+        click_btn(ButtonId::ImgNext, &mut app, &mut ui);
+        assert!(matches!(
+            ui.overlays.last(),
+            Some(Overlay::ImagePreview(p)) if p.index == 1
+        ));
+        click_btn(ButtonId::ImgPrev, &mut app, &mut ui);
+        assert!(matches!(
+            ui.overlays.last(),
+            Some(Overlay::ImagePreview(p)) if p.index == 0
+        ));
+
+        click_btn(ButtonId::ImgZoomIn, &mut app, &mut ui);
+        assert!(matches!(
+            ui.overlays.last(),
+            Some(Overlay::ImagePreview(p)) if p.zoom_pct == 125
+        ));
+        click_btn(ButtonId::ImgZoomIn, &mut app, &mut ui);
+        assert!(matches!(
+            ui.overlays.last(),
+            Some(Overlay::ImagePreview(p)) if p.zoom_pct == 150
+        ));
+        click_btn(ButtonId::ImgZoomFit, &mut app, &mut ui);
+        assert!(matches!(
+            ui.overlays.last(),
+            Some(Overlay::ImagePreview(p)) if p.zoom_pct == 100
+        ));
+        click_btn(ButtonId::ImgZoomOut, &mut app, &mut ui);
+        assert!(matches!(
+            ui.overlays.last(),
+            Some(Overlay::ImagePreview(p)) if p.zoom_pct == 75
+        ));
+
+        let prev_proto = ui.graphics_caps.protocol;
+        click_btn(ButtonId::ImgProtocol, &mut app, &mut ui);
+        assert_ne!(ui.graphics_caps.protocol, prev_proto);
+    }
+
+    #[test]
+    fn drag_selection_highlights_extracts_osc52_and_toasts() {
+        use crate::ui::action::Action;
+        use ratatui::{backend::TestBackend, Terminal};
+
+        let (mut app, mut ui) = make_ui_test_harness();
+        let mut msg = sample_mail_msg("sel-1", "Hello Drag Selection", "2026-11-25T10:00:00Z");
+        msg.body_html = "<p>Copy this exact phrase from the reader</p>".into();
+        msg.body_plain = "Copy this exact phrase from the reader".into();
+        app.mail_messages = vec![msg];
+        app.active_mail_id = Some("sel-1".into());
+        ui.mail_list_scroll.selected_idx = Some(0);
+
+        let mut term = Terminal::new(TestBackend::new(140, 32)).unwrap();
+        term.draw(|f| {
+            let _ = draw(f, &mut app, &mut ui);
+        })
+        .unwrap();
+        let reader = ui.mail_read_scroll.area;
+        assert!(reader.width >= 20 && reader.height >= 4);
+
+        // Press inside reader -> enters Pending
+        let start_col = reader.x + 2;
+        let start_row = reader.y;
+        action::dispatch(
+            Action::Click {
+                column: start_col,
+                row: start_row,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert!(ui.drag_selection.is_pending());
+
+        // 1-cell jitter stays Pending
+        action::dispatch(
+            Action::MouseDrag {
+                column: start_col + 1,
+                row: start_row,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert!(ui.drag_selection.is_pending());
+
+        // Drag >= 2 cells activates selection and renders REVERSED highlight
+        let end_col = start_col + 12;
+        action::dispatch(
+            Action::MouseDrag {
+                column: end_col,
+                row: start_row,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert!(ui.drag_selection.is_active());
+
+        term.draw(|f| {
+            let _ = draw(f, &mut app, &mut ui);
+            ui.last_frame_buf = Some(f.buffer_mut().clone());
+        })
+        .unwrap();
+        assert!(
+            term.backend().buffer()[(start_col, start_row)]
+                .modifier
+                .contains(Modifier::REVERSED),
+            "expected REVERSED selection highlight on dragged cells"
+        );
+
+        // Release extracts text, queues OSC 52 sequence, and shows copied toast
+        action::dispatch(
+            Action::MouseUp {
+                column: end_col,
+                row: start_row,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert!(!ui.drag_selection.is_active());
+        assert!(!ui.drag_selection.is_pending());
+        let osc52 = ui.osc52_pending.take().expect("expected OSC 52 sequence");
+        assert!(
+            osc52.contains("]52;c;"),
+            "unexpected OSC 52 payload: {osc52}"
+        );
+        let toast_msg = ui
+            .toasts
+            .current()
+            .map(|t| t.message.as_str())
+            .unwrap_or("");
+        assert!(
+            toast_msg.starts_with("Copied selection ("),
+            "unexpected toast: {toast_msg}"
+        );
+    }
+
+    #[test]
+    fn click_tracker_double_click_across_mail_calendar_tasks_and_file_picker() {
+        use crate::models::{CalendarEvent, TodoList, TodoTask};
+        use crate::ui::action::Action;
+        use crate::ui::overlays::file_picker::FilePickerOverlay;
+        use crate::ui::overlays::Overlay;
+        use ratatui::{backend::TestBackend, Terminal};
+
+        let (mut app, mut ui) = make_ui_test_harness();
+        app.mail_messages = vec![sample_mail_msg("m1", "Mail One", "2026-11-25T10:00:00Z")];
+        app.active_mail_id = Some("m1".into());
+        app.calendar_events = vec![CalendarEvent {
+            id: "ev1".into(),
+            subject: "Standup".into(),
+            start_iso: "2026-11-25T09:00:00".into(),
+            end_iso: "2026-11-25T09:30:00".into(),
+            time_zone: "UTC".into(),
+            ..Default::default()
+        }];
+        app.todo_lists = vec![TodoList {
+            id: "tl1".into(),
+            display_name: "Tasks".into(),
+            wellknown_list_name: Some("defaultList".into()),
+            is_owner: true,
+            is_shared: false,
+        }];
+        app.active_todo_list_id = Some("tl1".into());
+        app.todo_tasks = vec![TodoTask {
+            id: "tk1".into(),
+            list_id: "tl1".into(),
+            title: "Ship Wave M1".into(),
+            status: "notStarted".into(),
+            importance: "normal".into(),
+            body_plain: None,
+            due_date_iso: None,
+            reminder_iso: None,
+            completed_at: None,
+            created_at: None,
+            updated_at: None,
+        }];
+
+        let mut term = Terminal::new(TestBackend::new(140, 32)).unwrap();
+
+        // 1. Mail: single click keeps Focus::List, double click activates Focus::Reader
+        ui.active_nav_tab = TAB_MAIL;
+        ui.set_focus(Focus::List);
+        term.draw(|f| {
+            let _ = draw(f, &mut app, &mut ui);
+        })
+        .unwrap();
+        let mail_row = ui
+            .hitmap
+            .region_of(HitTarget::ListItem(0))
+            .expect("mail row");
+        ui.clicks.reset();
+        action::dispatch(
+            Action::Click {
+                column: mail_row.x + 2,
+                row: mail_row.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert_eq!(ui.focus(), Focus::List);
+        action::dispatch(
+            Action::Click {
+                column: mail_row.x + 2,
+                row: mail_row.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert_eq!(ui.focus(), Focus::Reader);
+
+        // 2. Calendar: single click selects, double click focuses Focus::Reader
+        ui.active_nav_tab = TAB_CALENDAR;
+        ui.set_focus(Focus::List);
+        term.draw(|f| {
+            let _ = draw(f, &mut app, &mut ui);
+        })
+        .unwrap();
+        let cal_row = ui
+            .hitmap
+            .region_of(HitTarget::ListItem(0))
+            .expect("calendar row");
+        ui.clicks.reset();
+        action::dispatch(
+            Action::Click {
+                column: cal_row.x + 2,
+                row: cal_row.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert_eq!(ui.focus(), Focus::List);
+        action::dispatch(
+            Action::Click {
+                column: cal_row.x + 2,
+                row: cal_row.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert_eq!(ui.focus(), Focus::Reader);
+
+        // 3. Tasks: single click selects without toggling, double click toggles completion
+        ui.active_nav_tab = TAB_TASKS;
+        ui.set_focus(Focus::List);
+        term.draw(|f| {
+            let _ = draw(f, &mut app, &mut ui);
+        })
+        .unwrap();
+        let task_row = ui
+            .hitmap
+            .region_of(HitTarget::ListItem(0))
+            .expect("task row");
+        ui.clicks.reset();
+        // Click past the [ ] checkbox (which is at x+1..x+4) so we hit ListItem(0)
+        let click_x = task_row.x + 8;
+        action::dispatch(
+            Action::Click {
+                column: click_x,
+                row: task_row.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert!(!app.todo_tasks[0].is_completed());
+        action::dispatch(
+            Action::Click {
+                column: click_x,
+                row: task_row.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert!(app.todo_tasks[0].is_completed());
+
+        // 4. FilePicker: single click selects directory without descending, double click descends
+        let root = tempfile::tempdir().unwrap();
+        let sub = root.path().join("subdir");
+        std::fs::create_dir(&sub).unwrap();
+        ui.push_overlay(Overlay::FilePicker(FilePickerOverlay::new_in_dir(
+            root.path().to_path_buf(),
+        )));
+        term.draw(|f| {
+            let _ = draw(f, &mut app, &mut ui);
+        })
+        .unwrap();
+        let fp_row = ui
+            .hitmap
+            .region_of(HitTarget::OverlayItem { index: 0 })
+            .expect("file picker dir row");
+        ui.clicks.reset();
+        action::dispatch(
+            Action::Click {
+                column: fp_row.x + 2,
+                row: fp_row.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        match ui.overlays.last() {
+            Some(Overlay::FilePicker(fp)) => assert_eq!(fp.current_dir, root.path()),
+            other => panic!("expected FilePicker still in root, got {other:?}"),
+        }
+        action::dispatch(
+            Action::Click {
+                column: fp_row.x + 2,
+                row: fp_row.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        match ui.overlays.last() {
+            Some(Overlay::FilePicker(fp)) => assert_eq!(fp.current_dir, sub),
+            other => panic!("expected FilePicker descended into sub, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn pane_divider_drag_resizes_nav_and_list_with_clamping() {
+        use crate::ui::action::Action;
+        use ratatui::{backend::TestBackend, Terminal};
+
+        let (mut app, mut ui) = make_ui_test_harness();
+        let mut term = Terminal::new(TestBackend::new(140, 36)).unwrap();
+        term.draw(|f| {
+            let _ = draw(f, &mut app, &mut ui);
+        })
+        .unwrap();
+        assert_eq!(ui.nav_area.width, 24);
+        assert_eq!(ui.mail_list_scroll.area.width, 42);
+
+        // Drag Nav/List divider right by 6 columns
+        let nav_div = ui
+            .hitmap
+            .region_of(HitTarget::PaneDivider(DividerId::NavList))
+            .expect("NavList divider hit target");
+        let start_x = nav_div.x;
+        action::dispatch(
+            Action::Click {
+                column: start_x,
+                row: nav_div.y + 2,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert_eq!(ui.divider_drag.active_id(), Some(DividerId::NavList));
+        action::dispatch(
+            Action::MouseDrag {
+                column: start_x + 6,
+                row: nav_div.y + 2,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert_eq!(ui.nav_width_override, Some(30));
+        // Drag far left clamps to minimum 16
+        action::dispatch(
+            Action::MouseDrag {
+                column: 0,
+                row: nav_div.y + 2,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert_eq!(ui.nav_width_override, Some(16));
+        action::dispatch(
+            Action::MouseUp {
+                column: 0,
+                row: nav_div.y + 2,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert!(!ui.divider_drag.is_dragging());
+
+        term.draw(|f| {
+            let _ = draw(f, &mut app, &mut ui);
+        })
+        .unwrap();
+        assert_eq!(ui.nav_area.width, 16);
+
+        // Drag List/Reader divider wider by 8 columns
+        let list_div = ui
+            .hitmap
+            .region_of(HitTarget::PaneDivider(DividerId::ListReader))
+            .expect("ListReader divider hit target");
+        let prev_list_w = ui.mail_list_scroll.area.width;
+        action::dispatch(
+            Action::Click {
+                column: list_div.x,
+                row: list_div.y + 2,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert_eq!(ui.divider_drag.active_id(), Some(DividerId::ListReader));
+        action::dispatch(
+            Action::MouseDrag {
+                column: list_div.x + 8,
+                row: list_div.y + 2,
+            },
+            &mut app,
+            &mut ui,
+        );
+        action::dispatch(
+            Action::MouseUp {
+                column: list_div.x + 8,
+                row: list_div.y + 2,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert_eq!(ui.list_width_override, Some(prev_list_w + 8));
+        term.draw(|f| {
+            let _ = draw(f, &mut app, &mut ui);
+        })
+        .unwrap();
+        assert_eq!(ui.mail_list_scroll.area.width, prev_list_w + 8);
+    }
+
+    #[test]
+    fn scrollbar_track_click_and_thumb_drag_scroll_mail_reader() {
+        use crate::ui::action::Action;
+        use ratatui::{backend::TestBackend, Terminal};
+
+        let (mut app, mut ui) = make_ui_test_harness();
+        let mut msg = sample_mail_msg("long-1", "Long Thread", "2026-11-25T10:00:00Z");
+        msg.body_plain = (0..120)
+            .map(|i| format!("Body paragraph line {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        msg.body_html = String::new();
+        app.mail_messages = vec![msg];
+        app.active_mail_id = Some("long-1".into());
+        ui.mail_list_scroll.selected_idx = Some(0);
+
+        let mut term = Terminal::new(TestBackend::new(140, 24)).unwrap();
+        term.draw(|f| {
+            let _ = draw(f, &mut app, &mut ui);
+        })
+        .unwrap();
+
+        let (sb_rect, geom) = ui
+            .hitmap
+            .regions()
+            .find_map(|(r, t)| match *t {
+                HitTarget::Scrollbar {
+                    id: ScrollbarId::MailReader,
+                    geom,
+                } => Some((*r, geom)),
+                _ => None,
+            })
+            .expect("expected MailReader Scrollbar in hitmap");
+        assert!(geom.is_scrollable());
+
+        // Click track below thumb -> PageDown
+        action::dispatch(
+            Action::Click {
+                column: sb_rect.x,
+                row: sb_rect.bottom().saturating_sub(1),
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert!(ui.mail_read_scroll.offset > 0);
+
+        // Re-draw, grab thumb, drag to bottom, release
+        term.draw(|f| {
+            let _ = draw(f, &mut app, &mut ui);
+        })
+        .unwrap();
+        let geom2 = ui
+            .hitmap
+            .regions()
+            .find_map(|(_, t)| match *t {
+                HitTarget::Scrollbar {
+                    id: ScrollbarId::MailReader,
+                    geom,
+                } => Some(geom),
+                _ => None,
+            })
+            .expect("expected updated MailReader Scrollbar");
+        action::dispatch(
+            Action::Click {
+                column: geom2.track.x,
+                row: geom2.thumb_top,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert_eq!(ui.scrollbar_drag.active_id(), Some(ScrollbarId::MailReader));
+        action::dispatch(
+            Action::MouseDrag {
+                column: geom2.track.x,
+                row: geom2.track.bottom().saturating_sub(1),
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert_eq!(ui.mail_read_scroll.offset, geom2.max_scroll());
+        action::dispatch(
+            Action::MouseUp {
+                column: geom2.track.x,
+                row: geom2.track.bottom().saturating_sub(1),
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert!(!ui.scrollbar_drag.is_dragging());
+    }
+
+    #[test]
+    fn alt_m_toggles_mouse_capture_and_clears_active_state() {
+        use crate::ui::action::Action;
+        use crate::ui::keymap::Keymap;
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+        let map = Keymap::default_outlook();
+        assert_eq!(
+            map.resolve(
+                Focus::List,
+                KeyEvent::new(KeyCode::Char('m'), KeyModifiers::ALT)
+            ),
+            Some(Action::ToggleMouseCapture)
+        );
+
+        let (mut app, mut ui) = make_ui_test_harness();
+        assert!(ui.hover.capture_enabled);
+        ui.hover.set_coords(10, 10);
+        action::dispatch(Action::ToggleMouseCapture, &mut app, &mut ui);
+        assert!(!ui.hover.capture_enabled);
+        assert_eq!(ui.hover.pos, None);
+        assert!(ui.mouse_capture_sync_needed);
+
+        ui.mouse_capture_sync_needed = false;
+        action::dispatch(Action::ToggleMouseCapture, &mut app, &mut ui);
+        assert!(ui.hover.capture_enabled);
+        assert!(ui.mouse_capture_sync_needed);
     }
 }
