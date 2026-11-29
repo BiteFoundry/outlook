@@ -4,7 +4,9 @@ use serde_json::Value;
 
 use crate::{cli, graph::calendar::CalendarEditTime};
 
-use super::format_error;
+pub(super) fn format_error(error: anyhow::Error) -> String {
+    format!("{error:#}")
+}
 
 pub fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
     let args = Args::new(arguments);

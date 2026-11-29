@@ -10,9 +10,8 @@ use serde_json::json;
 use crate::{
     auth::AuthManager,
     config::{self, AppConfig, Persona},
-    graph::GraphClient,
+    graph::{is_graph_not_found_error, GraphClient},
     models::SyncCursor,
-    resolver,
     storage::Storage,
 };
 
@@ -58,7 +57,7 @@ pub(crate) fn error_code(err: &anyhow::Error) -> &'static str {
         return "ambiguous";
     }
     let lower = msg.to_ascii_lowercase();
-    if resolver::is_graph_not_found_error(err)
+    if is_graph_not_found_error(err)
         || (!lower.contains("401 ")
             && !lower.contains("403 ")
             && !lower.contains("unauthorized")
