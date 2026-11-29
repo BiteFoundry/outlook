@@ -6,6 +6,7 @@ mod mouse;
 mod navigation;
 mod overlays;
 
+pub use mouse::handle_mouse_move;
 pub use overlays::load_current_preview_image;
 
 use std::path::PathBuf;
@@ -169,6 +170,19 @@ pub enum Action {
         column: u16,
         row: u16,
     },
+    MouseDrag {
+        column: u16,
+        row: u16,
+    },
+    MouseUp {
+        column: u16,
+        row: u16,
+    },
+    MouseMove {
+        column: u16,
+        row: u16,
+    },
+    ToggleMouseCapture,
     ShowToast(String),
 
     // Inline images, HTML preview & updater
@@ -198,8 +212,28 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
         return quit_with_draft(app, ui);
     }
 
+    if matches!(action, Action::ToggleMouseCapture) {
+        mouse::toggle_mouse_capture(ui);
+        return false;
+    }
+
     if let Action::Click { column, row } = action {
         return mouse::handle_click(column, row, app, ui);
+    }
+
+    if let Action::MouseDrag { column, row } = action {
+        let _ = mouse::handle_drag(column, row, app, ui);
+        return false;
+    }
+
+    if let Action::MouseUp { column, row } = action {
+        let _ = mouse::handle_up(column, row, ui);
+        return false;
+    }
+
+    if let Action::MouseMove { column, row } = action {
+        let _ = mouse::handle_mouse_move(column, row, ui);
+        return false;
     }
 
     if let Action::OpenContextMenuAt { column, row } = action {

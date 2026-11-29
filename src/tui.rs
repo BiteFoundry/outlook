@@ -42,28 +42,20 @@ use crate::ui::{
 
 static KITTY_USED_GLOBAL: AtomicBool = AtomicBool::new(false);
 
-/// VT DECSET sequences for X10 + button-motion + SGR mouse reporting.
-/// `crossterm 0.28` skips ANSI mouse codes on Windows, so writing these explicitly
-/// ensures ConPTY / Windows Terminal / xterm.js report mouse wheel events cleanly.
-#[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) const VT_ENABLE_MOUSE: &str = "\x1b[?1000h\x1b[?1002h\x1b[?1006h";
-#[cfg_attr(not(windows), allow(dead_code))]
-pub(crate) const VT_DISABLE_MOUSE: &str = "\x1b[?1006l\x1b[?1002l\x1b[?1000l";
+/// VT DECSET sequences for X10 + button-motion + any-event hover (`?1003h`) + SGR mouse reporting.
+/// Uses `bitefoundry_tui_mouse` helpers so hover (`Moved`), drag (`Drag`), and release (`Up`)
+/// work consistently across ConPTY / Windows Terminal, macOS, Linux, and xterm.js.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) const VT_ENABLE_FOCUS: &str = "\x1b[?1004h";
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) const VT_DISABLE_FOCUS: &str = "\x1b[?1004l";
 
-#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn write_vt_mouse_enable(w: &mut impl io::Write) -> io::Result<()> {
-    w.write_all(VT_ENABLE_MOUSE.as_bytes())?;
-    w.flush()
+    bitefoundry_tui_mouse::write_enable_mouse_any(w)
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn write_vt_mouse_disable(w: &mut impl io::Write) -> io::Result<()> {
-    w.write_all(VT_DISABLE_MOUSE.as_bytes())?;
-    w.flush()
+    bitefoundry_tui_mouse::write_disable_mouse(w)
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -92,6 +84,7 @@ mod win_console {
 
     const ENABLE_WINDOW_INPUT: u32 = 0x0008;
     const ENABLE_MOUSE_INPUT: u32 = 0x0010;
+    const ENABLE_QUICK_EDIT_MODE: u32 = 0x0040;
     pub const ENABLE_EXTENDED_FLAGS: u32 = 0x0080;
 
     /// Raw-mode + ConPTY mouse capture console input mode (`0x0098`):
@@ -100,6 +93,12 @@ mod win_console {
     /// `ENABLE_LINE_INPUT`, `ENABLE_ECHO_INPUT`, and `ENABLE_PROCESSED_INPUT`.
     pub const TUI_MOUSE_CAPTURE_MODE: u32 =
         ENABLE_WINDOW_INPUT | ENABLE_MOUSE_INPUT | ENABLE_EXTENDED_FLAGS;
+
+    /// Raw-mode console input mode with mouse capture released (`0x00C8`):
+    /// restores `ENABLE_QUICK_EDIT_MODE | ENABLE_EXTENDED_FLAGS` for native terminal text
+    /// selection while keeping `ENABLE_WINDOW_INPUT` and raw keyboard input active (`Alt+M`).
+    pub const TUI_MOUSE_RELEASED_MODE: u32 =
+        ENABLE_WINDOW_INPUT | ENABLE_QUICK_EDIT_MODE | ENABLE_EXTENDED_FLAGS;
 
     #[link(name = "kernel32")]
     extern "system" {
@@ -169,6 +168,15 @@ mod win_console {
         let _ = with_conin_handle(|h| {
             unsafe {
                 SetConsoleMode(h, TUI_MOUSE_CAPTURE_MODE);
+            }
+            Some(())
+        });
+    }
+
+    pub fn release_windows_mouse_capture() {
+        let _ = with_conin_handle(|h| {
+            unsafe {
+                SetConsoleMode(h, TUI_MOUSE_RELEASED_MODE);
             }
             Some(())
         });
@@ -311,13 +319,16 @@ impl TerminalGuard {
 
         let mut stdout = io::stdout();
         #[cfg(not(windows))]
-        execute!(
-            stdout,
-            EnterAlternateScreen,
-            EnableMouseCapture,
-            EnableBracketedPaste,
-            EnableFocusChange
-        )?;
+        {
+            execute!(
+                stdout,
+                EnterAlternateScreen,
+                EnableMouseCapture,
+                EnableBracketedPaste,
+                EnableFocusChange
+            )?;
+            let _ = write_vt_mouse_enable(&mut stdout);
+        }
         #[cfg(windows)]
         {
             execute!(
@@ -379,13 +390,16 @@ impl TerminalGuard {
             let _ = execute!(stdout, PopKeyboardEnhancementFlags);
         }
         #[cfg(not(windows))]
-        let _ = execute!(
-            stdout,
-            DisableFocusChange,
-            DisableBracketedPaste,
-            DisableMouseCapture,
-            LeaveAlternateScreen
-        );
+        {
+            let _ = write_vt_mouse_disable(&mut stdout);
+            let _ = execute!(
+                stdout,
+                DisableFocusChange,
+                DisableBracketedPaste,
+                DisableMouseCapture,
+                LeaveAlternateScreen
+            );
+        }
         #[cfg(windows)]
         {
             let _ = write_vt_focus_disable(&mut stdout);
@@ -424,13 +438,16 @@ fn install_panic_hook(keyboard_enhanced: bool, orig_conin_mode: Option<u32>) {
             let _ = execute!(stdout, PopKeyboardEnhancementFlags);
         }
         #[cfg(not(windows))]
-        let _ = execute!(
-            stdout,
-            DisableFocusChange,
-            DisableBracketedPaste,
-            DisableMouseCapture,
-            LeaveAlternateScreen
-        );
+        {
+            let _ = write_vt_mouse_disable(&mut stdout);
+            let _ = execute!(
+                stdout,
+                DisableFocusChange,
+                DisableBracketedPaste,
+                DisableMouseCapture,
+                LeaveAlternateScreen
+            );
+        }
         #[cfg(windows)]
         {
             let _ = write_vt_focus_disable(&mut stdout);
@@ -621,6 +638,21 @@ enum LoopStep {
     Quit,
 }
 
+fn apply_mouse_capture_mode(enabled: bool) {
+    let mut stdout = io::stdout();
+    if enabled {
+        let _ = execute!(stdout, EnableMouseCapture);
+        #[cfg(windows)]
+        win_console::enforce_windows_mouse_capture();
+        let _ = write_vt_mouse_enable(&mut stdout);
+    } else {
+        let _ = write_vt_mouse_disable(&mut stdout);
+        let _ = execute!(stdout, DisableMouseCapture);
+        #[cfg(windows)]
+        win_console::release_windows_mouse_capture();
+    }
+}
+
 fn should_flush_frame_after_event(
     ev: &CrosstermEvent,
     prev_overlay_depth: usize,
@@ -638,6 +670,7 @@ fn should_flush_frame_after_event(
             if matches!(
                 m.kind,
                 MouseEventKind::Down(_)
+                    | MouseEventKind::Up(_)
                     | MouseEventKind::ScrollUp
                     | MouseEventKind::ScrollDown
             )
@@ -788,6 +821,11 @@ fn draw_frame(
         let mut cursor_set_in_draw = false;
         terminal.draw(|frame| {
             cursor_pos = ui::draw(frame, app, ui);
+            if ui.drag_selection.is_pending() || ui.drag_selection.is_active() {
+                ui.last_frame_buf = Some(frame.buffer_mut().clone());
+            } else if ui.last_frame_buf.is_some() {
+                ui.last_frame_buf = None;
+            }
             if ui.pending_pixel_graphics.is_empty() {
                 if let Some((cx, cy)) = cursor_pos {
                     frame.set_cursor_position((cx, cy));
@@ -1086,6 +1124,25 @@ fn handle_terminal_event(
                     ui,
                 ) {
                     return LoopStep::Quit;
+                }
+            }
+            MouseEventKind::Moved => {
+                if action::handle_mouse_move(mouse.column, mouse.row, ui) {
+                    *dirty = true;
+                }
+            }
+            MouseEventKind::Drag(_) => {
+                let active_gesture = ui.divider_drag.is_dragging()
+                    || ui.scrollbar_drag.is_dragging()
+                    || ui.drag_selection.is_pending()
+                    || ui.drag_selection.is_active();
+                if active_gesture {
+                    if let Some(act) = event::mouse_to_action(mouse, &ui.hitmap) {
+                        *dirty = true;
+                        if action::dispatch(act, app, ui) {
+                            return LoopStep::Quit;
+                        }
+                    }
                 }
             }
             _ => {
@@ -1408,19 +1465,12 @@ pub async fn run_with_persona_and_theme(
             execute!(
                 stdout,
                 EnterAlternateScreen,
-                EnableMouseCapture,
                 EnableBracketedPaste,
                 EnableFocusChange
             )?;
             #[cfg(windows)]
             {
-                execute!(
-                    stdout,
-                    EnterAlternateScreen,
-                    EnableMouseCapture,
-                    EnableFocusChange
-                )?;
-                write_vt_mouse_enable(&mut stdout)?;
+                execute!(stdout, EnterAlternateScreen, EnableFocusChange)?;
                 let _ = write_vt_focus_enable(&mut stdout);
             }
             if guard.keyboard_enhanced {
@@ -1432,10 +1482,9 @@ pub async fn run_with_persona_and_theme(
                     )
                 );
             }
+            apply_mouse_capture_mode(ui.hover.capture_enabled);
             #[cfg(windows)]
             {
-                win_console::enforce_windows_mouse_capture();
-                let _ = write_vt_mouse_enable(&mut stdout);
                 let _ = write_vt_focus_enable(&mut stdout);
             }
             terminal.clear()?;
@@ -1462,9 +1511,8 @@ pub async fn run_with_persona_and_theme(
             ui.cell_px_refresh_pending = false;
             events.pause();
             let _ = img_preview::refresh_cell_pixel_size(&mut ui.graphics_caps);
-            win_console::enforce_windows_mouse_capture();
+            apply_mouse_capture_mode(ui.hover.capture_enabled);
             let mut stdout = io::stdout();
-            let _ = write_vt_mouse_enable(&mut stdout);
             let _ = write_vt_focus_enable(&mut stdout);
             events.resume();
             dirty = true;
@@ -1474,6 +1522,17 @@ pub async fn run_with_persona_and_theme(
             ) {
                 let _ = action::dispatch(Action::LoadPreviewImage, &mut app, &mut ui);
             }
+        }
+
+        if ui.mouse_capture_sync_needed {
+            ui.mouse_capture_sync_needed = false;
+            apply_mouse_capture_mode(ui.hover.capture_enabled);
+        }
+
+        if let Some(seq) = ui.osc52_pending.take() {
+            let mut stdout = io::stdout();
+            let _ = stdout.write_all(seq.as_bytes());
+            let _ = stdout.flush();
         }
 
         if dirty {
@@ -1524,6 +1583,7 @@ pub async fn run_with_persona_and_theme(
                                     if matches!(
                                         m.kind,
                                         MouseEventKind::Down(_)
+                                            | MouseEventKind::Up(_)
                                             | MouseEventKind::ScrollUp
                                             | MouseEventKind::ScrollDown
                                     )
@@ -1733,23 +1793,26 @@ mod tests {
         assert_eq!(win_console::TUI_MOUSE_CAPTURE_MODE, 0x0098);
         assert_eq!(win_console::TUI_MOUSE_CAPTURE_MODE & 0x0040, 0); // QuickEdit cleared
         assert_eq!(win_console::TUI_MOUSE_CAPTURE_MODE & 0x0200, 0); // VTInput cleared
+
+        // 0x00C8 = ENABLE_WINDOW_INPUT (0x0008) | ENABLE_QUICK_EDIT_MODE (0x0040) | ENABLE_EXTENDED_FLAGS (0x0080)
+        assert_eq!(win_console::TUI_MOUSE_RELEASED_MODE, 0x00C8);
+        assert_ne!(win_console::TUI_MOUSE_RELEASED_MODE & 0x0040, 0); // QuickEdit restored
+        assert_eq!(win_console::TUI_MOUSE_RELEASED_MODE & 0x0010, 0); // MouseInput cleared
     }
 
     #[test]
     fn test_vt_mouse_enable_and_disable_ansi_sequences() {
         let mut enable_buf = Vec::new();
         write_vt_mouse_enable(&mut enable_buf).unwrap();
-        assert_eq!(
-            String::from_utf8(enable_buf).unwrap(),
-            "\x1b[?1000h\x1b[?1002h\x1b[?1006h"
-        );
+        let enable_str = String::from_utf8(enable_buf).unwrap();
+        assert_eq!(enable_str, bitefoundry_tui_mouse::VT_ENABLE_MOUSE_ANY);
+        assert!(enable_str.contains("\x1b[?1003h"));
 
         let mut disable_buf = Vec::new();
         write_vt_mouse_disable(&mut disable_buf).unwrap();
-        assert_eq!(
-            String::from_utf8(disable_buf).unwrap(),
-            "\x1b[?1006l\x1b[?1002l\x1b[?1000l"
-        );
+        let disable_str = String::from_utf8(disable_buf).unwrap();
+        assert_eq!(disable_str, bitefoundry_tui_mouse::VT_DISABLE_MOUSE);
+        assert!(disable_str.contains("\x1b[?1003l"));
 
         let mut focus_en = Vec::new();
         write_vt_focus_enable(&mut focus_en).unwrap();

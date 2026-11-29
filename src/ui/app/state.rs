@@ -4,9 +4,13 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{atomic::AtomicU64, Arc};
-use std::time::Instant;
 
+use bitefoundry_theme::ThemePickerLayout;
+use bitefoundry_tui_mouse::{
+    ClickTracker, DragSelectionState, HoverState, PaneDividerDrag, ScrollbarDrag,
+};
 use chrono::{Local, NaiveDate};
+use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use tokio::sync::mpsc;
 
@@ -26,7 +30,7 @@ use crate::models::{
 use crate::storage::Storage;
 use crate::sync::{ActiveView, SyncController};
 
-use super::super::hitmap::{HitMap, HitTarget};
+use super::super::hitmap::{DividerId, HitMap, HitTarget, ScrollbarId};
 use super::super::keymap::Keymap;
 use super::super::nav_pane::TAB_MAIL;
 use super::super::overlays::mail_compose::MailComposeOverlay;
@@ -359,10 +363,22 @@ pub struct UiState {
     pub active_theme_name: Option<String>,
     /// Snapshot of `theme` captured when opening the Theme Picker so `Esc` reverts losslessly.
     pub theme_before_picker: Option<Theme>,
+    pub theme_picker_layout: ThemePickerLayout,
+    pub theme_picker_hover: Option<usize>,
     pub kitty_keyboard_supported: bool,
     pub cal_range: CalendarRangeFilter,
     pub cal_month_cursor: NaiveDate,
-    pub last_click: Option<(Instant, u16, u16, HitTarget)>,
+    pub clicks: ClickTracker,
+    pub last_click_target: Option<HitTarget>,
+    pub drag_selection: DragSelectionState,
+    pub divider_drag: PaneDividerDrag<DividerId>,
+    pub scrollbar_drag: ScrollbarDrag<ScrollbarId>,
+    pub hover: HoverState,
+    pub last_frame_buf: Option<Buffer>,
+    pub osc52_pending: Option<String>,
+    pub mouse_capture_sync_needed: bool,
+    pub nav_width_override: Option<u16>,
+    pub list_width_override: Option<u16>,
     pub poll_retrying: bool,
     pub spinner_tick: u8,
     pub graphics_caps: TerminalGraphicsCaps,
@@ -417,10 +433,22 @@ impl UiState {
             theme_preset: ThemePreset::default(),
             active_theme_name: None,
             theme_before_picker: None,
+            theme_picker_layout: ThemePickerLayout::default(),
+            theme_picker_hover: None,
             kitty_keyboard_supported: false,
             cal_range: CalendarRangeFilter::AllUpcoming,
             cal_month_cursor: today,
-            last_click: None,
+            clicks: ClickTracker::new(),
+            last_click_target: None,
+            drag_selection: DragSelectionState::default(),
+            divider_drag: PaneDividerDrag::new(),
+            scrollbar_drag: ScrollbarDrag::new(),
+            hover: HoverState::new(),
+            last_frame_buf: None,
+            osc52_pending: None,
+            mouse_capture_sync_needed: false,
+            nav_width_override: None,
+            list_width_override: None,
             poll_retrying: false,
             spinner_tick: 0,
             graphics_caps: TerminalGraphicsCaps::default(),
@@ -492,15 +520,33 @@ impl UiState {
     }
 
     pub fn push_overlay(&mut self, overlay: Overlay) {
+        self.clicks.reset();
+        self.last_click_target = None;
         self.overlays.push(overlay);
     }
 
     pub fn close_top_overlay(&mut self) -> Option<Overlay> {
-        self.overlays.pop()
+        let popped = self.overlays.pop();
+        self.clicks.reset();
+        self.last_click_target = None;
+        if matches!(popped, Some(Overlay::ThemePicker(_))) {
+            self.theme_picker_hover = None;
+            self.theme_picker_layout = ThemePickerLayout::default();
+        }
+        popped
     }
 
     pub fn close_overlays_of(&mut self, kind: OverlayKind) {
+        if kind == OverlayKind::ThemePicker {
+            self.theme_picker_hover = None;
+            self.theme_picker_layout = ThemePickerLayout::default();
+        }
+        let before = self.overlays.len();
         self.overlays.retain(|o| o.kind() != kind);
+        if self.overlays.len() != before {
+            self.clicks.reset();
+            self.last_click_target = None;
+        }
     }
 
     pub fn set_focus(&mut self, focus: Focus) {

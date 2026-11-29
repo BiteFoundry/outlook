@@ -2,10 +2,30 @@
 //!
 //! Rebuilt every frame; later registrations (drawn on top) win on overlap.
 
+use bitefoundry_tui_mouse::ScrollbarGeom;
 use ratatui::layout::{Position, Rect};
 
 use crate::models::EventRsvpAction;
 use crate::ui::app::Focus;
+
+/// Identifier for draggable vertical pane dividers (`│`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DividerId {
+    NavList,
+    ListReader,
+}
+
+/// Identifier for clickable / draggable vertical scrollbars.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScrollbarId {
+    MailList,
+    MailReader,
+    CalendarList,
+    CalendarDetail,
+    TodoList,
+    TodoDetail,
+    ImagePreview,
+}
 
 /// Toolbar, header, and modal button identifiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +81,13 @@ pub enum ButtonId {
     // Event form overlay buttons
     EventFormSubmit,
     EventFormCancel,
+    // Image preview toolbar pills
+    ImgPrev,
+    ImgNext,
+    ImgZoomOut,
+    ImgZoomIn,
+    ImgZoomFit,
+    ImgProtocol,
     // Confirm dialog
     ConfirmOk,
     ConfirmCancel,
@@ -71,6 +98,13 @@ pub enum ButtonId {
 pub enum HitTarget {
     /// Background pane click target (focuses the clicked pane without activating any item).
     Pane(Focus),
+    /// Draggable vertical pane divider (`│`).
+    PaneDivider(DividerId),
+    /// Clickable / draggable vertical scrollbar track.
+    Scrollbar {
+        id: ScrollbarId,
+        geom: ScrollbarGeom,
+    },
     /// Primary navigation tab (`0` = Mail, `1` = Calendar, `2` = Tasks).
     NavTab(usize),
     /// A row in the left sidebar (`nav_pane`).
