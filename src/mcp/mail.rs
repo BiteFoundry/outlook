@@ -10,7 +10,7 @@ use crate::{
 
 use super::{
     args::{bounds, format_error, Args},
-    context::{map_graph_result, resolve_mail_folder_mcp, with_storage},
+    context::{map_graph_err, map_graph_result, resolve_mail_folder_mcp, with_storage},
 };
 
 const COMPACT_MAIL_LIST_OMITTED_FIELDS: &[&str] = &[
@@ -376,16 +376,12 @@ pub(super) async fn handle_list_messages(
                         .await?
                     }
                     None => {
-                        return Err(map_graph_result(graph, Err::<(), _>(err))
-                            .await
-                            .unwrap_err());
+                        return Err(map_graph_err(graph, err).await);
                     }
                 }
             }
             Err(err) => {
-                return Err(map_graph_result(graph, Err::<(), _>(err))
-                    .await
-                    .unwrap_err());
+                return Err(map_graph_err(graph, err).await);
             }
         };
         let matched = filtered.matched;
@@ -443,16 +439,12 @@ pub(super) async fn handle_list_messages(
                             .await?
                         }
                         None => {
-                            return Err(map_graph_result(graph, Err::<(), _>(err))
-                                .await
-                                .unwrap_err());
+                            return Err(map_graph_err(graph, err).await);
                         }
                     }
                 }
                 Err(err) => {
-                    return Err(map_graph_result(graph, Err::<(), _>(err))
-                        .await
-                        .unwrap_err());
+                    return Err(map_graph_err(graph, err).await);
                 }
             };
         let fid = outcome.folder_id;
@@ -715,16 +707,12 @@ pub(super) async fn handle_update_message(
                         .await?
                     }
                     None => {
-                        return Err(map_graph_result(graph, Err::<(), _>(err))
-                            .await
-                            .unwrap_err());
+                        return Err(map_graph_err(graph, err).await);
                     }
                 }
             }
             Err(err) => {
-                return Err(map_graph_result(graph, Err::<(), _>(err))
-                    .await
-                    .unwrap_err());
+                return Err(map_graph_err(graph, err).await);
             }
         };
         let moved_clone = moved.clone();

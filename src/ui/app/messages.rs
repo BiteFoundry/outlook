@@ -180,21 +180,19 @@ impl AppState {
             UiMsg::FolderMessagesLoaded {
                 folder_id,
                 messages,
-            } => {
-                if self.active_folder_id == folder_id {
-                    self.loading_mail = false;
-                    self.mail_messages = messages;
-                    self.clear_mail_detail_cache();
-                    self.preserve_pinned_mail_in_list();
-                    if self.active_mail().is_none() {
-                        self.select_first_visible_mail(ui);
-                    } else {
-                        self.hydrate_active_mail_if_needed(ui.group_threads);
-                    }
-                    self.sync_mail_list_selection_to_active(ui);
+            } if self.active_folder_id == folder_id => {
+                self.loading_mail = false;
+                self.mail_messages = messages;
+                self.clear_mail_detail_cache();
+                self.preserve_pinned_mail_in_list();
+                if self.active_mail().is_none() {
+                    self.select_first_visible_mail(ui);
+                } else {
+                    self.hydrate_active_mail_if_needed(ui.group_threads);
                 }
+                self.sync_mail_list_selection_to_active(ui);
             }
-            _ => unreachable!("unexpected UiMsg routed to handle_bootstrap_msg"),
+            _ => {} // Pre-filtered by handle_ui_msg.
         }
     }
 
@@ -550,7 +548,7 @@ impl AppState {
                 ui.tasks.finish(&label, Some(error));
             }
             UiMsg::MailDeleted { .. } | UiMsg::AttachmentDownloaded(_) => {}
-            _ => unreachable!("unexpected UiMsg routed to handle_mail_msg"),
+            _ => {} // Pre-filtered by handle_ui_msg.
         }
     }
 
@@ -628,16 +626,15 @@ impl AppState {
                 query,
                 generation,
                 error,
-            } => {
-                if generation == self.search_generation && self.search_query.trim() == query.trim()
-                {
-                    self.searching = false;
-                    self.search_remote_inflight = false;
-                    self.search_remote_done = false;
-                    self.search_error = Some(error);
-                }
+            } if generation == self.search_generation
+                && self.search_query.trim() == query.trim() =>
+            {
+                self.searching = false;
+                self.search_remote_inflight = false;
+                self.search_remote_done = false;
+                self.search_error = Some(error);
             }
-            _ => unreachable!("unexpected UiMsg routed to handle_search_msg"),
+            _ => {} // Pre-filtered by handle_ui_msg.
         }
     }
 
@@ -725,7 +722,7 @@ impl AppState {
                 ui.tasks.finish("Calendar RSVP", Some(error.clone()));
                 ui.toasts.error(format!("RSVP failed: {error}"));
             }
-            _ => unreachable!("unexpected UiMsg routed to handle_calendar_msg"),
+            _ => {} // Pre-filtered by handle_ui_msg.
         }
     }
 
@@ -799,7 +796,7 @@ impl AppState {
                 ui.tasks.finish("Delete task", Some(error.clone()));
                 ui.toasts.error(format!("Delete failed: {error}"));
             }
-            _ => unreachable!("unexpected UiMsg routed to handle_todo_msg"),
+            _ => {} // Pre-filtered by handle_ui_msg.
         }
     }
 
@@ -913,7 +910,7 @@ impl AppState {
                 ui.close_overlays_of(OverlayKind::HtmlPreview);
                 ui.push_overlay(Overlay::html_preview(overlay));
             }
-            _ => unreachable!("unexpected UiMsg routed to handle_media_msg"),
+            _ => {} // Pre-filtered by handle_ui_msg.
         }
     }
 
@@ -962,7 +959,7 @@ impl AppState {
                     }
                 }
             }
-            _ => unreachable!("unexpected UiMsg routed to handle_lifecycle_msg"),
+            _ => {} // Pre-filtered by handle_ui_msg.
         }
     }
 }
