@@ -221,30 +221,7 @@ pub async fn resolve_mail_folder(
     }
 }
 
-/// Returns `true` when `err` represents a Microsoft Graph HTTP 404 / item-or-folder-not-found
-/// response (strictly excluding 401/403 authentication or authorization errors).
-pub fn is_graph_not_found_error(err: &anyhow::Error) -> bool {
-    let msg = format!("{err:#}");
-    let detail = msg
-        .strip_prefix(crate::graph::GRAPH_API_ERROR_PREFIX)
-        .and_then(|rest| rest.split_once("): ").map(|(_, d)| d))
-        .unwrap_or(&msg);
-    let lower = detail.to_ascii_lowercase();
-    if detail.starts_with("401 ")
-        || detail.starts_with("403 ")
-        || lower.contains("unauthorized")
-        || lower.contains("forbidden")
-        || lower.contains("authorization_requestdenied")
-        || lower.contains("erroraccessdenied")
-        || lower.contains("insufficient privileges")
-    {
-        return false;
-    }
-    detail.starts_with("404 ")
-        || lower.contains("404 not found")
-        || lower.contains("erroritemnotfound")
-        || lower.contains("errorfoldernotfound")
-}
+pub use crate::graph::is_graph_not_found_error;
 
 /// Refreshes the mail folder list from Microsoft Graph and re-resolves `folder_query`
 /// when a cached name-resolved folder ID returned HTTP 404 / `ErrorItemNotFound`.

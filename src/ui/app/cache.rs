@@ -625,7 +625,7 @@ impl AppState {
             .calendar_events
             .iter()
             .filter(|ev| {
-                let Some(d) = super::super::calendar_view::event_local_date(ev) else {
+                let Some(d) = crate::models::event_local_date(ev) else {
                     return matches!(ui.cal_range, CalendarRangeFilter::AllUpcoming);
                 };
                 match ui.cal_range {

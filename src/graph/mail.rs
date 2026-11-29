@@ -1015,37 +1015,6 @@ impl GraphClient {
         Ok(messages)
     }
 
-    /// Sequentially fetches mail message pages via `list_mail_messages_page` until `limit`
-    /// messages matching all active filters (`unread_only`, `flagged_only`, `focused_only`)
-    /// are collected or `@odata.nextLink` ends.
-    ///
-    /// Returns `(matched, all_fetched)` so callers can upsert fetched rows into SQLite without
-    /// treating a partial filtered scan as a complete folder snapshot.
-    pub async fn list_mail_messages_filtered(
-        &self,
-        folder_id: &str,
-        unread_only: bool,
-        flagged_only: bool,
-        focused_only: bool,
-        limit: usize,
-        header_only: bool,
-    ) -> Result<(Vec<MailMessage>, Vec<MailMessage>)> {
-        let page = self
-            .list_mail_messages_filtered_paged(
-                folder_id,
-                unread_only,
-                flagged_only,
-                focused_only,
-                limit,
-                header_only,
-                "",
-                None,
-                None,
-            )
-            .await?;
-        Ok((page.matched, page.fetched))
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn list_mail_messages_filtered_paged(
         &self,

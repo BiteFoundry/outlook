@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 
+use chrono::{DateTime, Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 /// Sentinel summary emitted via `CoreEvent::SyncStateChanged { busy: false, summary }`
@@ -286,6 +287,18 @@ pub struct CalendarEvent {
     pub is_recurring: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recurrence: Option<serde_json::Value>,
+}
+
+/// Calendar date an event starts on. All-day events are floating dates: only the date part is read,
+/// with no time-zone conversion, so they stay on the same day in every UTC offset.
+pub fn event_local_date(ev: &CalendarEvent) -> Option<NaiveDate> {
+    let iso = ev.start_iso.as_str();
+    if !ev.is_all_day {
+        if let Ok(dt) = DateTime::parse_from_rfc3339(iso) {
+            return Some(dt.with_timezone(&Local).date_naive());
+        }
+    }
+    NaiveDate::parse_from_str(iso.get(..10)?, "%Y-%m-%d").ok()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

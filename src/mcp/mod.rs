@@ -33,7 +33,7 @@ use crate::{
     storage::Storage,
 };
 
-use args::Args;
+use args::{format_error, Args};
 
 const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18"];
 const LATEST_PROTOCOL_VERSION: &str = "2025-06-18";
@@ -437,12 +437,4 @@ fn encode_message(value: &Value) -> String {
     let mut line = serde_json::to_string(value).unwrap_or_else(|_| "{}".to_string());
     line.push('\n');
     line
-}
-
-// ---------------------------------------------------------------------------
-// Tool catalog (JSON Schemas)
-// ---------------------------------------------------------------------------
-
-fn format_error(error: anyhow::Error) -> String {
-    format!("{error:#}")
 }

@@ -387,34 +387,6 @@ impl GraphClient {
         Ok(())
     }
 
-    pub async fn put_bytes<T: DeserializeOwned>(
-        &self,
-        path_or_url: &str,
-        bytes: Vec<u8>,
-        content_type: Option<&str>,
-    ) -> Result<T> {
-        let url = self.resolve_url(path_or_url);
-        let resp = self
-            .execute_with_retry(
-                Method::PUT,
-                &url,
-                RequestBody::Bytes {
-                    data: Arc::from(bytes),
-                    content_type: content_type.map(str::to_string),
-                },
-                &[],
-                true,
-                MEDIA_REQUEST_TIMEOUT,
-            )
-            .await?;
-        let resp_bytes = resp
-            .bytes()
-            .await
-            .context("Failed to read Graph PUT response body")?;
-        serde_json::from_slice(&resp_bytes)
-            .with_context(|| format!("Failed to deserialize Graph PUT JSON ({url})"))
-    }
-
     /// Uploads a chunk to a pre-authenticated `createUploadSession` URL without Bearer header.
     pub(crate) async fn put_upload_chunk(
         &self,
@@ -575,56 +547,6 @@ impl GraphClient {
             )
             .await?;
         resp.text().await.context("Failed to read Graph text response")
-    }
-
-    pub async fn post_bytes_json<T: DeserializeOwned>(
-        &self,
-        path_or_url: &str,
-        bytes: Vec<u8>,
-        content_type: &str,
-    ) -> Result<T> {
-        let url = self.resolve_url(path_or_url);
-        let resp = self
-            .execute_with_retry(
-                Method::POST,
-                &url,
-                RequestBody::Bytes {
-                    data: Arc::from(bytes),
-                    content_type: Some(content_type.to_string()),
-                },
-                &[],
-                true,
-                STANDARD_REQUEST_TIMEOUT,
-            )
-            .await?;
-        let resp_bytes = resp
-            .bytes()
-            .await
-            .context("Failed to read Graph POST response body")?;
-        serde_json::from_slice(&resp_bytes)
-            .with_context(|| format!("Failed to deserialize Graph POST JSON ({url})"))
-    }
-
-    pub async fn patch_bytes_empty(
-        &self,
-        path_or_url: &str,
-        bytes: Vec<u8>,
-        content_type: &str,
-    ) -> Result<()> {
-        let url = self.resolve_url(path_or_url);
-        self.execute_with_retry(
-            Method::PATCH,
-            &url,
-            RequestBody::Bytes {
-                data: Arc::from(bytes),
-                content_type: Some(content_type.to_string()),
-            },
-            &[],
-            true,
-            STANDARD_REQUEST_TIMEOUT,
-        )
-        .await?;
-        Ok(())
     }
 
     /// Executes `POST /$batch` in chunks of up to 20 sub-requests.

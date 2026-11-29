@@ -774,7 +774,7 @@ fn draw_mini_calendar(
         .calendar_events
         .iter()
         .filter(|e| !e.is_cancelled)
-        .filter_map(super::calendar_view::event_local_date)
+        .filter_map(crate::models::event_local_date)
         .collect();
 
     let first_of_month = NaiveDate::from_ymd_opt(year, month, 1).unwrap_or(today);

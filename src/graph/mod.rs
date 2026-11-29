@@ -19,6 +19,31 @@ use crate::{auth::AuthManager, config::AppConfig};
 /// Canonical prefix emitted by `GraphClient` HTTP errors; kept as a shared constant for safe parsing.
 pub const GRAPH_API_ERROR_PREFIX: &str = "Graph API error (";
 
+/// Returns `true` when `err` represents a Microsoft Graph HTTP 404 / item-or-folder-not-found
+/// response (strictly excluding 401/403 authentication or authorization errors).
+pub fn is_graph_not_found_error(err: &anyhow::Error) -> bool {
+    let msg = format!("{err:#}");
+    let detail = msg
+        .strip_prefix(GRAPH_API_ERROR_PREFIX)
+        .and_then(|rest| rest.split_once("): ").map(|(_, d)| d))
+        .unwrap_or(&msg);
+    let lower = detail.to_ascii_lowercase();
+    if detail.starts_with("401 ")
+        || detail.starts_with("403 ")
+        || lower.contains("unauthorized")
+        || lower.contains("forbidden")
+        || lower.contains("authorization_requestdenied")
+        || lower.contains("erroraccessdenied")
+        || lower.contains("insufficient privileges")
+    {
+        return false;
+    }
+    detail.starts_with("404 ")
+        || lower.contains("404 not found")
+        || lower.contains("erroritemnotfound")
+        || lower.contains("errorfoldernotfound")
+}
+
 #[derive(Clone)]
 pub struct GraphClient {
     auth: AuthManager,
