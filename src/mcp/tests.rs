@@ -219,6 +219,44 @@ use super::*;
         assert!(property_count > 0, "expected tool properties to be audited");
     }
 
+    #[test]
+    fn every_tool_has_valid_annotations_and_strict_schema() {
+        let catalog = tool_catalog();
+        assert_eq!(catalog.len(), 24, "expected 24 Outlook MCP tools");
+
+        for tool in &catalog {
+            let name = tool["name"].as_str().expect("tool missing name");
+            let ann = tool["annotations"]
+                .as_object()
+                .unwrap_or_else(|| panic!("{name} missing annotations object"));
+
+            let title = ann
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim();
+            assert!(!title.is_empty(), "{name} missing non-empty annotations.title");
+
+            for key in [
+                "readOnlyHint",
+                "destructiveHint",
+                "idempotentHint",
+                "openWorldHint",
+            ] {
+                assert!(
+                    ann.get(key).is_some_and(Value::is_boolean),
+                    "{name} missing boolean annotation {key}"
+                );
+            }
+
+            assert_eq!(
+                tool["inputSchema"].get("additionalProperties"),
+                Some(&Value::Bool(false)),
+                "{name} inputSchema must set additionalProperties: false"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn delete_tools_reject_missing_or_non_literal_true_confirm() {
         let (cfg, graph, storage) = test_ctx();

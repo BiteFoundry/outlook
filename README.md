@@ -27,20 +27,33 @@
 | **Minimal-Chrome TUI** | 3-tier responsive `ratatui` workspace across **Mail** (`1`), **Calendar** (`2`), and **Microsoft To Do** (`3`) with HTML-rendered email preview, inline `href` toggle (`h`), Link Extractor (`u`), quoted-reply folding (`z`), structured Compose modal (`c`), `zoxide` File Picker (`Ctrl+F`), and `Ctrl+K` Omni-Switcher. |
 | **High-Res Terminal Images** | Native inline rendering for attached and `cid:`/`https://` email images across **Kitty**, **iTerm2 (`OSC 1337`)**, **Sixel (`DCS q`)**, and **24-bit Half-Blocks (`▀`)** fallback with live zoom (`+`/`-`/`0`) and protocol cycling (`p`). |
 | **Local SQLite FTS5 + IPC Daemon** | Bundled SQLite WAL + FTS5 cache (`cache.db`) with incremental delta sync, `$batch` neighbor hydration, optimistic triage (`archive`, `flag`, `mark-read`, `complete`), offline search, and cached CLI reads via `outlook daemon`. |
-| **4-in-1 Agent Interface** | One static binary (Windows, macOS, Linux **GLIBC 2.28 / AlmaLinux 8+**) delivers **TUI**, scriptable **CLI (`--json`)**, **Axum HTTP REST API (`outlook serve`, `:3939`)**, and **stdio MCP server (`outlook mcp`, 23 tools)**. |
+| **4-in-1 Agent Interface** | One static binary (Windows, macOS, Linux **GLIBC 2.28 / AlmaLinux 8+**) delivers **TUI**, scriptable **CLI (`--json`)**, **Axum HTTP REST API (`outlook serve`, `:3939`)**, and **stdio MCP server (`outlook mcp`, 24 tools)**. |
 
 ---
 
 ## Quick Start
 
-```bash
-# 1. Install the native CLI via npm
-npm i -g @bitefoundry/outlook
+Install the native binary — zero Node.js required unless installing via npm ([bitefoundry.dev/outlook](https://bitefoundry.dev/outlook)):
 
-# 2. Authenticate with Microsoft Entra ID (or automatically reuse your @bitefoundry/teams M365 session!)
+```bash
+# Homebrew (macOS / Linux)
+brew install bitefoundry/tap/outlook
+
+# Shell installer (macOS / Linux, zero-Node)
+curl -fsSL https://bitefoundry.dev/i | sh -s outlook
+
+# PowerShell installer (Windows, zero-Node)
+& ([scriptblock]::Create((irm https://bitefoundry.dev/w))) outlook
+
+# npm (Windows / macOS / Linux)
+npm i -g @bitefoundry/outlook
+```
+
+```bash
+# Authenticate with Microsoft Entra ID (or automatically reuse your @bitefoundry/teams M365 session!)
 outlook login
 
-# 3. Launch the interactive TUI
+# Launch the interactive TUI
 outlook
 ```
 
@@ -143,7 +156,7 @@ Full endpoint & schema docs: **[docs/API.md](docs/API.md)** · **[docs/openapi.y
 
 ### MCP Server (`outlook mcp`)
 
-Exposes **23 Microsoft Outlook tools** over newline-delimited stdio JSON-RPC 2.0, including `update_draft`, `update_event`, and `update_task`.
+Exposes **24 Microsoft Outlook tools** over newline-delimited stdio JSON-RPC 2.0, including `update_draft`, `update_event`, and `update_task`.
 
 ```bash
 # Claude Code
