@@ -45,7 +45,7 @@ impl SettingsState {
                 ui.graphics_caps.protocol.label().to_string(),
             ),
             ("Message density", ui.density.label().to_string()),
-            ("Color theme", ui.theme_preset.label().to_string()),
+            ("Color theme", active_theme_label(ui)),
             (
                 "Download folder",
                 app.download_dir.to_string_lossy().to_string(),
@@ -77,7 +77,9 @@ impl SettingsState {
                 4 => OverlayOutcome::Dispatch(Action::ToggleInlineImages),
                 5 => OverlayOutcome::Dispatch(Action::CycleImageProtocol),
                 6 => OverlayOutcome::Dispatch(Action::ToggleDensity),
-                7 => OverlayOutcome::Dispatch(Action::CycleTheme),
+                7 => {
+                    OverlayOutcome::CloseAndDispatch(Action::OpenOverlay(OverlayKind::ThemePicker))
+                }
                 8 => OverlayOutcome::Dispatch(Action::ShowDownloadDir),
                 9 => OverlayOutcome::CloseAndDispatch(Action::OpenOverlay(OverlayKind::Help)),
                 10 => OverlayOutcome::Dispatch(Action::ShowToast(format!(
@@ -167,6 +169,23 @@ impl SettingsState {
             Rect::new(inner.x, hint_y, inner.width, 1),
         );
     }
+}
+
+fn active_theme_label(ui: &UiState) -> String {
+    if let Some(ref raw) = ui.active_theme_name {
+        let norm = bitefoundry_theme::resolve_builtin_alias(raw);
+        if let Some(spec) = bitefoundry_theme::BUILTIN_THEMES
+            .iter()
+            .find(|s| s.id == norm)
+        {
+            return spec.label.to_string();
+        }
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    ui.theme_preset.label().to_string()
 }
 
 fn toggle(on: bool) -> String {

@@ -35,6 +35,11 @@ fn palette_commands() -> Vec<PaletteItem> {
     let cmds = [
         ("Compose New Email", "c", Action::OpenMailCompose),
         ("Sync / Refresh All", "Ctrl+R / F5", Action::RefreshAll),
+        (
+            "Theme: Switch Theme",
+            "Ctrl+T",
+            Action::OpenOverlay(OverlayKind::ThemePicker),
+        ),
         ("Cycle Color Theme", "", Action::CycleTheme),
         ("Switch to Mail Tab", "1 / Alt+1", Action::SelectNavTab(0)),
         (
@@ -570,6 +575,9 @@ mod tests {
                 | Action::OpenSearchWithQuery(_)
         )));
         assert!(res.iter().any(|i| i.action == Action::CycleTheme));
+        assert!(res
+            .iter()
+            .any(|i| i.action == Action::OpenOverlay(OverlayKind::ThemePicker)));
 
         palette.query = "#inb".to_string();
         let res = palette.filtered(&app, &ui);

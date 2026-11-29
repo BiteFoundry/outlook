@@ -222,12 +222,17 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
 
     // Top overlay handles actions first.
     if let Some(mut top) = ui.overlays.pop() {
-        let outcome = top.handle(&action, app, ui);
-        if let Overlay::MailCompose(ref mut compose) = top {
-            if matches!(outcome, OverlayOutcome::Handled) {
-                app.sync_compose_contacts_if_needed(compose);
+        let outcome = if let Overlay::ThemePicker(ref mut picker) = top {
+            handle_theme_picker_action(picker, &action, app, ui)
+        } else {
+            let outcome = top.handle(&action, app, ui);
+            if let Overlay::MailCompose(ref mut compose) = top {
+                if matches!(outcome, OverlayOutcome::Handled) {
+                    app.sync_compose_contacts_if_needed(compose);
+                }
             }
-        }
+            outcome
+        };
         match outcome {
             OverlayOutcome::Handled => {
                 ui.overlays.push(top);
@@ -310,7 +315,9 @@ fn dispatch_core(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
         Action::CycleTheme => {
             ui.theme_preset = ui.theme_preset.next();
             ui.theme = super::theme::Theme::detect(ui.theme_preset);
+            ui.active_theme_name = None;
             app.config.theme = ui.theme_preset;
+            app.config.theme_name = None;
             let _ = app.config.save();
             app.clear_rendered_image_cache();
             if matches!(ui.overlays.last(), Some(Overlay::ImagePreview(_))) {
@@ -832,6 +839,16 @@ fn dispatch_core(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
             match kind {
                 OverlayKind::CommandPalette => ui.push_overlay(Overlay::command_palette()),
                 OverlayKind::Settings => ui.push_overlay(Overlay::settings()),
+                OverlayKind::ThemePicker => {
+                    let dirs = bitefoundry_theme::default_theme_dirs(&crate::config::config_dir());
+                    let dir_refs: Vec<&std::path::Path> =
+                        dirs.iter().map(PathBuf::as_path).collect();
+                    let catalog = bitefoundry_theme::discover_themes(&dir_refs);
+                    let current_id = ui.current_theme_id();
+                    ui.theme_before_picker = Some(ui.theme.clone());
+                    let picker = bitefoundry_theme::ThemePickerState::new(catalog, &current_id);
+                    ui.push_overlay(Overlay::theme_picker(picker));
+                }
                 OverlayKind::Search => ui.push_overlay(Overlay::search()),
                 OverlayKind::Attachments => ui.push_overlay(Overlay::attachments()),
                 OverlayKind::PathInput => ui.push_overlay(Overlay::path_input()),
@@ -1018,6 +1035,136 @@ fn escape_html_text(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+}
+
+fn handle_theme_picker_action(
+    picker: &mut bitefoundry_theme::ThemePickerState,
+    action: &Action,
+    app: &mut AppState,
+    ui: &mut UiState,
+) -> OverlayOutcome {
+    let wheel_step = match action {
+        Action::MouseScroll { delta, .. } if *delta < 0 => Some(Action::MoveUp),
+        Action::MouseScroll { delta, .. } if *delta > 0 => Some(Action::MoveDown),
+        _ => None,
+    };
+    let effective = wheel_step.as_ref().unwrap_or(action);
+
+    match effective {
+        Action::MoveUp | Action::PrevFocus => {
+            if let Some(tokens) = picker.move_up().map(|e| e.tokens.clone()) {
+                ui.theme = super::theme::Theme::from_tokens(&tokens);
+            }
+            OverlayOutcome::Handled
+        }
+        Action::MoveDown | Action::Tab => {
+            if let Some(tokens) = picker.move_down().map(|e| e.tokens.clone()) {
+                ui.theme = super::theme::Theme::from_tokens(&tokens);
+            }
+            OverlayOutcome::Handled
+        }
+        Action::ScrollPageUp => {
+            if let Some(tokens) = picker.page_up(8).map(|e| e.tokens.clone()) {
+                ui.theme = super::theme::Theme::from_tokens(&tokens);
+            }
+            OverlayOutcome::Handled
+        }
+        Action::ScrollPageDown => {
+            if let Some(tokens) = picker.page_down(8).map(|e| e.tokens.clone()) {
+                ui.theme = super::theme::Theme::from_tokens(&tokens);
+            }
+            OverlayOutcome::Handled
+        }
+        Action::ScrollTop => {
+            let jump = picker.filtered.len().max(1);
+            if let Some(tokens) = picker.page_up(jump).map(|e| e.tokens.clone()) {
+                ui.theme = super::theme::Theme::from_tokens(&tokens);
+            }
+            OverlayOutcome::Handled
+        }
+        Action::ScrollBottom => {
+            let jump = picker.filtered.len().max(1);
+            if let Some(tokens) = picker.page_down(jump).map(|e| e.tokens.clone()) {
+                ui.theme = super::theme::Theme::from_tokens(&tokens);
+            }
+            OverlayOutcome::Handled
+        }
+        Action::OpenSearch if !picker.filter_active => {
+            picker.filter_active = true;
+            OverlayOutcome::Handled
+        }
+        Action::Input('/') if !picker.filter_active => {
+            picker.filter_active = true;
+            OverlayOutcome::Handled
+        }
+        Action::Input(ch) if picker.filter_active => {
+            if let Some(tokens) = picker.push_filter_char(*ch).map(|e| e.tokens.clone()) {
+                ui.theme = super::theme::Theme::from_tokens(&tokens);
+            }
+            OverlayOutcome::Handled
+        }
+        Action::Paste(text) if picker.filter_active => {
+            let mut last_tokens = None;
+            for ch in text.chars() {
+                if !ch.is_control() {
+                    if let Some(entry) = picker.push_filter_char(ch) {
+                        last_tokens = Some(entry.tokens.clone());
+                    }
+                }
+            }
+            if let Some(tokens) = last_tokens {
+                ui.theme = super::theme::Theme::from_tokens(&tokens);
+            }
+            OverlayOutcome::Handled
+        }
+        Action::Backspace if picker.filter_active || !picker.query.is_empty() => {
+            if let Some(tokens) = picker.pop_filter_char().map(|e| e.tokens.clone()) {
+                ui.theme = super::theme::Theme::from_tokens(&tokens);
+            }
+            OverlayOutcome::Handled
+        }
+        Action::Activate | Action::OverlaySubmit => {
+            if let Some(entry) = picker.confirm() {
+                let id = entry.id.clone();
+                let label = entry.label.clone();
+                let tokens = entry.tokens.clone();
+                ui.theme = super::theme::Theme::from_tokens(&tokens);
+                ui.active_theme_name = Some(id.clone());
+                ui.theme_before_picker = None;
+                app.config.theme_name = Some(id);
+                let _ = app.config.save();
+                app.clear_rendered_image_cache();
+                ui.info(format!("Theme: {label}"));
+            } else {
+                ui.theme_before_picker = None;
+            }
+            OverlayOutcome::Close
+        }
+        Action::CloseOverlay => {
+            if picker.filter_active || !picker.query.is_empty() {
+                if let Some(tokens) = picker.clear_filter().map(|e| e.tokens.clone()) {
+                    ui.theme = super::theme::Theme::from_tokens(&tokens);
+                }
+                OverlayOutcome::Handled
+            } else {
+                if let Some(orig) = ui.theme_before_picker.take() {
+                    ui.theme = orig;
+                } else if let Some(entry) = picker.original_entry() {
+                    ui.theme = super::theme::Theme::from_tokens(&entry.tokens);
+                } else if let Some(orig_id) = picker.original_id() {
+                    ui.theme = super::theme::Theme::resolve_theme(
+                        app.config.theme,
+                        Some(orig_id),
+                        None,
+                        &crate::config::config_dir(),
+                    );
+                }
+                OverlayOutcome::Close
+            }
+        }
+        Action::Quit | Action::QuitConfirm => OverlayOutcome::NotHandled,
+        _ => OverlayOutcome::Handled,
+    }
 }
 
 fn quit_with_draft(app: &mut AppState, ui: &mut UiState) -> bool {

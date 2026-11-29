@@ -288,6 +288,12 @@ impl Keymap {
             M::CONTROL,
             Action::OpenOverlay(OverlayKind::Settings),
         );
+        map.bind(
+            any,
+            Char('t'),
+            M::CONTROL,
+            Action::OpenOverlay(OverlayKind::ThemePicker),
+        );
         map.bind(any, Char('b'), M::CONTROL, Action::ToggleNavRail);
 
         map
@@ -493,6 +499,11 @@ mod tests {
         assert_eq!(
             map.resolve(Focus::Reader, key(KeyCode::Char('h'), KeyModifiers::NONE)),
             Some(Action::ToggleShowLinkUrls)
+        );
+        // `Ctrl+T` opens the live-preview Theme Picker globally.
+        assert_eq!(
+            map.resolve(Focus::List, key(KeyCode::Char('t'), KeyModifiers::CONTROL)),
+            Some(Action::OpenOverlay(OverlayKind::ThemePicker))
         );
     }
 }

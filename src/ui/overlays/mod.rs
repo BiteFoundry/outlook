@@ -43,6 +43,7 @@ pub enum OverlayKind {
     ContextMenu,
     CommandPalette,
     Settings,
+    ThemePicker,
     Search,
     Attachments,
     PathInput,
@@ -72,6 +73,7 @@ pub enum Overlay {
     ContextMenu(ContextMenu),
     CommandPalette(CommandPalette),
     Settings(SettingsState),
+    ThemePicker(Box<bitefoundry_theme::ThemePickerState>),
     Search(SearchOverlay),
     Attachments(AttachmentsState),
     PathInput(PathInputState),
@@ -93,6 +95,7 @@ impl Overlay {
             Overlay::ContextMenu(_) => OverlayKind::ContextMenu,
             Overlay::CommandPalette(_) => OverlayKind::CommandPalette,
             Overlay::Settings(_) => OverlayKind::Settings,
+            Overlay::ThemePicker(_) => OverlayKind::ThemePicker,
             Overlay::Search(_) => OverlayKind::Search,
             Overlay::Attachments(_) => OverlayKind::Attachments,
             Overlay::PathInput(_) => OverlayKind::PathInput,
@@ -120,6 +123,7 @@ impl Overlay {
             Overlay::MailCompose(c) => c.field <= 4,
             Overlay::EventForm(e) => e.field <= 4 || e.field == 6,
             Overlay::HtmlPreview(h) => h.is_editing_input(),
+            Overlay::ThemePicker(p) => p.filter_active,
             _ => false,
         }
     }
@@ -134,6 +138,10 @@ impl Overlay {
 
     pub fn settings() -> Self {
         Overlay::Settings(SettingsState::default())
+    }
+
+    pub fn theme_picker(state: bitefoundry_theme::ThemePickerState) -> Self {
+        Overlay::ThemePicker(Box::new(state))
     }
 
     pub fn search() -> Self {
@@ -215,6 +223,10 @@ impl Overlay {
                 Action::PrevFocus => settings.handle(&Action::MoveUp, app),
                 other => settings.handle(other, app),
             },
+            Overlay::ThemePicker(_) => match action {
+                Action::Quit | Action::QuitConfirm => OverlayOutcome::NotHandled,
+                _ => OverlayOutcome::Handled,
+            },
             Overlay::Search(search) => search.handle(wheel_step.as_ref().unwrap_or(action), app),
             Overlay::Attachments(tray) => tray.handle(wheel_step.as_ref().unwrap_or(action), app),
             Overlay::PathInput(input) => input.handle(action),
@@ -279,6 +291,11 @@ impl Overlay {
             Overlay::ContextMenu(menu) => menu.select(index),
             Overlay::CommandPalette(palette) => palette.select(index),
             Overlay::Settings(settings) => settings.select(index),
+            Overlay::ThemePicker(picker) => {
+                if index < picker.filtered.len() {
+                    picker.selected = index;
+                }
+            }
             Overlay::Search(search) => search.select(index),
             Overlay::Attachments(tray) => tray.select(index),
             Overlay::FilePicker(picker) => picker.select(index),
@@ -314,6 +331,17 @@ impl Overlay {
             }
             Overlay::Settings(settings) => {
                 settings.draw(frame, area, app, ui, hitmap);
+                None
+            }
+            Overlay::ThemePicker(picker) => {
+                if area.width >= 12 && area.height >= 6 {
+                    let modal_w = area.width.saturating_sub(4).clamp(36.min(area.width), 66);
+                    let modal_h = area.height.saturating_sub(2).clamp(10.min(area.height), 22);
+                    let modal = centered_rect(area, modal_w, modal_h);
+                    hitmap.add(modal, HitTarget::OverlayBody);
+                }
+                let tokens = ui.theme.to_tokens();
+                bitefoundry_theme::draw_theme_picker(frame, area, picker, &tokens);
                 None
             }
             Overlay::Search(search) => {
