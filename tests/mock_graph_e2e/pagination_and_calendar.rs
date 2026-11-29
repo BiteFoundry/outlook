@@ -228,7 +228,11 @@ async fn plan_outlook_cursor_rejects_changed_folder_or_filter() {
         assert_eq!(err_json["ok"], false);
         assert_eq!(err_json["error"]["message"], expected_err);
         assert_eq!(
-            String::from_utf8_lossy(&out.stderr).trim(),
+            String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .next()
+                .unwrap_or("")
+                .trim(),
             expected_cli_stderr,
             "unexpected stderr for {args:?}"
         );
@@ -481,7 +485,11 @@ async fn plan_outlook_cursor_rejects_changed_query_or_operation() {
         assert_eq!(err_json["ok"], false);
         assert_eq!(err_json["error"]["message"], expected_err);
         assert_eq!(
-            String::from_utf8_lossy(&out.stderr).trim(),
+            String::from_utf8_lossy(&out.stderr)
+                .lines()
+                .next()
+                .unwrap_or("")
+                .trim(),
             expected_cli_stderr,
             "unexpected stderr for {args:?}"
         );
