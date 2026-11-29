@@ -1,9 +1,6 @@
 //! Daemon, sync, self-update, and terminal image preview commands.
 
-use std::{
-    io::{self, Write},
-    path::Path,
-};
+use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use serde_json::json;
@@ -20,7 +17,9 @@ use super::{
         wrap_graph_permission_error,
     },
     mail::load_mail_message,
-    runtime::{open_runtime, record_cli_sync_cursor},
+    runtime::{
+        default_preview_dimensions, open_runtime, print_rendered_preview, record_cli_sync_cursor,
+    },
 };
 
 pub(super) fn print_daemon_status_text(
@@ -314,13 +313,6 @@ pub(super) async fn cmd_update(
     Ok(())
 }
 
-pub(crate) fn default_preview_dimensions(cols: Option<u16>, rows: Option<u16>) -> (u16, u16) {
-    let (term_cols, term_rows) = crossterm::terminal::size().unwrap_or((80, 24));
-    let c = cols.unwrap_or_else(|| term_cols.clamp(20, 120));
-    let r = rows.unwrap_or_else(|| term_rows.saturating_sub(4).clamp(10, 40));
-    (c, r)
-}
-
 pub(super) fn resolve_image_protocol_preference(
     cfg: &AppConfig,
     protocol: Option<&str>,
@@ -335,15 +327,6 @@ pub(super) fn resolve_image_protocol_preference(
         },
         None => Ok(cfg.image_protocol),
     }
-}
-
-pub(super) fn print_rendered_preview(rendered: &str) -> Result<()> {
-    print!("{rendered}");
-    if !rendered.ends_with('\n') {
-        println!();
-    }
-    io::stdout().flush()?;
-    Ok(())
 }
 
 pub(super) fn cmd_preview_local_file(

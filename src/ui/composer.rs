@@ -247,16 +247,6 @@ impl ComposerState {
         self.redo.clear();
     }
 
-    pub fn load_text_cursor_start(&mut self, value: &str) {
-        self.text = normalize(value);
-        self.cursor = 0;
-        self.scroll_offset = 0;
-        self.scroll_pinned = false;
-        self.anchor = None;
-        self.undo.clear();
-        self.redo.clear();
-    }
-
     fn insert_at(&mut self, pos: usize, value: &str) {
         if value.is_empty() || pos > self.text.len() || !self.text.is_char_boundary(pos) {
             return;
@@ -282,10 +272,6 @@ impl ComposerState {
     // ------------------------------------------------------------------
     // Selection / Cursor
     // ------------------------------------------------------------------
-
-    pub fn has_selection(&self) -> bool {
-        self.selection_range().is_some()
-    }
 
     pub fn selection_range(&self) -> Option<(usize, usize)> {
         let anchor = self.anchor?;
@@ -385,14 +371,6 @@ impl ComposerState {
         self.move_to(end, extend);
     }
 
-    pub fn move_doc_start(&mut self, extend: bool) {
-        self.move_to(0, extend);
-    }
-
-    pub fn move_doc_end(&mut self, extend: bool) {
-        self.move_to(self.text.len(), extend);
-    }
-
     fn move_to(&mut self, pos: usize, extend: bool) {
         self.scroll_pinned = false;
         let pos = pos.min(self.text.len());
@@ -464,13 +442,6 @@ impl ComposerState {
             self.cursor = self.cursor.saturating_sub(1);
         }
         self.anchor = None;
-    }
-
-    pub fn text_to_send(&self) -> Option<String> {
-        if self.is_empty() {
-            return None;
-        }
-        Some(self.text.trim_end().to_string())
     }
 
     pub fn line_count(&self) -> usize {

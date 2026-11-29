@@ -1,11 +1,11 @@
 //! Bootstrap, sync focus coordination, folder/row/list navigation, and adjacent prefetching.
 
 use crate::auth;
+use crate::models::find_folder_by_wellknown;
 use crate::sync::{ActiveView, FocusTarget, SyncCommand};
 
 use super::super::nav_pane::{
-    find_folder_by_wellknown, TAB_CALENDAR, TAB_TASKS, VIRTUAL_FLAGGED_FOLDER,
-    VIRTUAL_UNREAD_FOLDER,
+    TAB_CALENDAR, TAB_TASKS, VIRTUAL_FLAGGED_FOLDER, VIRTUAL_UNREAD_FOLDER,
 };
 use super::{AppState, MailListRow, ScrollState, UiMsg, UiState};
 

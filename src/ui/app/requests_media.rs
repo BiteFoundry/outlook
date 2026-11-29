@@ -41,11 +41,8 @@ impl AppState {
         cell_px: (u16, u16),
         protocol: TerminalImageProtocol,
     ) -> String {
-        format!(
-            "{owner_id}:{att_id}:{view_cols}x{view_rows}:{zoom_pct}%:{}x{}:{}",
-            cell_px.0,
-            cell_px.1,
-            protocol.as_str()
+        img_preview::preview_image_cache_key(
+            owner_id, att_id, view_cols, view_rows, zoom_pct, cell_px, protocol,
         )
     }
 
@@ -164,13 +161,6 @@ impl AppState {
         self.image_errors.clear();
         self.image_errors_order.clear();
         self.image_cache_gen = self.image_cache_gen.wrapping_add(1);
-    }
-
-    pub fn clear_image_caches(&mut self) {
-        self.clear_rendered_image_cache();
-        self.image_raw_cache.clear();
-        self.image_raw_order.clear();
-        self.image_raw_bytes = 0;
     }
 
     #[allow(clippy::too_many_arguments)]

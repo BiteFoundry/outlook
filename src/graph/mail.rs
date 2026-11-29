@@ -1975,6 +1975,17 @@ impl GraphClient {
         })
     }
 
+    /// Convenience alias delegating to `GraphClient::download_mail_attachment`.
+    pub async fn download_attachment(
+        &self,
+        message_id: &str,
+        attachment: &MailAttachment,
+        dest_dir: &Path,
+    ) -> Result<DownloadedFile> {
+        self.download_mail_attachment(message_id, attachment, dest_dir)
+            .await
+    }
+
     /// Convenience helper when only `attachment_id` is known.
     pub async fn download_mail_attachment_by_id(
         &self,

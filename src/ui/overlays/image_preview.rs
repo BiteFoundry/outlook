@@ -301,7 +301,7 @@ impl ImagePreviewOverlay {
         };
 
         let proto = ui.graphics_caps.protocol;
-        let cache_key = AppState::preview_image_cache_key(
+        let cache_key = crate::img_preview::preview_image_cache_key(
             cur.owner_id(),
             cur.att_id(),
             view_cols,
@@ -332,7 +332,7 @@ impl ImagePreviewOverlay {
             .border_type(BorderType::Rounded)
             .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
             .title(Line::from(Span::styled(
-                crate::ui::truncate_width(&title, title_budget),
+                crate::ui::chrome::truncate_width(&title, title_budget),
                 theme.title(true),
             )))
             .border_style(theme.border_style(true));
@@ -484,7 +484,7 @@ impl ImagePreviewOverlay {
             " ↑↓/jk/Wheel: Scroll   [/]: Prev/Next   +/- (0): Zoom   p: Protocol   d: Save   Esc/q/v: Close ";
         frame.render_widget(
             Paragraph::new(Span::styled(
-                crate::ui::truncate_width(footer, footer_area.width as usize),
+                crate::ui::chrome::truncate_width(footer, footer_area.width as usize),
                 theme.muted_style(),
             )),
             footer_area,

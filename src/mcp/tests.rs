@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use super::*;
 use crate::{
     auth::AuthManager,
+    cli,
     models::{MailFolder, MailMessage},
 };
 

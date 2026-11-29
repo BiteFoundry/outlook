@@ -233,8 +233,10 @@ impl FolderPickerOverlay {
                 .get(&folder.id)
                 .map(String::as_str)
                 .unwrap_or(folder.display_name.as_str());
-            let label =
-                crate::ui::truncate_width(&format!(" {}{}", path, badge), inner.width as usize);
+            let label = crate::ui::chrome::truncate_width(
+                &format!(" {}{}", path, badge),
+                inner.width as usize,
+            );
             frame.render_widget(
                 Paragraph::new(Span::styled(label, style)),
                 Rect::new(inner.x, y, inner.width, 1),

@@ -168,20 +168,10 @@ pub fn html_to_plain(html: &str, attachments: &[MailAttachment]) -> String {
     html_in::blocks_to_plain(&blocks)
 }
 
-/// Compatibility alias for `html_to_plain`.
-pub fn html_and_cards_to_plain(html: &str, attachments: &[MailAttachment]) -> String {
-    html_to_plain(html, attachments)
-}
-
 /// Converts an Outlook HTML email + attachments into clean GitHub-flavored Markdown.
 pub fn html_to_markdown(html: &str, attachments: &[MailAttachment]) -> String {
     let blocks = html_in::parse_message_blocks_no_cache(html, attachments);
     html_in::blocks_to_markdown(&blocks)
-}
-
-/// Compatibility alias for `html_to_markdown`.
-pub fn html_and_cards_to_markdown(html: &str, attachments: &[MailAttachment]) -> String {
-    html_to_markdown(html, attachments)
 }
 
 #[cfg(test)]

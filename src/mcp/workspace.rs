@@ -8,8 +8,8 @@ use crate::{
 };
 
 use super::{
-    args::{bounds, Args},
-    format_error, map_graph_result, resolve_todo_list_mcp, with_storage,
+    args::{bounds, format_error, Args},
+    context::{map_graph_result, resolve_todo_list_mcp, with_storage},
 };
 
 pub(super) async fn handle_whoami(

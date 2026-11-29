@@ -616,23 +616,6 @@ impl Theme {
             .add_modifier(Modifier::ITALIC)
     }
 
-    pub fn reaction_style(&self, me_reacted: bool) -> Style {
-        if self.no_color {
-            if me_reacted {
-                Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
-            } else {
-                Style::default()
-            }
-        } else if me_reacted {
-            Style::default()
-                .fg(self.accent)
-                .bg(self.bg_reaction_me)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(self.fg_secondary).bg(self.bg_elevated)
-        }
-    }
-
     /// Maps Microsoft Graph presence availability to a colorblind-safe glyph and color.
     pub fn presence_indicator(&self, availability: Option<&str>) -> (&'static str, Color) {
         match availability {

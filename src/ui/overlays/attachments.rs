@@ -95,6 +95,14 @@ pub fn rows_from_mail(msg: &MailMessage) -> Vec<MailAttachmentRow> {
         .collect()
 }
 
+fn active_mail_from(app: &AppState) -> Option<&MailMessage> {
+    let id = app.active_mail_id.as_deref()?;
+    app.mail_detail_cache
+        .get(id)
+        .or_else(|| app.pinned_mail.as_ref().filter(|m| m.id == id))
+        .or_else(|| app.mail_messages.iter().find(|m| m.id == id))
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct AttachmentsState {
     pub selected: usize,
@@ -118,7 +126,9 @@ impl AttachmentsState {
     }
 
     pub fn handle(&mut self, action: &Action, app: &AppState) -> OverlayOutcome {
-        let items = app.active_mail().map(rows_from_mail).unwrap_or_default();
+        let items = active_mail_from(app)
+            .map(rows_from_mail)
+            .unwrap_or_default();
         match action {
             Action::MoveUp => {
                 self.move_up();
@@ -213,7 +223,9 @@ impl AttachmentsState {
             return;
         }
 
-        let items = app.active_mail().map(rows_from_mail).unwrap_or_default();
+        let items = active_mail_from(app)
+            .map(rows_from_mail)
+            .unwrap_or_default();
         let total = items.len();
         let header = if total == 0 {
             "No attachments in selected email".to_string()
@@ -251,7 +263,7 @@ impl AttachmentsState {
                 let label = format!(" {}", items[index].label());
                 frame.render_widget(
                     Paragraph::new(Span::styled(
-                        crate::ui::truncate_width(&label, inner.width as usize),
+                        crate::ui::chrome::truncate_width(&label, inner.width as usize),
                         style,
                     )),
                     Rect::new(inner.x, y, inner.width, 1),
@@ -262,7 +274,7 @@ impl AttachmentsState {
 
         frame.render_widget(
             Paragraph::new(Span::styled(
-                crate::ui::truncate_width(
+                crate::ui::chrome::truncate_width(
                     &format!(" Downloads: {}", app.download_dir.display()),
                     inner.width as usize,
                 ),

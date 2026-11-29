@@ -9,8 +9,8 @@ use crate::{
 };
 
 use super::{
-    args::{bounds, Args},
-    format_error, map_graph_result, resolve_mail_folder_mcp, with_storage,
+    args::{bounds, format_error, Args},
+    context::{map_graph_result, resolve_mail_folder_mcp, with_storage},
 };
 
 const COMPACT_MAIL_LIST_OMITTED_FIELDS: &[&str] = &[

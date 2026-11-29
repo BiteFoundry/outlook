@@ -278,16 +278,6 @@ pub fn render_scrolled_lines(
     }
 }
 
-pub fn hyperlinks_enabled() -> bool {
-    match std::env::var("OUTLOOK_HYPERLINKS") {
-        Ok(v) => !matches!(
-            v.trim().to_ascii_lowercase().as_str(),
-            "0" | "false" | "off" | "no"
-        ),
-        Err(_) => true,
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Middle Pane: Mail Message List (Cozy / Compact + Thread Grouping)
 // ---------------------------------------------------------------------------

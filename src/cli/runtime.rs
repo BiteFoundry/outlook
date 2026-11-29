@@ -1,6 +1,9 @@
 //! Runtime setup, fast SQLite path resolution, error classification, and cache cursors.
 
-use std::path::{Path, PathBuf};
+use std::{
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
 
 use anyhow::{bail, Result};
 use base64::Engine as _;
@@ -17,36 +20,22 @@ use crate::{
 
 use super::{args::DELETE_JSON_REQUIRES_YES, format::is_forbidden_error};
 
-#[derive(Debug)]
-pub(crate) struct ErrorInfo {
-    pub(crate) code: &'static str,
-    pub(crate) message: String,
-    pub(crate) details: Option<serde_json::Value>,
+pub(crate) use crate::models::{error_with_info, find_error_info};
+
+pub(crate) fn default_preview_dimensions(cols: Option<u16>, rows: Option<u16>) -> (u16, u16) {
+    let (term_cols, term_rows) = crossterm::terminal::size().unwrap_or((80, 24));
+    let c = cols.unwrap_or_else(|| term_cols.clamp(20, 120));
+    let r = rows.unwrap_or_else(|| term_rows.saturating_sub(4).clamp(10, 40));
+    (c, r)
 }
 
-impl std::fmt::Display for ErrorInfo {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
+pub(super) fn print_rendered_preview(rendered: &str) -> Result<()> {
+    print!("{rendered}");
+    if !rendered.ends_with('\n') {
+        println!();
     }
-}
-
-impl std::error::Error for ErrorInfo {}
-
-pub(crate) fn error_with_info(
-    code: &'static str,
-    message: impl Into<String>,
-    details: Option<serde_json::Value>,
-) -> anyhow::Error {
-    anyhow::Error::new(ErrorInfo {
-        code,
-        message: message.into(),
-        details,
-    })
-}
-
-pub(super) fn find_error_info(err: &anyhow::Error) -> Option<&ErrorInfo> {
-    err.chain()
-        .find_map(|cause| cause.downcast_ref::<ErrorInfo>())
+    io::stdout().flush()?;
+    Ok(())
 }
 
 pub(crate) fn error_code(err: &anyhow::Error) -> &'static str {
