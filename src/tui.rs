@@ -8,11 +8,13 @@ use anyhow::Result;
 use bitefoundry_media::pixel_layer::{flush_kitty_cleanup_if_used, PixelLayerTracker};
 #[cfg(test)]
 use bitefoundry_media::pixel_layer::{mark_always_update_rects, parse_pixel_key};
+#[cfg(windows)]
+use bitefoundry_tui_chrome::refresh_cell_px_paused;
 use bitefoundry_tui_chrome::{
     earliest_deadline, event_invalidates_hitmap as chrome_event_invalidates_hitmap,
-    install_panic_hook, next_loop_deadline, refresh_cell_px_paused, register_panic_cleanup,
-    run_with_suspended_tui, EventReader, FramePacer, PasteBurstDetector, TermEventBacklog,
-    TerminalGuard, TerminalOptions, BATCH_EVENT_CAP, BATCH_TIME_CAP, WHICH_KEY_TIMEOUT,
+    install_panic_hook, next_loop_deadline, register_panic_cleanup, run_with_suspended_tui,
+    EventReader, FramePacer, PasteBurstDetector, TermEventBacklog, TerminalGuard, TerminalOptions,
+    BATCH_EVENT_CAP, BATCH_TIME_CAP, WHICH_KEY_TIMEOUT,
 };
 use ratatui::backend::CrosstermBackend;
 #[cfg(test)]
