@@ -28,10 +28,10 @@
 
 | Pillar | What You Get |
 | --- | --- |
-| **Minimal-Chrome TUI** | 3-tier responsive `ratatui` workspace across **Mail** (`1`), **Calendar** (`2`), and **Microsoft To Do** (`3`) with HTML-rendered email preview, inline `href` toggle (`h`), Link Extractor (`u`), quoted-reply folding (`z`), structured Compose modal (`c`), `zoxide` File Picker (`Ctrl+F`), `Ctrl+K` Omni-Switcher, and a **Live-Preview Theme Picker (`Ctrl+T` / `T`)** across **14 built-in themes** (including Terminal Inherit `default`) plus drop-in custom `.toml` themes. |
+| **Minimal-Chrome TUI** | 3-tier responsive `ratatui` workspace across **Mail** (`1`), **Calendar** (`2`), and **Microsoft To Do** (`3`) with HTML-rendered email preview, single-key **Pane Zoom (`z`)**, list-focus **Preview Scroll (`J`/`K`/`Ctrl+D`/`Ctrl+U`)**, docked **`which-key` leader popups** (`g` Go, `y` Yank), `Shift+Y` destructive confirmation, inline `href` toggle (`h`), Link Extractor (`u`), quoted-reply folding (`q`), interactive HTML preview (`H`), structured Compose modal (`c`), `zoxide` File Picker (`Ctrl+F`), `Ctrl+K` Omni-Switcher, and a **Live-Preview Theme Picker (`Ctrl+T` / `T`)** across **14 built-in themes** (including Terminal Inherit `default`) plus drop-in custom `.toml` themes. |
 | **High-Res Terminal Images** | Native inline rendering for attached and `cid:`/`https://` email images across **Kitty**, **iTerm2 (`OSC 1337`)**, **Sixel (`DCS q`)**, and **24-bit Half-Blocks (`▀`)** fallback with live zoom (`+`/`-`/`0`) and protocol cycling (`p`). |
 | **Local SQLite FTS5 + IPC Daemon** | Bundled SQLite WAL + FTS5 cache (`cache.db`) with incremental delta sync, `$batch` neighbor hydration, optimistic triage (`archive`, `flag`, `mark-read`, `complete`), offline search, and cached CLI reads via `outlook daemon`. |
-| **4-in-1 Agent Interface** | One static binary (Windows, macOS, Linux **GLIBC 2.28 / AlmaLinux 8+**) delivers **TUI**, scriptable **CLI (`--json`)**, **Axum HTTP REST API (`outlook serve`, `:3939`)**, and **stdio MCP server (`outlook mcp`, 24 tools)**. |
+| **4-in-1 Agent Interface** | One static binary (Windows, macOS, Linux **GLIBC 2.28 / AlmaLinux 8+**) delivers **TUI**, scriptable **CLI (`--json`, `-p`/`--print`, `--pager`)**, **Axum HTTP REST API (`outlook serve`, `127.0.0.1:3939`)**, and **stdio MCP server (`outlook mcp`, 24 tools)**. |
 
 ---
 
@@ -79,22 +79,27 @@ Update a global npm install with `npm install -g @bitefoundry/outlook@latest`. F
 
 ## Keybindings Cheat Sheet
 
+All keybindings are registered in `OUTLOOK_ACTIONS` and rendered identically in `?` Help and docked `which-key` leader popups (`g` Go, `y` Yank):
+
 | Key | Context | Action |
 | --- | --- | --- |
-| `1` / `2` / `3` (`Alt+1..3`) | Global | Switch **Mail** / **Calendar** / **To Do Tasks** tabs |
+| `1 / Alt+1`, `2 / Alt+2`, `3 / Alt+3` | Global | Switch **Mail** / **Calendar** / **To Do Tasks** tabs |
 | `Ctrl+K` | Global | **Omni-Switcher / Command Palette** (`>` commands, `#` folders, `@` contacts, `/` search) |
-| `j` / `k` / `↑` / `↓` | Global | Navigate folders, message list, calendar agenda, tasks, or reading pane |
-| `Tab` / `Enter` / `Esc` | Global | Cycle pane focus (`Folders ↔ List ↔ Reader`) or close modal |
-| `c` / `r` / `R` / `f` | Mail | **Compose** / **Reply** / **Reply-All** / **Forward** (Markdown + `Ctrl+F` attach + `Ctrl+V` image) |
-| `C` / `Ctrl+S` | Mail / Compose | Start a separate composition / save the current draft to Outlook |
-| `e` / `g` / `m` / `Del` | Mail | **Archive** / **Flag** / **Move to folder** / **Delete** (optimistic updates) |
-| `h` / `u` / `z` | Mail Reader | Toggle inline `href` URLs / open **Link Extractor** / fold quoted reply history |
-| `t` / `F` / `U` | Mail | Toggle **Thread grouping** / **Focused Inbox** / **Unread filter** |
-| `v` / `Alt+v` / `d` | Mail Reader | High-res **Inline Image Preview** / download latest attachment (`A` for picker) |
-| `n` / `a` / `y` / `x` | Calendar | **New Event** / RSVP **Accept** (`a`), **Tentative** (`y`), **Decline** (`x`) |
-| `Space` / `n` | Tasks | Toggle To Do completion (`Space`) / create new task or list (`n`) |
-| `/` / `Ctrl+D` / `Ctrl+B` | Global | Search mail (FTS5 + Graph KQL) / toggle **Cozy / Compact** density / toggle sidebar |
-| `Ctrl+T` / `T` | Global | **Live-Preview Theme Picker** (14 built-in + custom `.toml` themes, `/` filter, `Esc` revert) |
+| `g f` / `g l` / `g r` / `g c` / `g t` | `which-key` Go | Jump to **Folders** / **Mail List** / **Reader** / **Calendar** / **Tasks** |
+| `g g` / `G` | Global | Jump to top / jump to bottom |
+| `j` / `k` / `↑` / `↓` / `Tab` / `Esc` | Global | Move selection, cycle pane focus (`Folders ↔ List ↔ Reader`), or close modal |
+| `J` / `K` / `Ctrl+D` / `Ctrl+U` | List / Nav | Scroll preview pane down/up 3 lines or half-page without moving focus |
+| `y m` / `y y` / `y l` / `y i` / `y s` | `which-key` Yank | Copy message body / quick body / web or meeting link / item ID / subject |
+| `z` | Global | **Toggle Pane Zoom** (`Esc` also unzooms) |
+| `c` / `C` / `r` / `R` / `f` | Mail | **Compose** / separate draft / **Reply** / **Reply-All** / **Forward** (`Ctrl+F` attach, `Ctrl+S` save draft) |
+| `e` / `s` / `u` / `m` / `Del / #` | Mail | **Archive** / **Flag** / **Toggle Read** (List) / **Move** / **Delete** (`Shift+Y` for permanent delete) |
+| `t` / `E` / `F` / `U` | Mail | Toggle **Thread grouping** / expand older thread messages / **Focused** / **Unread** |
+| `h` / `u` / `q` / `o` / `H` | Mail Reader | Toggle inline `href` URLs / **Link Extractor** / fold quoted reply history / open active link / interactive HTML preview |
+| `v / Alt+v` / `d` / `A` | Mail Reader | High-res **Image Preview** / download latest attachment / attachment picker |
+| `n` / `a` / `M` / `x` | Calendar | **New Event** / RSVP **Accept** (`a`), **Tentative** (`M`), **Decline** (`x`) |
+| `Space` / `n` | Tasks | Toggle To Do completion (`Space`) / create new task (`n`) |
+| `/ / Ctrl+F` / `Ctrl+D` / `Ctrl+B` | Global | Search mail (FTS5 + Graph KQL) / toggle **Cozy / Compact** density (Reader) / toggle sidebar |
+| `Ctrl+T` / `T` / `Ctrl+R / F5` | Global | **Live-Preview Theme Picker** (14 built-in + custom `.toml`) / sync & refresh all |
 | `Ctrl+,` / `?` / `Ctrl+Q` | Global | **Settings** / full help overlay / safe quit |
 
 ### Themes & Customization
@@ -102,9 +107,10 @@ Update a global npm install with `npm install -g @bitefoundry/outlook@latest`. F
 Press `Ctrl+T` or `T` inside the TUI to browse **14 built-in themes** with live preview (`default` Terminal Inherit, `midnight-dark`, `obsidian-dark`, `daylight-light`, `warm-paper`, `catppuccin-mocha`, `catppuccin-latte`, `tokyo-night`, `gruvbox-dark`, `gruvbox-light`, `nord`, `dracula`, `everforest-dark`, `rose-pine`), plus `ANSI 256/16` and `NO_COLOR`.
 
 ```bash
-# Override theme for a single session
+# Override theme or force pure 7-bit ASCII icons for a single session
 outlook --theme catppuccin-mocha
-outlook --theme default   # inherit terminal background & foreground
+outlook --theme default          # inherit terminal background & foreground
+outlook --no-nerd-fonts          # pure ASCII glyphs (also BITEFOUNDRY_ASCII=1 or TERM=dumb)
 ```
 
 Drop custom `.toml` theme files into `~/.config/outlook-cli/themes/*.toml` (or `~/.config/bitefoundry/themes/*.toml` to share across all BiteFoundry apps) — they appear automatically in the Theme Picker with a `[User]` badge.
@@ -116,11 +122,12 @@ Drop custom `.toml` theme files into `~/.config/outlook-cli/themes/*.toml` (or `
 ### CLI Examples
 
 ```bash
-# Mail: inspect inbox, read, reply, and send Markdown with attachments
+# Mail: inspect inbox, read (JSON, styled ANSI -p/--print, or --pager), reply, and send Markdown
 outlook mail --folder inbox --unread --limit 20 --json
+outlook mail --folder inbox -p                # styled ANSI output (or --print / --pager)
 outlook read AAMkAGI2... --json
 outlook read AAMkAGI2... --json --full
-outlook read AAMkAGI2... --mark-read
+outlook read AAMkAGI2... --mark-read --pager
 outlook send --to elena.park@acme.dev --subject "v2.4 Release" \
   --body "**All canary checks passed.** See attached benchmarks." \
   --attach ./v24-benchmarks.pdf --importance high
@@ -133,6 +140,11 @@ outlook create-event --subject "Go / No-Go Review" \
 outlook add-task "Promote canary to 100%" --due 2026-11-20 --importance high
 outlook daemon start
 ```
+
+**All CLI subcommands:**
+- **Auth & Diagnostics:** `login`, `logout`, `whoami`, `doctor`, `sync`, `update`, `tui`, `serve`, `mcp`, `daemon`
+- **Mail:** `folders`, `mail`, `read`, `send`, `reply`, `forward`, `edit-draft`, `mark`, `move`, `archive`, `delete`, `search`, `download`, `preview`, `preview-file`
+- **Calendar, To Do & Contacts:** `calendar`, `event`, `create-event`, `update-event`, `rsvp`, `delete-event`, `tasks`, `task-lists`, `add-task`, `done`, `update-task`, `delete-task`, `contacts`
 
 JSON output for `mail`, `read`, `move`, `archive`, `search --remote`, `calendar`, and `event` is compact by default. Pass `--full` with `--json` for full cached fields, HTML bodies, and attachment metadata (`content_bytes_b64` is never embedded in CLI/MCP JSON; fetch attachment bytes with `outlook download`, or `outlook download --offline` for cached bytes). `--compact` remains a compatibility alias and conflicts with `--full`. Paginated JSON listings (`mail`, `search --remote`, `folders`, `task-lists`) include `returned`, `has_more`, and `next_cursor`; continue with `--cursor <CURSOR>`. Cursors are bound to the originating command, folder, query, and filter, while `--limit` and `--full` may change between pages. In `mail --json`, `folder` is the canonical folder ID string, and the first online listing of an uncached folder syncs the folder delta: up to 40 delta pages (about 2,000 messages) per call. A larger folder returns the newest messages right away with `"sync_complete": false` and continues the sync on the following listings (or in the TUI / `serve` background sync) until it is complete; the key is absent otherwise. In `search --remote --json`, `hits` holds local cache matches while `remote` holds Graph results, so the same message ID can appear in both arrays.
 
@@ -173,7 +185,7 @@ Full endpoint & schema docs: **[docs/API.md](docs/API.md)** · **[docs/openapi.y
 
 ### MCP Server (`outlook mcp`)
 
-Exposes **24 Microsoft Outlook tools** over newline-delimited stdio JSON-RPC 2.0, including `update_draft`, `update_event`, and `update_task`.
+Exposes **24 Microsoft Outlook tools** over newline-delimited stdio JSON-RPC 2.0: `whoami`, `list_mail_folders`, `list_messages`, `get_message`, `send_mail`, `reply_mail`, `forward_mail`, `update_message`, `delete_message`, `download_attachment`, `search_mail`, `list_events`, `get_event`, `create_event`, `respond_event`, `delete_event`, `list_todo_lists`, `list_tasks`, `create_task`, `complete_task`, `search_contacts`, `update_draft`, `update_event`, and `update_task`.
 
 ```bash
 # Claude Code
@@ -192,7 +204,7 @@ claude mcp add outlook -- outlook mcp
 }
 ```
 
-Full tool schemas & client setups: **[docs/MCP.md](docs/MCP.md)** · **[docs/NPM.md](docs/NPM.md)**
+Full tool schemas, engineering design & client setups: **[docs/MCP.md](docs/MCP.md)** · **[docs/design.md](docs/design.md)** · **[docs/NPM.md](docs/NPM.md)**
 
 ---
 

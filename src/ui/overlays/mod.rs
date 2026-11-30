@@ -433,7 +433,65 @@ pub struct HelpOverlay {
     pub max_scroll: usize,
 }
 
-fn draw_help(
+fn build_help_group_lines(
+    title: &str,
+    entries: &[&bitefoundry_tui_chrome::ActionDescriptor<
+        crate::ui::action::OutlookActionId,
+        crate::ui::action::OutlookActionScope,
+    >],
+    col_w: usize,
+    theme: &crate::ui::theme::Theme,
+) -> Vec<Line<'static>> {
+    let mut lines = Vec::with_capacity(entries.len() + 1);
+    lines.push(Line::from(Span::styled(
+        format!(" {title}"),
+        theme.title(true),
+    )));
+    let key_cap = 14usize;
+    let desc_budget = col_w.saturating_sub(key_cap + 4).max(8);
+    for action in entries {
+        if action.keys.is_empty() {
+            continue;
+        }
+        let key_str = action.keys.join(" ");
+        let key_col = crate::ui::chrome::truncate_width(&key_str, key_cap);
+        let pad =
+            (key_cap + 1).saturating_sub(unicode_width::UnicodeWidthStr::width(key_col.as_str()));
+        let desc = crate::ui::chrome::truncate_width(action.label, desc_budget);
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("  {key_col}{}", " ".repeat(pad)),
+                theme.accent_style(),
+            ),
+            Span::raw(desc),
+        ]));
+    }
+    lines
+}
+
+/// Builds the two formatted `?` Help columns directly from [`crate::ui::action::OUTLOOK_ACTIONS`].
+pub fn build_help_columns(ui: &UiState, col_widths: [usize; 2]) -> [Vec<Line<'static>>; 2] {
+    let theme = &ui.theme;
+    let groups = crate::ui::action::OUTLOOK_ACTIONS.help_groups();
+    let mid = groups.len().div_ceil(2);
+    let mut left_lines = Vec::new();
+    for (idx, (title, entries)) in groups[..mid.min(groups.len())].iter().enumerate() {
+        if idx > 0 {
+            left_lines.push(Line::raw(""));
+        }
+        left_lines.extend(build_help_group_lines(title, entries, col_widths[0], theme));
+    }
+    let mut right_lines = Vec::new();
+    for (idx, (title, entries)) in groups[mid.min(groups.len())..].iter().enumerate() {
+        if idx > 0 {
+            right_lines.push(Line::raw(""));
+        }
+        right_lines.extend(build_help_group_lines(title, entries, col_widths[1], theme));
+    }
+    [left_lines, right_lines]
+}
+
+pub fn draw_help(
     help: &mut HelpOverlay,
     frame: &mut Frame,
     area: Rect,
@@ -466,49 +524,19 @@ fn draw_help(
         return;
     }
 
-    let groups = crate::ui::action::OUTLOOK_ACTIONS.help_groups();
-
-    let build_group_lines = |title: &str,
-                             entries: &[&bitefoundry_tui_chrome::ActionDescriptor<
-        crate::ui::action::OutlookActionId,
-        crate::ui::action::OutlookActionScope,
-    >],
-                             col_w: usize|
-     -> Vec<Line<'static>> {
-        let mut lines = Vec::with_capacity(entries.len() + 1);
-        lines.push(Line::from(Span::styled(
-            format!(" {title}"),
-            theme.title(true),
-        )));
-        let key_cap = 14usize;
-        let desc_budget = col_w.saturating_sub(key_cap + 4).max(8);
-        for action in entries {
-            if action.keys.is_empty() {
-                continue;
-            }
-            let key_str = action.keys.join(" ");
-            let key_col = crate::ui::chrome::truncate_width(&key_str, key_cap);
-            let pad = (key_cap + 1)
-                .saturating_sub(unicode_width::UnicodeWidthStr::width(key_col.as_str()));
-            let desc = crate::ui::chrome::truncate_width(action.label, desc_budget);
-            lines.push(Line::from(vec![
-                Span::styled(
-                    format!("  {key_col}{}", " ".repeat(pad)),
-                    theme.accent_style(),
-                ),
-                Span::raw(desc),
-            ]));
-        }
-        lines
-    };
-
     if inner.width < 60 {
+        let groups = crate::ui::action::OUTLOOK_ACTIONS.help_groups();
         let mut all_lines = Vec::new();
         for (idx, (title, entries)) in groups.iter().enumerate() {
             if idx > 0 {
                 all_lines.push(Line::raw(""));
             }
-            all_lines.extend(build_group_lines(title, entries, inner.width as usize));
+            all_lines.extend(build_help_group_lines(
+                title,
+                entries,
+                inner.width as usize,
+                theme,
+            ));
         }
         help.max_scroll = all_lines.len().saturating_sub(inner.height as usize);
         help.scroll = help.scroll.min(help.max_scroll);
@@ -526,21 +554,8 @@ fn draw_help(
         .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
         .split(inner);
 
-    let mid = groups.len().div_ceil(2);
-    let mut left_lines = Vec::new();
-    for (idx, (title, entries)) in groups[..mid.min(groups.len())].iter().enumerate() {
-        if idx > 0 {
-            left_lines.push(Line::raw(""));
-        }
-        left_lines.extend(build_group_lines(title, entries, columns[0].width as usize));
-    }
-    let mut right_lines = Vec::new();
-    for (idx, (title, entries)) in groups[mid.min(groups.len())..].iter().enumerate() {
-        if idx > 0 {
-            right_lines.push(Line::raw(""));
-        }
-        right_lines.extend(build_group_lines(title, entries, columns[1].width as usize));
-    }
+    let [left_lines, right_lines] =
+        build_help_columns(ui, [columns[0].width as usize, columns[1].width as usize]);
 
     let total_rows = left_lines.len().max(right_lines.len());
     help.max_scroll = total_rows.saturating_sub(inner.height as usize);
