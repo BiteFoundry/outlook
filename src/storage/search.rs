@@ -1,12 +1,12 @@
 //! Hybrid FTS5 (`trigram` / `unicode61`) + `LIKE` mail search with contextual snippets.
 
 use anyhow::Result;
+use bitefoundry_sqlite::{
+    build_contextual_snippet, build_fts5_query, escape_like, should_use_like_fallback, FtsTokenizer,
+};
 use rusqlite::{params, Connection, Row};
 
-use crate::{
-    models::MailSearchHit,
-    storage::outlook::{escape_like, FOLDER_FILTER_PREDICATE},
-};
+use crate::{models::MailSearchHit, storage::outlook::FOLDER_FILTER_PREDICATE};
 
 const SEARCH_SELECT_COLS: &str = "
     m.id, m.conversation_id, m.folder_id, m.subject, m.from_display,
@@ -26,34 +26,20 @@ pub fn search_mail(
     }
     let folder = folder_id.map(str::trim).filter(|s| !s.is_empty());
 
-    let tokens: Vec<&str> = trimmed.split_whitespace().collect();
-    let all_tokens_at_least_3 = !tokens.is_empty() && tokens.iter().all(|t| t.chars().count() >= 3);
-    if trigram_enabled && trimmed.chars().count() >= 3 {
-        if let Some(fts_query) = build_fts_query(trimmed, &tokens, all_tokens_at_least_3) {
+    let tokenizer = if trigram_enabled {
+        FtsTokenizer::Trigram
+    } else {
+        FtsTokenizer::Unicode61
+    };
+    if trigram_enabled && !should_use_like_fallback(trimmed, tokenizer) {
+        if let Some(fts_query) = build_fts5_query(trimmed) {
             if let Ok(hits) = run_mail_fts_search(conn, &fts_query, trimmed, folder, limit) {
-                if !hits.is_empty() || all_tokens_at_least_3 {
-                    return Ok(hits);
-                }
+                return Ok(hits);
             }
         }
     }
 
     run_mail_like_search(conn, trimmed, folder, limit)
-}
-
-fn build_fts_query(trimmed: &str, tokens: &[&str], all_tokens_at_least_3: bool) -> Option<String> {
-    if tokens.is_empty() {
-        return None;
-    }
-    if tokens.len() > 1 && all_tokens_at_least_3 {
-        let quoted: Vec<String> = tokens
-            .iter()
-            .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
-            .collect();
-        Some(quoted.join(" "))
-    } else {
-        Some(format!("\"{}\"", trimmed.replace('"', "\"\"")))
-    }
 }
 
 fn run_mail_fts_search(
@@ -167,12 +153,16 @@ fn map_mail_search_hit_row(row: &Row<'_>, raw_query: &str) -> rusqlite::Result<M
     let is_read_int: i32 = row.get(9)?;
     let flagged_int: i32 = row.get(10)?;
 
-    let body_source = if body_plain.trim().is_empty() {
-        preview.as_str()
-    } else {
+    let body_source = if !body_plain.trim().is_empty() {
         body_plain.as_str()
+    } else if !preview.trim().is_empty() {
+        preview.as_str()
+    } else if !subject.trim().is_empty() {
+        subject.as_str()
+    } else {
+        from_display.as_str()
     };
-    let snippet = build_mail_snippet(&subject, body_source, &from_display, raw_query, 120);
+    let snippet = build_contextual_snippet(body_source, raw_query, 120);
 
     Ok(MailSearchHit {
         id,
@@ -186,74 +176,4 @@ fn map_mail_search_hit_row(row: &Row<'_>, raw_query: &str) -> rusqlite::Result<M
         is_read: is_read_int != 0,
         flagged: flagged_int != 0,
     })
-}
-
-fn build_mail_snippet(
-    subject: &str,
-    body_plain: &str,
-    from_display: &str,
-    query: &str,
-    max_chars: usize,
-) -> String {
-    let clean_body = body_plain.split_whitespace().collect::<Vec<_>>().join(" ");
-    let clean_subj = subject.trim();
-    let source = if !clean_body.is_empty() {
-        clean_body
-    } else if !clean_subj.is_empty() {
-        clean_subj.to_string()
-    } else {
-        from_display.to_string()
-    };
-
-    let total_chars = source.chars().count();
-    if total_chars <= max_chars {
-        return source;
-    }
-
-    let query_lower = query.trim().to_lowercase();
-    let match_char_idx = find_case_insensitive_char_pos(&source, &query_lower)
-        .or_else(|| {
-            query_lower
-                .split_whitespace()
-                .filter_map(|tok| find_case_insensitive_char_pos(&source, tok))
-                .min()
-        })
-        .unwrap_or(0);
-
-    let half = max_chars / 2;
-    let mut start = match_char_idx.saturating_sub(half);
-    let end = (start + max_chars).min(total_chars);
-    if end - start < max_chars {
-        start = end.saturating_sub(max_chars);
-    }
-
-    let start_byte = source
-        .char_indices()
-        .nth(start)
-        .map(|(b, _)| b)
-        .unwrap_or(source.len());
-    let end_byte = source
-        .char_indices()
-        .nth(end)
-        .map(|(b, _)| b)
-        .unwrap_or(source.len());
-
-    let mut out = String::with_capacity(end_byte.saturating_sub(start_byte) + 8);
-    if start > 0 {
-        out.push('…');
-    }
-    out.push_str(source[start_byte..end_byte].trim());
-    if end < total_chars {
-        out.push('…');
-    }
-    out
-}
-
-fn find_case_insensitive_char_pos(haystack: &str, needle_lower: &str) -> Option<usize> {
-    if needle_lower.is_empty() {
-        return None;
-    }
-    let haystack_lower = haystack.to_lowercase();
-    let byte_idx = haystack_lower.find(needle_lower)?;
-    Some(haystack_lower[..byte_idx].chars().count())
 }

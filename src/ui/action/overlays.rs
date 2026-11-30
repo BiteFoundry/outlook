@@ -271,6 +271,9 @@ pub(super) fn handle_theme_picker_action(
     app: &mut AppState,
     ui: &mut UiState,
 ) -> OverlayOutcome {
+    use bitefoundry_theme::ThemePickerOutcome;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
     let wheel_step = match action {
         Action::MouseScroll { delta, .. } if *delta < 0 => Some(Action::MoveUp),
         Action::MouseScroll { delta, .. } if *delta > 0 => Some(Action::MoveDown),
@@ -278,96 +281,58 @@ pub(super) fn handle_theme_picker_action(
     };
     let effective = wheel_step.as_ref().unwrap_or(action);
 
-    match effective {
+    let outcome = match effective {
+        Action::Quit | Action::QuitConfirm => return OverlayOutcome::NotHandled,
+        Action::Paste(text) if picker.filter_active => picker.handle_paste(text),
         Action::MoveUp | Action::PrevFocus => {
-            if let Some(tokens) = picker.move_up().map(|e| e.tokens.clone()) {
-                ui.theme = Theme::from_tokens(&tokens);
-            }
-            OverlayOutcome::Handled
+            picker.handle_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE))
         }
         Action::MoveDown | Action::Tab => {
-            if let Some(tokens) = picker.move_down().map(|e| e.tokens.clone()) {
-                ui.theme = Theme::from_tokens(&tokens);
-            }
-            OverlayOutcome::Handled
+            picker.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE))
         }
         Action::ScrollPageUp => {
-            if let Some(tokens) = picker.page_up(8).map(|e| e.tokens.clone()) {
-                ui.theme = Theme::from_tokens(&tokens);
-            }
-            OverlayOutcome::Handled
+            picker.handle_key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE))
         }
         Action::ScrollPageDown => {
-            if let Some(tokens) = picker.page_down(8).map(|e| e.tokens.clone()) {
-                ui.theme = Theme::from_tokens(&tokens);
-            }
-            OverlayOutcome::Handled
+            picker.handle_key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE))
         }
-        Action::ScrollTop => {
-            let jump = picker.filtered.len().max(1);
-            if let Some(tokens) = picker.page_up(jump).map(|e| e.tokens.clone()) {
-                ui.theme = Theme::from_tokens(&tokens);
-            }
-            OverlayOutcome::Handled
-        }
-        Action::ScrollBottom => {
-            let jump = picker.filtered.len().max(1);
-            if let Some(tokens) = picker.page_down(jump).map(|e| e.tokens.clone()) {
-                ui.theme = Theme::from_tokens(&tokens);
-            }
-            OverlayOutcome::Handled
-        }
+        Action::ScrollTop => picker.handle_key(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE)),
+        Action::ScrollBottom => picker.handle_key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE)),
         Action::OpenSearch if !picker.filter_active => {
-            picker.filter_active = true;
-            OverlayOutcome::Handled
+            picker.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE))
         }
         Action::Input('/') if !picker.filter_active => {
-            picker.filter_active = true;
-            OverlayOutcome::Handled
+            picker.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE))
         }
         Action::Input(ch) if picker.filter_active => {
-            if let Some(tokens) = picker.push_filter_char(*ch).map(|e| e.tokens.clone()) {
-                ui.theme = Theme::from_tokens(&tokens);
-            }
-            OverlayOutcome::Handled
-        }
-        Action::Paste(text) if picker.filter_active => {
-            let mut last_tokens = None;
-            for ch in text.chars() {
-                if !ch.is_control() {
-                    if let Some(entry) = picker.push_filter_char(ch) {
-                        last_tokens = Some(entry.tokens.clone());
-                    }
-                }
-            }
-            if let Some(tokens) = last_tokens {
-                ui.theme = Theme::from_tokens(&tokens);
-            }
-            OverlayOutcome::Handled
+            picker.handle_key(KeyEvent::new(KeyCode::Char(*ch), KeyModifiers::NONE))
         }
         Action::Backspace if picker.filter_active || !picker.query.is_empty() => {
-            if let Some(tokens) = picker.pop_filter_char().map(|e| e.tokens.clone()) {
+            picker.handle_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE))
+        }
+        Action::Activate | Action::OverlaySubmit => {
+            picker.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
+        }
+        Action::CloseOverlay => picker.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        _ => ThemePickerOutcome::None,
+    };
+
+    match outcome {
+        ThemePickerOutcome::PreviewChanged(id) => {
+            if let Some(tokens) = picker.entry_by_id(&id).map(|e| e.tokens.clone()) {
                 ui.theme = Theme::from_tokens(&tokens);
             }
             OverlayOutcome::Handled
         }
-        Action::Activate | Action::OverlaySubmit => {
+        ThemePickerOutcome::Confirmed(_) => {
             confirm_theme_picker(picker, app, ui);
             OverlayOutcome::Close
         }
-        Action::CloseOverlay => {
-            if picker.filter_active || !picker.query.is_empty() {
-                if let Some(tokens) = picker.clear_filter().map(|e| e.tokens.clone()) {
-                    ui.theme = Theme::from_tokens(&tokens);
-                }
-                OverlayOutcome::Handled
-            } else {
-                cancel_theme_picker(picker, app, ui);
-                OverlayOutcome::Close
-            }
+        ThemePickerOutcome::Cancelled { .. } => {
+            cancel_theme_picker(picker, app, ui);
+            OverlayOutcome::Close
         }
-        Action::Quit | Action::QuitConfirm => OverlayOutcome::NotHandled,
-        _ => OverlayOutcome::Handled,
+        ThemePickerOutcome::FilterChanged | ThemePickerOutcome::None => OverlayOutcome::Handled,
     }
 }
 

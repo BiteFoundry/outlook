@@ -6,14 +6,13 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use ratatui::{
-    layout::Rect,
-    style::{Modifier, Style},
-    text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Paragraph},
-    Frame,
+use bitefoundry_html::scraper::{Html, Selector};
+use bitefoundry_tui_chrome::modals::{
+    render_list_modal, ListModalItem, ListModalOutcome, ListModalState,
 };
-use scraper::{Html, Selector};
+use bitefoundry_tui_chrome::selection_offset;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::{layout::Rect, Frame};
 
 use crate::{
     models::{CalendarEvent, MailMessage},
@@ -21,7 +20,7 @@ use crate::{
         action::Action,
         app::UiState,
         hitmap::{HitMap, HitTarget},
-        overlays::{centered_rect, OverlayOutcome},
+        overlays::OverlayOutcome,
     },
 };
 
@@ -68,191 +67,102 @@ impl LinkExtractorOverlay {
         }
     }
 
+    fn to_list_modal(&self) -> ListModalState {
+        let items = self
+            .links
+            .iter()
+            .map(|item| {
+                let has_distinct_label = !item.label.is_empty()
+                    && !item.label.eq_ignore_ascii_case(&item.url)
+                    && !item
+                        .label
+                        .trim_end_matches('/')
+                        .eq_ignore_ascii_case(item.url.trim_end_matches('/'));
+                let (label, value) = if has_distinct_label {
+                    (item.label.clone(), item.url.clone())
+                } else {
+                    (item.url.clone(), String::new())
+                };
+                ListModalItem::new(label, value).with_detail(format!("Selected: {}", item.url))
+            })
+            .collect();
+        let mut state = ListModalState::new(
+            format!(
+                "Links ({}) · Enter Open · y Copy · Esc Close",
+                self.links.len()
+            ),
+            items,
+        )
+        .with_empty_message("No URLs found in the currently open item")
+        .with_numbered(true);
+        state.select(self.selected);
+        state
+    }
+
     pub fn handle(&mut self, action: &Action) -> OverlayOutcome {
-        match action {
-            Action::CloseOverlay
-            | Action::OpenLinkExtractor
-            | Action::Input('q')
-            | Action::Input('u') => OverlayOutcome::Close,
-            Action::Quit | Action::QuitConfirm => OverlayOutcome::NotHandled,
-            Action::MoveUp | Action::CursorUp | Action::Input('k') => {
-                if !self.links.is_empty() {
-                    let cur = self.selected.min(self.links.len() - 1);
-                    self.selected = (cur + self.links.len() - 1) % self.links.len();
-                }
-                OverlayOutcome::Handled
+        let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+        let mut state = self.to_list_modal();
+        let outcome = match action {
+            Action::CloseOverlay | Action::OpenLinkExtractor | Action::Input('u') => {
+                return OverlayOutcome::Close;
             }
-            Action::MoveDown | Action::CursorDown | Action::Input('j') => {
-                if !self.links.is_empty() {
-                    let cur = self.selected.min(self.links.len() - 1);
-                    self.selected = (cur + 1) % self.links.len();
-                }
-                OverlayOutcome::Handled
-            }
+            Action::Quit | Action::QuitConfirm => return OverlayOutcome::NotHandled,
+            Action::MoveUp | Action::CursorUp => state.handle_key(key(KeyCode::Up)),
+            Action::MoveDown | Action::CursorDown => state.handle_key(key(KeyCode::Down)),
             Action::CursorHome | Action::ScrollTop => {
-                self.selected = 0;
-                OverlayOutcome::Handled
+                state.selected = 0;
+                ListModalOutcome::Handled
             }
             Action::CursorEnd | Action::ScrollBottom => {
-                self.selected = self.links.len().saturating_sub(1);
-                OverlayOutcome::Handled
+                state.selected = self.links.len().saturating_sub(1);
+                ListModalOutcome::Handled
             }
-            Action::Activate | Action::OverlaySubmit => {
-                if let Some(url) = self.current_url() {
-                    OverlayOutcome::CloseAndDispatch(Action::OpenUrl(url.to_string()))
-                } else {
-                    OverlayOutcome::Close
-                }
-            }
-            Action::Input('y') => {
-                if let Some(url) = self.current_url() {
-                    OverlayOutcome::Dispatch(Action::CopyUrlToClipboard(url.to_string()))
-                } else {
-                    OverlayOutcome::Handled
-                }
-            }
-            Action::Input(ch) if ch.is_ascii_digit() && *ch != '0' => {
-                let idx = (*ch as usize) - ('1' as usize);
-                if idx < self.links.len() {
-                    self.selected = idx;
-                }
-                OverlayOutcome::Handled
-            }
-            _ => OverlayOutcome::Handled,
+            Action::Activate | Action::OverlaySubmit => state.handle_key(key(KeyCode::Enter)),
+            Action::Input(ch) => state.handle_key(key(KeyCode::Char(*ch))),
+            _ => ListModalOutcome::Handled,
+        };
+        self.selected = state.selected;
+        match outcome {
+            ListModalOutcome::Closed => OverlayOutcome::Close,
+            ListModalOutcome::Activated(idx) => self
+                .links
+                .get(idx)
+                .map(|l| OverlayOutcome::CloseAndDispatch(Action::OpenUrl(l.url.clone())))
+                .unwrap_or(OverlayOutcome::Close),
+            ListModalOutcome::Secondary(idx) => self
+                .links
+                .get(idx)
+                .map(|l| OverlayOutcome::Dispatch(Action::CopyUrlToClipboard(l.url.clone())))
+                .unwrap_or(OverlayOutcome::Handled),
+            ListModalOutcome::Handled => OverlayOutcome::Handled,
         }
     }
 
     pub fn draw(&self, frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut HitMap) {
-        let theme = &ui.theme;
-        let rect = centered_rect(
-            area,
-            area.width.saturating_sub(6).min(88),
-            area.height.saturating_sub(4).min(22),
-        );
-        bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
+        let state = self.to_list_modal();
+        let rect = render_list_modal(frame.buffer_mut(), area, &state, &ui.theme.styles);
+        if rect.is_empty() {
+            return;
+        }
         hitmap.add(rect, HitTarget::OverlayBody);
 
-        let title = format!(
-            " Links ({}) · Enter Open · y Copy · Esc Close ",
-            self.links.len()
-        );
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
-            .title(Line::from(Span::styled(
-                crate::ui::chrome::truncate_width(&title, rect.width.saturating_sub(2) as usize),
-                theme.title(true),
-            )))
-            .border_style(theme.border_style(true));
-        let inner = block.inner(rect);
-        frame.render_widget(block, rect);
-        if inner.width == 0 || inner.height == 0 {
+        let inner_x = rect.x.saturating_add(1);
+        let inner_y = rect.y.saturating_add(1);
+        let inner_w = rect.width.saturating_sub(2);
+        let inner_h = rect.height.saturating_sub(2);
+        if inner_w == 0 || inner_h == 0 || self.links.is_empty() {
             return;
         }
-
-        if self.links.is_empty() {
-            frame.render_widget(
-                Paragraph::new(Span::styled(
-                    " No URLs found in the currently open item",
-                    theme.muted_style(),
-                )),
-                inner,
-            );
-            return;
-        }
-
-        let active_sel = self.selected.min(self.links.len() - 1);
-        let list_h = inner.height.saturating_sub(1).max(1) as usize;
-        let skip = active_sel.saturating_sub(list_h.saturating_sub(1));
-
-        for (row, (idx, item)) in self
-            .links
-            .iter()
-            .enumerate()
-            .skip(skip)
-            .take(list_h)
-            .enumerate()
-        {
-            let y = inner.y + row as u16;
-            if y >= inner.bottom().saturating_sub(1) && inner.height > 1 {
-                break;
-            }
-            let is_sel = idx == active_sel;
-            let num = format!(" {:>2}. ", idx + 1);
-            let has_distinct_label = !item.label.is_empty()
-                && !item.label.eq_ignore_ascii_case(&item.url)
-                && !item
-                    .label
-                    .trim_end_matches('/')
-                    .eq_ignore_ascii_case(item.url.trim_end_matches('/'));
-
-            let row_text = if has_distinct_label {
-                format!("{num}{} — {}", item.label, item.url)
-            } else {
-                format!("{num}{}", item.url)
-            };
-            let truncated = crate::ui::chrome::truncate_width(&row_text, inner.width as usize);
-
-            let line = if is_sel {
-                Line::from(Span::styled(truncated, theme.selection()))
-            } else if has_distinct_label {
-                let prefix = format!("{num}{}", item.label);
-                let avail = inner.width as usize;
-                let prefix_trunc = crate::ui::chrome::truncate_width(&prefix, avail);
-                let used = unicode_width::UnicodeWidthStr::width(prefix_trunc.as_str());
-                let rem = avail.saturating_sub(used);
-                let mut spans = vec![
-                    Span::styled(num, theme.muted_style()),
-                    Span::styled(
-                        crate::ui::chrome::truncate_width(&item.label, avail.saturating_sub(5)),
-                        Style::default()
-                            .fg(theme.fg_primary)
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                ];
-                if rem > 4 {
-                    spans.push(Span::styled(
-                        crate::ui::chrome::truncate_width(&format!(" — {}", item.url), rem),
-                        theme.accent_style(),
-                    ));
-                }
-                Line::from(spans)
-            } else {
-                Line::from(vec![
-                    Span::styled(num, theme.muted_style()),
-                    Span::styled(
-                        crate::ui::chrome::truncate_width(
-                            &item.url,
-                            (inner.width as usize).saturating_sub(5),
-                        ),
-                        theme.accent_style(),
-                    ),
-                ])
-            };
-
-            frame.render_widget(Paragraph::new(line), Rect::new(inner.x, y, inner.width, 1));
-            hitmap.add_line(
-                inner.x,
-                y,
-                inner.width,
-                HitTarget::OverlayItem { index: idx },
-            );
-        }
-
-        if inner.height > 1 {
-            let footer_y = inner.bottom() - 1;
-            let hint = self
-                .current_url()
-                .map(|u| format!(" Selected: {u}"))
-                .unwrap_or_default();
-            frame.render_widget(
-                Paragraph::new(Span::styled(
-                    crate::ui::chrome::truncate_width(&hint, inner.width as usize),
-                    theme.muted_style(),
-                )),
-                Rect::new(inner.x, footer_y, inner.width, 1),
-            );
+        let visible = if inner_h >= 3 {
+            usize::from(inner_h.saturating_sub(2))
+        } else {
+            usize::from(inner_h)
+        };
+        let sel = self.selected.min(self.links.len() - 1);
+        let skip = selection_offset(sel, self.links.len(), visible, 0);
+        for (row, index) in (skip..self.links.len()).take(visible).enumerate() {
+            let y = inner_y.saturating_add(row as u16);
+            hitmap.add_line(inner_x, y, inner_w, HitTarget::OverlayItem { index });
         }
     }
 }

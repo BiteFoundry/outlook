@@ -1,9 +1,7 @@
 //! Mouse scroll, click hit-testing, drag selection, divider/scrollbar drag, hover, button routing,
 //! and right-click context menu dispatch.
 
-use bitefoundry_tui_mouse::{
-    encode_osc52, encode_osc52_tmux, extract_selection_text, ScrollbarAction, ScrollbarGeom,
-};
+use bitefoundry_tui_mouse::{encode_osc52_auto, extract_selection_text, ScrollbarGeom};
 use chrono::NaiveDate;
 use ratatui::layout::{Position, Rect};
 
@@ -212,12 +210,7 @@ pub(super) fn handle_up(column: u16, row: u16, ui: &mut UiState) -> bool {
                 if let Ok(mut cb) = arboard::Clipboard::new() {
                     let _ = cb.set_text(text.clone());
                 }
-                let seq = if std::env::var_os("TMUX").is_some() {
-                    encode_osc52_tmux(&text)
-                } else {
-                    encode_osc52(&text)
-                };
-                ui.osc52_pending = Some(seq);
+                ui.osc52_pending = Some(encode_osc52_auto(&text));
                 let chars = text.chars().count();
                 ui.info(format!("Copied selection ({chars} chars)"));
             }
@@ -342,24 +335,8 @@ fn handle_scrollbar_click(
     app: &mut AppState,
     ui: &mut UiState,
 ) {
-    match geom.click_action(row) {
-        ScrollbarAction::ThumbGrab { grab_offset } => {
-            ui.scrollbar_drag.start(id, geom, grab_offset);
-        }
-        ScrollbarAction::PageUp => {
-            let next = geom.scroll_offset.saturating_sub(geom.page_step());
-            apply_scrollbar_offset(id, next, app, ui);
-        }
-        ScrollbarAction::PageDown => {
-            let next = geom
-                .scroll_offset
-                .saturating_add(geom.page_step())
-                .min(geom.max_scroll());
-            apply_scrollbar_offset(id, next, app, ui);
-        }
-        ScrollbarAction::JumpTo(offset) => {
-            apply_scrollbar_offset(id, offset, app, ui);
-        }
+    if let Some(next) = ui.scrollbar_drag.handle_click(id, geom, row) {
+        apply_scrollbar_offset(id, next, app, ui);
     }
 }
 

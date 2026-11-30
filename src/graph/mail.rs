@@ -9,8 +9,8 @@ use std::{
 
 use anyhow::{anyhow, bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
+use bitefoundry_html::scraper::{Html, Node};
 use futures_util::stream::{self, StreamExt};
-use scraper::{Html, Node};
 use serde::Deserialize;
 use tokio::io::AsyncReadExt;
 

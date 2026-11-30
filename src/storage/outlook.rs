@@ -52,19 +52,7 @@ pub(crate) const FOLDER_FILTER_PREDICATE: &str = "
     )
 ";
 
-pub fn escape_like(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for ch in input.chars() {
-        match ch {
-            '\\' | '%' | '_' => {
-                out.push('\\');
-                out.push(ch);
-            }
-            _ => out.push(ch),
-        }
-    }
-    out
-}
+pub use bitefoundry_sqlite::escape_like;
 
 pub(crate) fn normalize_well_known_alias(input: &str) -> &str {
     match input.trim().to_ascii_lowercase().as_str() {

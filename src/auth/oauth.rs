@@ -1,15 +1,15 @@
-use std::time::Duration;
+//! OAuth 2.0 login and single-flight refresh flows backed by [`bitefoundry_auth::M365AuthManager`].
 
 use anyhow::{anyhow, bail, Context, Result};
+use bitefoundry_auth::M365LoginOptions;
 use serde::Deserialize;
 
 use crate::http::TlsHintExt;
 
 use super::{
     diagnostics::{parse_jwt_claims, stored_tokens_from_jwt, strip_bearer_prefix},
-    env_client_secret, is_scope_consent_error,
-    pkce::should_open_browser,
-    AuthManager, LoginOptions, StoredTokens, OPTIONAL_DIRECTORY_SCOPE,
+    env_client_secret, is_scope_consent_error, AuthManager, LoginOptions, StoredTokens,
+    OPTIONAL_DIRECTORY_SCOPE,
 };
 
 impl AuthManager {
@@ -94,8 +94,7 @@ impl AuthManager {
                 .client_id
                 .as_deref()
                 .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .is_some()
+                .is_some_and(|s| !s.is_empty())
             {
                 stored.client_id = client_id;
             }
@@ -103,8 +102,7 @@ impl AuthManager {
                 .tenant_id
                 .as_deref()
                 .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .is_some()
+                .is_some_and(|s| !s.is_empty())
             {
                 stored.tenant_id = tenant_id;
             }
@@ -118,28 +116,52 @@ impl AuthManager {
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            let stored = self
-                .login_client_credentials(&client_id, &tenant_id, secret)
+            let m365_tok = self
+                .m365
+                .login_client_credentials(Some(&client_id), Some(&tenant_id), secret)
                 .await?;
-            return self.store_tokens(stored).await;
+            return self
+                .store_tokens(StoredTokens::from_m365(m365_tok, "client_credentials"))
+                .await;
         }
 
         if !opts.device_code {
             if let Some(secret) = env_client_secret() {
-                let stored = self
-                    .login_client_credentials(&client_id, &tenant_id, &secret)
+                let m365_tok = self
+                    .m365
+                    .login_client_credentials(Some(&client_id), Some(&tenant_id), &secret)
                     .await?;
-                return self.store_tokens(stored).await;
+                return self
+                    .store_tokens(StoredTokens::from_m365(m365_tok, "client_credentials"))
+                    .await;
             }
         }
 
         // 3. Device Code Flow
         if opts.device_code {
-            let stored = self
-                .login_device_code(&client_id, &tenant_id)
+            let m365_opts = M365LoginOptions {
+                client_id: Some(client_id),
+                tenant_id: Some(tenant_id),
+                scopes: Some(self.config.effective_scopes()),
+                ..M365LoginOptions::default()
+            };
+            let m365_tok = self
+                .m365
+                .login_device_code(&m365_opts, |prompt| {
+                    eprintln!("\n[Microsoft Outlook Login - Device Code]");
+                    eprintln!("Open the following URL in your browser and enter the code:");
+                    eprintln!("  URL : {}", prompt.verification_uri);
+                    eprintln!("  Code: {}", prompt.user_code);
+                    if let Some(msg) = prompt.message.as_deref().filter(|s| !s.trim().is_empty()) {
+                        eprintln!("  {}", msg.trim());
+                    }
+                    eprintln!();
+                })
                 .await
                 .map_err(|err| self.with_consent_hint(err))?;
-            return self.store_tokens(stored).await;
+            return self
+                .store_tokens(StoredTokens::from_m365(m365_tok, "device_code"))
+                .await;
         }
 
         // 4. Interactive Browser Flow (Authorization Code + PKCE)
@@ -183,7 +205,7 @@ impl AuthManager {
         let current = current_opt
             .ok_or_else(|| anyhow!("No stored token found. Run 'outlook login' first."))?;
 
-        let token_url = self.token_endpoint(&current.tenant_id);
+        let token_url = self.m365.token_endpoint(&current.tenant_id);
 
         let token_resp = if let Some(rt) = current
             .refresh_token
@@ -233,166 +255,6 @@ impl AuthManager {
         Ok(updated)
     }
 
-    async fn login_client_credentials(
-        &self,
-        client_id: &str,
-        tenant_id: &str,
-        client_secret: &str,
-    ) -> Result<StoredTokens> {
-        let token_url = self.token_endpoint(tenant_id);
-        let params = [
-            ("client_id", client_id),
-            ("client_secret", client_secret),
-            ("grant_type", "client_credentials"),
-            ("scope", "https://graph.microsoft.com/.default"),
-        ];
-        let resp = self.post_token_form(&token_url, &params).await?;
-        let expires_in = resp.expires_in.unwrap_or(3600).max(60);
-        Ok(StoredTokens {
-            access_token: resp.access_token,
-            refresh_token: resp.refresh_token,
-            expires_at: chrono::Utc::now().timestamp() + expires_in,
-            client_id: client_id.to_string(),
-            tenant_id: tenant_id.to_string(),
-            user_id: None,
-            user_display_name: None,
-            user_email: None,
-            auth_mode: "client_credentials".to_string(),
-        })
-    }
-
-    async fn login_device_code(&self, client_id: &str, tenant_id: &str) -> Result<StoredTokens> {
-        let device_url = self.devicecode_endpoint(tenant_id);
-        let token_url = self.token_endpoint(tenant_id);
-        let scope = self.effective_scopes_string();
-
-        let res = self
-            .http
-            .post(&device_url)
-            .form(&[("client_id", client_id), ("scope", scope.as_str())])
-            .send()
-            .await
-            .context("Failed to send Device Code request")
-            .tls_hint()?;
-
-        let status = res.status();
-        let body_text = res.text().await.unwrap_or_default();
-        if !status.is_success() {
-            bail!(
-                "Failed to start Device Code flow ({}): {}",
-                status,
-                body_text
-            );
-        }
-        let dc: DeviceCodeResponse =
-            serde_json::from_str(&body_text).context("Failed to parse Device Code response")?;
-
-        eprintln!("\n[Microsoft Outlook Login - Device Code]");
-        eprintln!("Open the following URL in your browser and enter the code:");
-        eprintln!("  URL : {}", dc.verification_uri);
-        eprintln!("  Code: {}", dc.user_code);
-        if let Some(msg) = dc.message.as_deref().filter(|s| !s.trim().is_empty()) {
-            eprintln!("  {}", msg.trim());
-        }
-        eprintln!();
-
-        if should_open_browser() {
-            let _ = open::that(&dc.verification_uri);
-        }
-
-        let mut interval_secs = dc.interval.unwrap_or(5).max(1);
-        let deadline =
-            tokio::time::Instant::now() + Duration::from_secs(dc.expires_in.max(30) as u64);
-
-        loop {
-            if tokio::time::Instant::now() >= deadline {
-                bail!("Device Code authentication timed out. Please try again.");
-            }
-            tokio::time::sleep(Duration::from_secs(interval_secs)).await;
-
-            let poll_res = self
-                .http
-                .post(&token_url)
-                .form(&[
-                    ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
-                    ("client_id", client_id),
-                    ("device_code", dc.device_code.as_str()),
-                ])
-                .send()
-                .await
-                .context("Failed to poll Device Code token")
-                .tls_hint()?;
-
-            let poll_status = poll_res.status();
-            let poll_text = poll_res.text().await.unwrap_or_default();
-            if poll_status.is_success() {
-                let tok: TokenResponse =
-                    serde_json::from_str(&poll_text).context("Failed to parse token response")?;
-                let expires_in = tok.expires_in.unwrap_or(3600).max(60);
-                let claims = parse_jwt_claims(&tok.access_token).unwrap_or_default();
-                return Ok(StoredTokens {
-                    access_token: tok.access_token,
-                    refresh_token: tok.refresh_token,
-                    expires_at: chrono::Utc::now().timestamp() + expires_in,
-                    client_id: client_id.to_string(),
-                    tenant_id: tenant_id.to_string(),
-                    user_id: claims.user_id,
-                    user_display_name: claims.user_display_name,
-                    user_email: claims.user_email,
-                    auth_mode: "device_code".to_string(),
-                });
-            }
-
-            let err_body: OAuthErrorResponse =
-                serde_json::from_str(&poll_text).unwrap_or(OAuthErrorResponse {
-                    error: format!("http_{}", poll_status.as_u16()),
-                    error_description: Some(poll_text.clone()),
-                });
-
-            match err_body.error.as_str() {
-                "authorization_pending" => continue,
-                "slow_down" => {
-                    interval_secs += 5;
-                    continue;
-                }
-                "expired_token" => {
-                    bail!("Device Code has expired. Please try again.");
-                }
-                "authorization_declined" | "access_denied" => {
-                    bail!("Authentication was declined by the user.");
-                }
-                other => {
-                    let desc = err_body.error_description.unwrap_or_default();
-                    bail!("Device Code authentication error ({other}): {desc}");
-                }
-            }
-        }
-    }
-
-    pub(super) fn authorize_endpoint(&self, tenant_id: &str) -> String {
-        format!(
-            "{}/{}/oauth2/v2.0/authorize",
-            self.config.auth_base_url.trim_end_matches('/'),
-            tenant_id
-        )
-    }
-
-    pub(super) fn token_endpoint(&self, tenant_id: &str) -> String {
-        format!(
-            "{}/{}/oauth2/v2.0/token",
-            self.config.auth_base_url.trim_end_matches('/'),
-            tenant_id
-        )
-    }
-
-    fn devicecode_endpoint(&self, tenant_id: &str) -> String {
-        format!(
-            "{}/{}/oauth2/v2.0/devicecode",
-            self.config.auth_base_url.trim_end_matches('/'),
-            tenant_id
-        )
-    }
-
     pub(super) async fn post_token_form(
         &self,
         url: &str,
@@ -430,19 +292,6 @@ pub(super) struct TokenResponse {
     pub(super) refresh_token: Option<String>,
     #[serde(default)]
     pub(super) expires_in: Option<i64>,
-}
-
-#[derive(Debug, Deserialize)]
-struct DeviceCodeResponse {
-    device_code: String,
-    user_code: String,
-    #[serde(alias = "verification_url")]
-    verification_uri: String,
-    expires_in: i64,
-    #[serde(default)]
-    interval: Option<u64>,
-    #[serde(default)]
-    message: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

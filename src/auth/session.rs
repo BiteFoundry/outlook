@@ -1,7 +1,10 @@
+//! Session resolution, silent shared-M365 (`teams-cli`) upgrade, and 401 refresh coordination
+//! backed by [`bitefoundry_auth::m365::shared`].
+
 use std::{path::PathBuf, sync::atomic::Ordering};
 
 use anyhow::{anyhow, bail, Result};
-use serde::Deserialize;
+use bitefoundry_auth::discover_shared_m365_token_file;
 
 use crate::config::legacy_teams_config_dir;
 
@@ -9,7 +12,7 @@ use super::{
     diagnostics::{
         parse_jwt_claims, token_has_outlook_scopes, token_is_outlook_eligible_or_opaque,
     },
-    expand_tilde_path, format_local_exp,
+    format_local_exp,
     token_store::{load_tokens_from_path, read_keyring_tokens, should_use_keyring},
     AuthManager, StoredTokens, EXPIRY_SOON_WARNED, LEGACY_TEAMS_KEYRING_SERVICE,
 };
@@ -22,7 +25,6 @@ impl AuthManager {
         }
         #[cfg(test)]
         if self.token_path_override.is_some() && std::env::var_os("TEAMS_CONFIG_DIR").is_none() {
-            // Keep isolated token-path tests from accidentally reading the user's real teams-cli dir.
             return None;
         }
         if self.ephemeral {
@@ -55,24 +57,11 @@ impl AuthManager {
         if let Ok(val) = std::env::var("TEAMS_TOKEN_FILE") {
             let trimmed = val.trim();
             if !trimmed.is_empty() {
-                return Some(expand_tilde_path(trimmed));
+                return Some(crate::config::expand_tilde(trimmed));
             }
         }
         let teams_dir = self.resolve_legacy_teams_config_dir()?;
-        let cfg_path = teams_dir.join("config.toml");
-        let raw = std::fs::read_to_string(&cfg_path).ok()?;
-        #[derive(Deserialize)]
-        struct LegacyTeamsCfg {
-            #[serde(default)]
-            token_file: String,
-        }
-        let parsed: LegacyTeamsCfg = toml::from_str(&raw).ok()?;
-        let trimmed = parsed.token_file.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(expand_tilde_path(trimmed))
-        }
+        discover_shared_m365_token_file(&teams_dir, None)
     }
 
     pub(super) fn load_shared_teams_token_file_if_eligible(&self) -> Option<StoredTokens> {
@@ -200,8 +189,6 @@ impl AuthManager {
         if self.has_refresh_cmd() {
             return self.run_external_refresh_cmd(None, true).await.ok();
         }
-        // A teams-cli session that is expired or lacks Outlook scopes is still usable when it carries a
-        // refresh token: exchange it silently instead of reporting "sign-in required".
         if self.config.share_m365_auth {
             if let Some(teams_tok) = self.load_legacy_teams_stored_tokens() {
                 let has_refresh_token = teams_tok
@@ -290,7 +277,6 @@ impl AuthManager {
                 }
             }
             if self.can_refresh_token(&tok) {
-                // Ensure `self.tokens` holds `tok` before refreshing (e.g. if loaded from disk).
                 {
                     let mut guard = self.tokens.write().await;
                     if guard.is_none() {
@@ -326,8 +312,6 @@ impl AuthManager {
             return Ok(reloaded.access_token);
         }
 
-        // Shared M365 fallback: check teams-cli StoredTokens even if its access token is expired
-        // or lacks Outlook scopes, as long as it has a refresh_token we can silently exchange.
         if self.config.share_m365_auth {
             if let Some(teams_tok) = self.load_legacy_teams_stored_tokens() {
                 if !teams_tok.is_expired_soon(90)
@@ -338,8 +322,7 @@ impl AuthManager {
                 if teams_tok
                     .refresh_token
                     .as_deref()
-                    .map(|s| !s.trim().is_empty())
-                    .unwrap_or(false)
+                    .is_some_and(|s| !s.trim().is_empty())
                 {
                     let upgraded = self.upgrade_shared_teams_session(&teams_tok).await?;
                     return Ok(upgraded.access_token);
@@ -353,7 +336,6 @@ impl AuthManager {
     async fn upgrade_shared_teams_session(&self, teams_tok: &StoredTokens) -> Result<StoredTokens> {
         let _refresh_guard = self.refresh_mutex.lock().await;
 
-        // Re-check in case another concurrent task already cached an Outlook token.
         if let Some(ref mem) = *self.tokens.read().await {
             if !mem.is_expired_soon(30) && token_has_outlook_scopes(&mem.access_token) {
                 return Ok(mem.clone());
@@ -376,7 +358,7 @@ impl AuthManager {
                 anyhow!("Shared Microsoft 365 session has no refresh token. Run 'outlook login'.")
             })?;
 
-        let token_url = self.token_endpoint(&teams_tok.tenant_id);
+        let token_url = self.m365.token_endpoint(&teams_tok.tenant_id);
         let token_resp = self
             .post_refresh_token_form(
                 &token_url,

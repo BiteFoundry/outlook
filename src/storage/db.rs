@@ -1,41 +1,29 @@
 //! Pure Outlook SQLite schema initialization, WAL pragmas, and FTS5 setup.
 
 use anyhow::{Context, Result};
+use bitefoundry_sqlite::{
+    apply_reader_pragmas, apply_writer_pragmas, column_exists as sqlite_column_exists,
+    ensure_fts5_table as sqlite_ensure_fts5_table, set_user_version,
+    table_exists as sqlite_table_exists, user_version, FtsTokenizer, SqlitePoolConfig,
+};
 use rusqlite::Connection;
 
-const SCHEMA_USER_VERSION_UNICODE61: i32 = 64;
-const SCHEMA_USER_VERSION_TRIGRAM: i32 = 65;
+const SCHEMA_USER_VERSION_UNICODE61: i64 = 64;
+const SCHEMA_USER_VERSION_TRIGRAM: i64 = 65;
 
 /// Initializes SQLite PRAGMAs, tables, indexes, and FTS5 virtual table.
 /// Returns `true` if `mail_fts` uses the `trigram` tokenizer, `false` if using `unicode61`.
 pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
-    conn.set_prepared_statement_cache_capacity(64);
-    if !is_memory {
-        let _ = conn.execute_batch(
-            "
-            PRAGMA journal_mode = WAL;
-            PRAGMA journal_size_limit = 67108864;
-            ",
-        );
+    let mut cfg = SqlitePoolConfig::default();
+    if is_memory {
+        cfg.mmap_size_bytes = 0;
     }
-    conn.execute_batch(
-        "
-        PRAGMA synchronous = NORMAL;
-        PRAGMA foreign_keys = ON;
-        PRAGMA busy_timeout = 5000;
-        PRAGMA temp_store = MEMORY;
-        PRAGMA cache_size = -8000;
-        ",
-    )
-    .context("Failed to configure SQLite PRAGMAs")?;
+    apply_writer_pragmas(conn, &cfg).context("Failed to configure SQLite PRAGMAs")?;
 
     if !is_memory {
-        let _ = conn.execute_batch("PRAGMA mmap_size = 67108864;");
-        let user_version: i32 = conn
-            .query_row("PRAGMA user_version;", [], |row| row.get(0))
-            .unwrap_or(0);
-        if user_version == SCHEMA_USER_VERSION_TRIGRAM
-            || user_version == SCHEMA_USER_VERSION_UNICODE61
+        let current_ver = user_version(conn).unwrap_or(0);
+        if current_ver == SCHEMA_USER_VERSION_TRIGRAM
+            || current_ver == SCHEMA_USER_VERSION_UNICODE61
         {
             let intact: bool = conn
                 .query_row(
@@ -48,11 +36,11 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
                 )
                 .unwrap_or(false);
             if intact {
-                return Ok(user_version == SCHEMA_USER_VERSION_TRIGRAM);
+                return Ok(current_ver == SCHEMA_USER_VERSION_TRIGRAM);
             }
         }
 
-        if user_version < SCHEMA_USER_VERSION_UNICODE61 {
+        if current_ver < SCHEMA_USER_VERSION_UNICODE61 {
             conn.execute_batch(
                 "
                 DROP TABLE IF EXISTS messages_fts;
@@ -224,36 +212,25 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
     )
     .context("Failed to create mail_messages indexes")?;
 
-    let mail_trigram = ensure_fts5_table(
+    let mail_tokenizer = sqlite_ensure_fts5_table(
         conn,
         "mail_fts",
-        "
-        CREATE VIRTUAL TABLE IF NOT EXISTS mail_fts USING fts5(
-            msg_id UNINDEXED,
-            folder_id UNINDEXED,
-            subject,
-            from_display,
-            body_plain,
-            tokenize='trigram'
-        );
-        ",
-        "
-        CREATE VIRTUAL TABLE IF NOT EXISTS mail_fts USING fts5(
-            msg_id UNINDEXED,
-            folder_id UNINDEXED,
-            subject,
-            from_display,
-            body_plain,
-            tokenize='unicode61'
-        );
-        ",
-    )?;
+        &[
+            "msg_id UNINDEXED",
+            "folder_id UNINDEXED",
+            "subject",
+            "from_display",
+            "body_plain",
+        ],
+        None,
+        None,
+    )
+    .context("Failed to create FTS5 virtual table (mail_fts)")?;
+    let mail_trigram = mail_tokenizer == FtsTokenizer::Trigram;
 
     if !is_memory {
         // Align FTS rowids with mail_messages.rowid when upgrading from pre-v60 schemas.
-        let prev_ver: i32 = conn
-            .query_row("PRAGMA user_version;", [], |row| row.get(0))
-            .unwrap_or(0);
+        let prev_ver = user_version(conn).unwrap_or(0);
         if prev_ver > 0 && prev_ver < 60 {
             conn.execute_batch(
                 "
@@ -271,27 +248,18 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
         } else {
             SCHEMA_USER_VERSION_UNICODE61
         };
-        conn.execute_batch(&format!("PRAGMA user_version = {version};"))
-            .context("Failed to set SQLite user_version")?;
+        set_user_version(conn, version).context("Failed to set SQLite user_version")?;
     }
 
     Ok(mail_trigram)
 }
 
 fn table_exists(conn: &Connection, table_name: &str) -> bool {
-    conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
-        [table_name],
-        |row| row.get(0),
-    )
-    .unwrap_or(false)
+    sqlite_table_exists(conn, table_name).unwrap_or(false)
 }
 
 fn column_exists(conn: &Connection, table_name: &str, col_name: &str) -> bool {
-    let sql =
-        format!("SELECT EXISTS(SELECT 1 FROM pragma_table_info('{table_name}') WHERE name = ?1)");
-    conn.query_row(&sql, [col_name], |row| row.get(0))
-        .unwrap_or(false)
+    sqlite_column_exists(conn, table_name, col_name).unwrap_or(false)
 }
 
 fn migrate_legacy_outlook_columns(conn: &Connection) -> Result<()> {
@@ -382,49 +350,12 @@ fn migrate_legacy_outlook_columns(conn: &Connection) -> Result<()> {
 
 /// Configures a read-only WAL reader connection for concurrent UI reads.
 pub fn init_reader_connection(conn: &Connection) -> Result<()> {
-    conn.set_prepared_statement_cache_capacity(64);
-    conn.execute_batch(
-        "
-        PRAGMA query_only = ON;
-        PRAGMA busy_timeout = 5000;
-        PRAGMA temp_store = MEMORY;
-        PRAGMA cache_size = -4000;
-        ",
-    )
-    .context("Failed to configure SQLite reader PRAGMAs")?;
-    let _ = conn.execute_batch("PRAGMA mmap_size = 67108864;");
+    let cfg = SqlitePoolConfig {
+        cache_size_kib: -4000,
+        ..SqlitePoolConfig::default()
+    };
+    apply_reader_pragmas(conn, &cfg).context("Failed to configure SQLite reader PRAGMAs")?;
     Ok(())
-}
-
-/// Releases unused SQLite page-cache memory back to the OS (`PRAGMA shrink_memory`).
-pub fn shrink_connection_memory(conn: &Connection) {
-    let _ = conn.execute_batch("PRAGMA shrink_memory;");
-}
-
-fn ensure_fts5_table(
-    conn: &Connection,
-    table_name: &str,
-    trigram_sql: &str,
-    unicode61_sql: &str,
-) -> Result<bool> {
-    if conn.execute_batch(trigram_sql).is_err() {
-        conn.execute_batch(unicode61_sql).with_context(|| {
-            format!("Failed to create FTS5 virtual table ({table_name}, unicode61)")
-        })?;
-        return Ok(false);
-    }
-
-    let sql_def: Option<String> = conn
-        .query_row(
-            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?1",
-            [table_name],
-            |row| row.get(0),
-        )
-        .ok();
-    let uses_trigram = sql_def
-        .map(|s| s.to_ascii_lowercase().contains("trigram"))
-        .unwrap_or(true);
-    Ok(uses_trigram)
 }
 
 #[cfg(test)]
@@ -455,9 +386,7 @@ mod tests {
         let first_trigram = {
             let conn = Connection::open(&db_path).unwrap();
             let trigram = init_connection(&conn, false).unwrap();
-            let ver: i32 = conn
-                .query_row("PRAGMA user_version;", [], |row| row.get(0))
-                .unwrap();
+            let ver = user_version(&conn).unwrap();
             assert_eq!(
                 ver,
                 if trigram {

@@ -1,5 +1,10 @@
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+//! JWT claim inspection and Outlook Microsoft Graph 403 permission diagnostics
+//! backed by [`bitefoundry_auth::jwt`] and [`bitefoundry_auth::m365::diagnostics`].
+
+use bitefoundry_auth::{decode_jwt_claims_unverified, looks_like_graph_403};
 use serde::{Deserialize, Serialize};
+
+pub use bitefoundry_auth::strip_bearer_prefix;
 
 use super::{StoredTokens, INSUFFICIENT_PERMISSIONS_PREFIX};
 
@@ -65,21 +70,12 @@ fn is_outlook_scope_name(scope: &str) -> bool {
 
 /// Inspects JWT `scp` / `roles` claims on an access token to detect missing Outlook Graph permissions.
 pub fn diagnose_access_token_scopes(access_token: &str) -> TokenScopeDiagnostics {
-    let Some(claims) = parse_jwt_claims(access_token) else {
+    let Some(claims) = decode_jwt_claims_unverified(access_token) else {
         return TokenScopeDiagnostics::default();
     };
-    let has_scope_claims = !claims.scopes.is_empty() || !claims.roles.is_empty();
-    let has_any = |candidates: &[&str]| -> bool {
-        candidates.iter().any(|target| {
-            claims
-                .scopes
-                .iter()
-                .chain(claims.roles.iter())
-                .any(|s| s.eq_ignore_ascii_case(target))
-        })
-    };
+    let has_scope_claims = !claims.scp.is_empty() || !claims.roles.is_empty();
 
-    let can_read_mail = has_any(&[
+    let can_read_mail = claims.has_any_scope(&[
         "Mail.Read",
         "Mail.ReadWrite",
         "Mail.Read.Shared",
@@ -87,10 +83,10 @@ pub fn diagnose_access_token_scopes(access_token: &str) -> TokenScopeDiagnostics
         "Mail.Read.All",
         "Mail.ReadWrite.All",
     ]);
-    let has_mail_basic = has_any(&["Mail.ReadBasic", "Mail.ReadBasic.All"]);
+    let has_mail_basic = claims.has_any_scope(&["Mail.ReadBasic", "Mail.ReadBasic.All"]);
     let mail_read_basic_only = has_mail_basic && !can_read_mail;
-    let can_send_mail = has_any(&["Mail.Send", "Mail.Send.Shared", "Mail.Send.All"]);
-    let can_read_calendar = has_any(&[
+    let can_send_mail = claims.has_any_scope(&["Mail.Send", "Mail.Send.Shared", "Mail.Send.All"]);
+    let can_read_calendar = claims.has_any_scope(&[
         "Calendars.Read",
         "Calendars.ReadWrite",
         "Calendars.Read.Shared",
@@ -98,12 +94,12 @@ pub fn diagnose_access_token_scopes(access_token: &str) -> TokenScopeDiagnostics
         "Calendars.Read.All",
         "Calendars.ReadWrite.All",
     ]);
-    let can_write_calendar = has_any(&[
+    let can_write_calendar = claims.has_any_scope(&[
         "Calendars.ReadWrite",
         "Calendars.ReadWrite.Shared",
         "Calendars.ReadWrite.All",
     ]);
-    let can_read_contacts = has_any(&[
+    let can_read_contacts = claims.has_any_scope(&[
         "Contacts.Read",
         "Contacts.ReadWrite",
         "Contacts.Read.Shared",
@@ -111,7 +107,7 @@ pub fn diagnose_access_token_scopes(access_token: &str) -> TokenScopeDiagnostics
         "Contacts.Read.All",
         "Contacts.ReadWrite.All",
     ]);
-    let can_read_tasks = has_any(&[
+    let can_read_tasks = claims.has_any_scope(&[
         "Tasks.Read",
         "Tasks.ReadWrite",
         "Tasks.Read.Shared",
@@ -159,7 +155,7 @@ pub fn diagnose_access_token_scopes(access_token: &str) -> TokenScopeDiagnostics
     }
 
     TokenScopeDiagnostics {
-        scopes: claims.scopes,
+        scopes: claims.scp,
         roles: claims.roles,
         has_scope_claims,
         can_read_mail,
@@ -173,43 +169,9 @@ pub fn diagnose_access_token_scopes(access_token: &str) -> TokenScopeDiagnostics
     }
 }
 
-fn contains_http_403_token(s: &str) -> bool {
-    let bytes = s.as_bytes();
-    let mut i = 0;
-    while i + 3 <= bytes.len() {
-        if &bytes[i..i + 3] == b"403" {
-            let prev_ok = if i == 0 {
-                true
-            } else {
-                let p = bytes[i - 1];
-                !p.is_ascii_alphanumeric() && p != b':' && p != b'/'
-            };
-            let next_ok = if i + 3 == bytes.len() {
-                true
-            } else {
-                !bytes[i + 3].is_ascii_alphanumeric()
-            };
-            if prev_ok && next_ok {
-                return true;
-            }
-        }
-        i += 1;
-    }
-    false
-}
-
 /// Converts a raw Graph 403 / insufficient-privileges error into an actionable English explanation with Outlook scope context.
 pub fn explain_graph_permission_error(err_msg: &str, access_token: Option<&str>) -> Option<String> {
-    let detail = err_msg.split_once("): ").map(|(_, d)| d).unwrap_or(err_msg);
-    let lower = detail.to_ascii_lowercase();
-    let looks_forbidden = contains_http_403_token(&lower)
-        || lower.contains("forbidden")
-        || lower.contains("authorization_requestdenied")
-        || lower.contains("erroraccessdenied")
-        || lower.contains("insufficient privileges")
-        || lower.contains("missing scope")
-        || lower.contains("aclcheckfailed");
-    if !looks_forbidden {
+    if !looks_like_graph_403(err_msg) {
         return None;
     }
     if let Some(tok) = access_token {
@@ -264,86 +226,17 @@ pub fn explain_graph_permission_error(err_msg: &str, access_token: Option<&str>)
     ))
 }
 
-pub(super) fn strip_bearer_prefix(raw: &str) -> &str {
-    let trimmed = raw.trim();
-    if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("bearer ") {
-        trimmed[7..].trim()
-    } else {
-        trimmed
-    }
-}
-
 pub(super) fn parse_jwt_claims(token: &str) -> Option<JwtClaims> {
-    let token = strip_bearer_prefix(token);
-    let payload_b64 = token.split('.').nth(1)?.trim();
-    if payload_b64.is_empty() {
-        return None;
-    }
-    let normalized: String = payload_b64
-        .trim_end_matches('=')
-        .chars()
-        .map(|c| match c {
-            '+' => '-',
-            '/' => '_',
-            _ => c,
-        })
-        .collect();
-    let decoded = URL_SAFE_NO_PAD.decode(&normalized).ok()?;
-    let val: serde_json::Value = serde_json::from_slice(&decoded).ok()?;
-
-    let claim_str = |key: &str| -> Option<String> {
-        val.get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-    };
-    let exp = val
-        .get("exp")
-        .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)));
-
-    let scopes = match val.get("scp") {
-        Some(serde_json::Value::String(s)) => s
-            .split_whitespace()
-            .filter(|w| !w.is_empty())
-            .map(str::to_string)
-            .collect(),
-        Some(serde_json::Value::Array(arr)) => arr
-            .iter()
-            .filter_map(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .collect(),
-        _ => Vec::new(),
-    };
-    let roles = match val.get("roles") {
-        Some(serde_json::Value::Array(arr)) => arr
-            .iter()
-            .filter_map(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .collect(),
-        Some(serde_json::Value::String(s)) => s
-            .split_whitespace()
-            .filter(|w| !w.is_empty())
-            .map(str::to_string)
-            .collect(),
-        _ => Vec::new(),
-    };
-
+    let raw = decode_jwt_claims_unverified(token)?;
     Some(JwtClaims {
-        exp,
-        user_id: claim_str("oid").or_else(|| claim_str("sub")),
-        user_display_name: claim_str("name"),
-        user_email: claim_str("upn")
-            .or_else(|| claim_str("preferred_username"))
-            .or_else(|| claim_str("email")),
-        tenant_id: claim_str("tid"),
-        client_id: claim_str("appid").or_else(|| claim_str("azp")),
-        scopes,
-        roles,
+        exp: raw.exp,
+        user_id: raw.oid.or(raw.sub),
+        user_display_name: raw.name,
+        user_email: raw.upn.or(raw.preferred_username).or(raw.email),
+        tenant_id: raw.tid,
+        client_id: raw.appid,
+        scopes: raw.scp,
+        roles: raw.roles,
     })
 }
 
