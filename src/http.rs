@@ -1,224 +1,32 @@
-//! Shared HTTP client construction: trust roots, extra CA bundles and TLS error hints.
-//!
-//! Every `reqwest` client in the crate starts from [`client_builder`], so a corporate root CA set in
-//! `OUTLOOK_EXTRA_CA_PEM`, `SSL_CERT_FILE` or `NODE_EXTRA_CA_CERTS` reaches Graph, the token
-//! endpoints and the updater alike. Warnings go to stderr only: stdout carries `--json` output and
-//! the MCP stdio protocol.
+//! Shared HTTP client setup backed by [`bitefoundry_runtime::tls`]: trusts bundled Mozilla
+//! roots, the OS trust store, and extra PEM CAs configured via `OUTLOOK_EXTRA_CA_PEM` (file path
+//! or inline `-----BEGIN CERTIFICATE-----` PEM), `SSL_CERT_FILE`, and `NODE_EXTRA_CA_CERTS`.
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    sync::OnceLock,
-};
+use anyhow::Result;
+use bitefoundry_runtime::tls::{self, CaReport, ExtraCaConfig};
 
-/// Environment variables read for extra root CAs, in this order. All of them are additive.
-pub(crate) const EXTRA_CA_ENV_VARS: [&str; 3] = [
-    "OUTLOOK_EXTRA_CA_PEM",
-    "SSL_CERT_FILE",
-    "NODE_EXTRA_CA_CERTS",
-];
+pub(crate) const EXTRA_CA_ENV: &str = "OUTLOOK_EXTRA_CA_PEM";
+pub(crate) const USER_AGENT: &str = concat!("outlook-cli/", env!("CARGO_PKG_VERSION"));
 
-/// Text added to an error whose cause is an untrusted server certificate.
-pub(crate) const TLS_TRUST_HINT: &str =
-    "TLS certificate was not trusted (unknown issuer). If your \
-network uses a TLS-inspecting proxy, export its root CA as PEM and set OUTLOOK_EXTRA_CA_PEM=<path> \
-(SSL_CERT_FILE and NODE_EXTRA_CA_CERTS are also honoured), or install the CA into the OS trust \
-store. Run 'outlook doctor' to see which CA sources were loaded.";
-
-/// What happened to one extra CA source.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub(crate) struct CaSourceReport {
-    /// The environment variable that named the file.
-    pub source: &'static str,
-    pub path: PathBuf,
-    /// At least one certificate from the file is in use.
-    pub loaded: bool,
-    /// Certificates in use from this file.
-    pub certs: usize,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
+pub(crate) fn extra_ca_config() -> ExtraCaConfig {
+    ExtraCaConfig::new(EXTRA_CA_ENV).with_user_agent(USER_AGENT)
 }
 
-/// Extra root certificates ready to add to a client, with a report per source.
-#[derive(Debug, Clone)]
-pub(crate) struct ExtraCas {
-    certs: Vec<reqwest::Certificate>,
-    reports: Vec<CaSourceReport>,
-    /// `false` when the OS store cannot be used: `SSL_CERT_FILE` redirects it (see
-    /// `rustls-native-certs`) to a file without one usable certificate, which would make every
-    /// client fail to build.
-    native_roots: bool,
-}
-
-impl Default for ExtraCas {
-    fn default() -> Self {
-        Self {
-            certs: Vec::new(),
-            reports: Vec::new(),
-            native_roots: true,
-        }
-    }
-}
-
-impl ExtraCas {
-    pub(crate) fn reports(&self) -> &[CaSourceReport] {
-        &self.reports
-    }
-
-    pub(crate) fn native_roots(&self) -> bool {
-        self.native_roots
-    }
-}
-
-/// The set values of [`EXTRA_CA_ENV_VARS`] from `lookup`, in order: trimmed, non-empty,
-/// tilde-expanded, a path named twice kept once.
-pub(crate) fn extra_ca_sources_from(
-    lookup: impl Fn(&str) -> Option<String>,
-) -> Vec<(&'static str, PathBuf)> {
-    let mut sources: Vec<(&'static str, PathBuf)> = Vec::new();
-    for var in EXTRA_CA_ENV_VARS {
-        let Some(value) = lookup(var) else {
-            continue;
-        };
-        let trimmed = value.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let path = crate::config::expand_tilde(trimmed);
-        if !sources.iter().any(|(_, seen)| seen == &path) {
-            sources.push((var, path));
-        }
-    }
-    sources
-}
-
-/// Reads and checks every source. Never fails: a missing, unreadable or invalid file is reported
-/// and skipped.
-pub(crate) fn load_extra_cas(sources: Vec<(&'static str, PathBuf)>) -> ExtraCas {
-    let mut cas = ExtraCas::default();
-    for (source, path) in sources {
-        let (certs, error) = match load_pem_file(&path) {
-            Ok((certs, rejected)) if certs.is_empty() => (
-                certs,
-                Some(if rejected > 0 {
-                    format!("none of the {rejected} certificates could be used as a root CA")
-                } else {
-                    "no PEM certificates found".to_string()
-                }),
-            ),
-            Ok((certs, 0)) => (certs, None),
-            Ok((certs, rejected)) => (
-                certs,
-                Some(format!(
-                    "skipped {rejected} certificates that could not be used"
-                )),
-            ),
-            Err(err) => (Vec::new(), Some(err)),
-        };
-        if source == "SSL_CERT_FILE" && certs.is_empty() {
-            cas.native_roots = false;
-        }
-        cas.reports.push(CaSourceReport {
-            source,
-            path,
-            loaded: !certs.is_empty(),
-            certs: certs.len(),
-            error,
-        });
-        cas.certs.extend(certs);
-    }
-    cas
-}
-
-/// The usable certificates of a PEM bundle and how many others it held.
-fn load_pem_file(path: &Path) -> std::result::Result<(Vec<reqwest::Certificate>, usize), String> {
-    let bytes = fs::read(path).map_err(|err| format!("cannot read file: {err}"))?;
-    let certs = reqwest::Certificate::from_pem_bundle(&bytes)
-        .map_err(|err| format!("not a PEM certificate bundle: {err}"))?;
-    // A certificate reqwest cannot add makes the whole client fail to build, so keep only those
-    // that a client accepts on their own.
-    if usable_roots(&certs) {
-        return Ok((certs, 0));
-    }
-    let total = certs.len();
-    let usable: Vec<_> = certs
-        .into_iter()
-        .filter(|cert| usable_roots(std::slice::from_ref(cert)))
-        .collect();
-    let rejected = total - usable.len();
-    Ok((usable, rejected))
-}
-
-/// Whether a client with exactly these extra roots (and no built-in ones, to keep it cheap) builds.
-fn usable_roots(certs: &[reqwest::Certificate]) -> bool {
-    certs
-        .iter()
-        .fold(
-            reqwest::Client::builder().tls_built_in_root_certs(false),
-            |builder, cert| builder.add_root_certificate(cert.clone()),
-        )
-        .build()
-        .is_ok()
-}
-
-/// The extra CAs named by this process's environment, loaded once; problems are printed to
-/// stderr the first time.
-pub(crate) fn extra_cas() -> &'static ExtraCas {
-    static CAS: OnceLock<ExtraCas> = OnceLock::new();
-    CAS.get_or_init(|| {
-        let cas = load_extra_cas(extra_ca_sources_from(|var| std::env::var(var).ok()));
-        for report in cas.reports() {
-            if let Some(error) = &report.error {
-                eprintln!(
-                    "warning: {}={}: {error}",
-                    report.source,
-                    report.path.display()
-                );
-            }
-        }
-        if !cas.native_roots() {
-            eprintln!(
-                "warning: SSL_CERT_FILE has no usable certificates; using the bundled root CAs only"
-            );
-        }
-        cas
-    })
-}
-
-/// `reqwest::Client::builder()` trusting the bundled Mozilla roots, the OS store and the extra
+/// `reqwest::Client::builder()` trusting the bundled Mozilla roots, the OS store, and the extra
 /// CAs from the environment.
-pub(crate) fn client_builder() -> reqwest::ClientBuilder {
-    client_builder_with(extra_cas())
+pub(crate) fn client_builder() -> Result<reqwest::ClientBuilder> {
+    tls::client_builder(&extra_ca_config())
 }
 
-/// [`client_builder`] with an explicit set of extra CAs.
-pub(crate) fn client_builder_with(cas: &ExtraCas) -> reqwest::ClientBuilder {
-    let builder = reqwest::Client::builder().tls_built_in_native_certs(cas.native_roots);
-    cas.certs.iter().fold(builder, |builder, cert| {
-        builder.add_root_certificate(cert.clone())
-    })
+/// Inspects configured extra CA sources in precedence order (for `outlook doctor`).
+pub(crate) fn inspect_ca_sources() -> std::result::Result<Vec<CaReport>, String> {
+    tls::inspect_extra_cas(&extra_ca_config()).map_err(|err| format!("{err:#}"))
 }
 
-/// [`TLS_TRUST_HINT`] when any cause in the chain is an untrusted server certificate. Matching
-/// text on purpose: it holds across the rustls versions of reqwest and this crate.
-pub(crate) fn tls_trust_hint(err: &anyhow::Error) -> Option<&'static str> {
-    err.chain()
-        .any(|cause| {
-            let text = cause.to_string();
-            text.contains("UnknownIssuer")
-                || text.contains("invalid peer certificate")
-                || text.contains("self-signed certificate")
-                || text.contains("self signed certificate")
-        })
-        .then_some(TLS_TRUST_HINT)
-}
-
-/// Adds [`TLS_TRUST_HINT`] as outer context when it applies.
+/// Adds an actionable TLS trust recovery hint as outer context when `err` failed due to an
+/// untrusted server certificate issuer.
 pub(crate) fn with_tls_hint(err: anyhow::Error) -> anyhow::Error {
-    match tls_trust_hint(&err) {
-        Some(hint) => err.context(hint),
-        None => err,
-    }
+    tls::annotate_tls_error(err, EXTRA_CA_ENV)
 }
 
 /// `.tls_hint()` on a result: [`with_tls_hint`] on its error.
@@ -237,8 +45,10 @@ mod tests {
     use super::*;
     use std::{
         collections::HashMap,
+        fs,
         io::{Read, Write},
         net::TcpListener,
+        path::PathBuf,
         sync::Arc,
     };
 
@@ -292,7 +102,6 @@ mod tests {
                 let mut tls = rustls::StreamOwned::new(conn, tcp);
                 let mut request = Vec::new();
                 let mut buf = [0u8; 1024];
-                // A client that rejects the certificate ends the handshake here.
                 while !request.windows(4).any(|w| w == b"\r\n\r\n") {
                     match tls.read(&mut buf) {
                         Ok(0) | Err(_) => break,
@@ -317,67 +126,46 @@ mod tests {
         (dir, path)
     }
 
-    #[test]
-    fn extra_ca_sources_keep_env_order_and_drop_blank_and_duplicate_paths() {
-        let env: HashMap<&str, &str> = HashMap::from([
-            ("OUTLOOK_EXTRA_CA_PEM", " /etc/corp/root.pem "),
-            ("SSL_CERT_FILE", "/etc/corp/root.pem"),
-            ("NODE_EXTRA_CA_CERTS", "/opt/node/extra.pem"),
-        ]);
-        let sources = extra_ca_sources_from(|var| env.get(var).map(|v| v.to_string()));
-        assert_eq!(
-            sources,
-            vec![
-                ("OUTLOOK_EXTRA_CA_PEM", PathBuf::from("/etc/corp/root.pem")),
-                ("NODE_EXTRA_CA_CERTS", PathBuf::from("/opt/node/extra.pem")),
-            ]
-        );
-
-        let env: HashMap<&str, &str> =
-            HashMap::from([("OUTLOOK_EXTRA_CA_PEM", "   "), ("SSL_CERT_FILE", "")]);
-        assert!(extra_ca_sources_from(|var| env.get(var).map(|v| v.to_string())).is_empty());
-
-        let home = dirs::home_dir().unwrap();
-        let sources = extra_ca_sources_from(|var| {
-            (var == "NODE_EXTRA_CA_CERTS").then(|| "~/corp.pem".to_string())
-        });
-        assert_eq!(
-            sources,
-            vec![("NODE_EXTRA_CA_CERTS", home.join("corp.pem"))]
-        );
+    fn lookup(vars: &[(&str, String)]) -> impl Fn(&str) -> Option<String> {
+        let map: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect();
+        move |name| map.get(name).cloned()
     }
 
     #[test]
-    fn pem_bundles_load_every_certificate_and_bad_files_never_fail_the_client() {
+    fn pem_bundles_and_inline_pem_load_and_bad_shared_vars_are_skipped() {
+        let cfg = extra_ca_config();
         let bundle = format!("{}\n{}", test_pki().ca_pem, test_pki().ca_pem);
         let (_dir, good) = temp_file("bundle.pem", bundle.as_bytes());
         let (_dir2, garbage) = temp_file("garbage.pem", b"this is not a certificate\n");
-        let broken = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
-        let (_dir3, invalid) = temp_file("invalid.pem", broken.as_bytes());
         let missing = good.with_file_name("missing.pem");
 
-        let cas = load_extra_cas(vec![
-            ("OUTLOOK_EXTRA_CA_PEM", good.clone()),
-            ("NODE_EXTRA_CA_CERTS", garbage.clone()),
-            ("SSL_CERT_FILE", missing.clone()),
-            ("SSL_CERT_FILE", invalid.clone()),
-        ]);
-        let reports = cas.reports();
-        assert_eq!(reports.len(), 4);
-        assert!(reports[0].loaded && reports[0].certs == 2 && reports[0].error.is_none());
-        for report in &reports[1..] {
-            assert!(!report.loaded, "{report:?}");
-            assert_eq!(report.certs, 0);
-            assert!(report.error.is_some(), "{report:?}");
-        }
-        assert_eq!(cas.certs.len(), 2);
-        // SSL_CERT_FILE replaces the OS store in rustls-native-certs; an unusable one turns it off.
-        assert!(!cas.native_roots());
+        let (builder, reports) = tls::client_builder_with(
+            &cfg,
+            lookup(&[
+                (EXTRA_CA_ENV, good.display().to_string()),
+                ("NODE_EXTRA_CA_CERTS", garbage.display().to_string()),
+                ("SSL_CERT_FILE", missing.display().to_string()),
+            ]),
+        )
+        .unwrap();
+        builder.build().unwrap();
+        assert_eq!(reports.len(), 3);
+        assert_eq!(reports[0].loaded_certs, 2);
+        assert!(reports[0].warnings.is_empty());
+        assert!(reports[1..]
+            .iter()
+            .all(|r| r.loaded_certs == 0 && !r.warnings.is_empty()));
 
-        client_builder_with(&cas)
-            .build()
-            .expect("bad CA files must not stop the client from building");
-        client_builder_with(&ExtraCas::default()).build().unwrap();
+        // Inline PEM is supported for OUTLOOK_EXTRA_CA_PEM.
+        let (builder, reports) =
+            tls::client_builder_with(&cfg, lookup(&[(EXTRA_CA_ENV, bundle)])).unwrap();
+        builder.build().unwrap();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].source, "inline PEM");
+        assert_eq!(reports[0].loaded_certs, 2);
     }
 
     #[test]
@@ -385,12 +173,9 @@ mod tests {
         let untrusted = anyhow::anyhow!("invalid peer certificate: UnknownIssuer")
             .context("client error (Connect)")
             .context("Graph HTTP request failed (GET https://graph.microsoft.com/v1.0/me)");
-        assert_eq!(tls_trust_hint(&untrusted), Some(TLS_TRUST_HINT));
         let wrapped = format!("{:#}", with_tls_hint(untrusted));
-        assert!(
-            wrapped.starts_with("TLS certificate was not trusted"),
-            "{wrapped}"
-        );
+        assert!(wrapped.starts_with(tls::TLS_UNTRUSTED_MARKER), "{wrapped}");
+        assert!(wrapped.contains(EXTRA_CA_ENV), "{wrapped}");
         assert!(wrapped.contains("Graph HTTP request failed"), "{wrapped}");
 
         for other in [
@@ -398,9 +183,8 @@ mod tests {
             anyhow::anyhow!("Connection refused (os error 10061)")
                 .context("client error (Connect)"),
         ] {
-            assert_eq!(tls_trust_hint(&other), None);
             let text = format!("{:#}", with_tls_hint(other));
-            assert!(!text.contains("OUTLOOK_EXTRA_CA_PEM"), "{text}");
+            assert!(!text.contains(EXTRA_CA_ENV), "{text}");
         }
         let ok: anyhow::Result<u8> = Ok(1);
         assert_eq!(ok.tls_hint().unwrap(), 1);
@@ -412,7 +196,9 @@ mod tests {
         let port = spawn_tls_server(pki.server_config.clone());
         let url = format!("https://localhost:{port}/");
 
-        let err = client_builder_with(&ExtraCas::default())
+        let cfg = extra_ca_config();
+        let (default_builder, _) = tls::client_builder_with(&cfg, lookup(&[])).unwrap();
+        let err = default_builder
             .build()
             .unwrap()
             .get(&url)
@@ -420,13 +206,17 @@ mod tests {
             .await
             .expect_err("a private CA must not be trusted by default");
         let text = format!("{:#}", with_tls_hint(anyhow::Error::new(err)));
-        assert!(text.contains("OUTLOOK_EXTRA_CA_PEM"), "{text}");
-        assert!(text.contains("outlook doctor"), "{text}");
+        assert!(text.contains(tls::TLS_UNTRUSTED_MARKER), "{text}");
+        assert!(text.contains(EXTRA_CA_ENV), "{text}");
 
         let (_dir, ca_file) = temp_file("corp-root.pem", pki.ca_pem.as_bytes());
-        let cas = load_extra_cas(vec![("OUTLOOK_EXTRA_CA_PEM", ca_file)]);
-        assert_eq!(cas.reports()[0].certs, 1);
-        let body = client_builder_with(&cas)
+        let (trusted_builder, reports) = tls::client_builder_with(
+            &cfg,
+            lookup(&[(EXTRA_CA_ENV, ca_file.display().to_string())]),
+        )
+        .unwrap();
+        assert_eq!(reports[0].loaded_certs, 1);
+        let body = trusted_builder
             .build()
             .unwrap()
             .get(&url)

@@ -9,7 +9,7 @@ use crate::{
 };
 
 use super::{
-    args::{bounds, format_error, Args},
+    args::{err_msg, format_error, Args},
     context::{map_graph_err, map_graph_result, resolve_mail_folder_mcp, with_storage},
 };
 
@@ -132,14 +132,16 @@ pub(super) async fn handle_list_mail_folders(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let offline = args.optional_bool("offline")?.unwrap_or(false);
-    let refresh = args.optional_bool("refresh")?.unwrap_or(false);
-    let limit = args
-        .optional_usize("limit")?
-        .map(|v| bounds("limit", v, 1, 200))
-        .transpose()?
-        .unwrap_or(50);
-    let cursor = args.optional_str("cursor")?;
+    let offline = args
+        .optional_bool("offline")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let refresh = args
+        .optional_bool("refresh")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let limit = args.bounded_usize("limit", 50, 1, 200).map_err(err_msg)?;
+    let cursor = args.optional_str("cursor").map_err(err_msg)?;
     if cursor.is_some() && refresh {
         return Err("cursor cannot be combined with refresh".to_string());
     }
@@ -195,20 +197,31 @@ pub(super) async fn handle_list_messages(
     args: Args<'_>,
 ) -> Result<Value, String> {
     let folder = args
-        .optional_str("folder")?
+        .optional_str("folder")
+        .map_err(err_msg)?
         .unwrap_or_else(|| "inbox".to_string());
-    let limit = args
-        .optional_usize("limit")?
-        .map(|v| bounds("limit", v, 1, 200))
-        .transpose()?
-        .map(cli::clamp_limit)
-        .unwrap_or(25);
-    let unread = args.optional_bool("unread")?.unwrap_or(false);
-    let flagged = args.optional_bool("flagged")?.unwrap_or(false);
-    let focused = args.optional_bool("focused")?.unwrap_or(false);
-    let offline = args.optional_bool("offline")?.unwrap_or(false);
-    let compact = args.optional_bool("compact")?.unwrap_or(true);
-    let cursor = args.optional_str("cursor")?;
+    let limit = cli::clamp_limit(args.bounded_usize("limit", 25, 1, 200).map_err(err_msg)?);
+    let unread = args
+        .optional_bool("unread")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let flagged = args
+        .optional_bool("flagged")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let focused = args
+        .optional_bool("focused")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let offline = args
+        .optional_bool("offline")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let compact = args
+        .optional_bool("compact")
+        .map_err(err_msg)?
+        .unwrap_or(true);
+    let cursor = args.optional_str("cursor").map_err(err_msg)?;
 
     if let Some(raw_cursor) = cursor {
         let parsed = cli::PageCursor::parse(&raw_cursor).map_err(format_error)?;
@@ -481,11 +494,20 @@ pub(super) async fn handle_get_message(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let message_id = args.required_str("message_id")?;
-    let offline = args.optional_bool("offline")?.unwrap_or(false);
-    let mark_read = args.optional_bool("mark_read")?.unwrap_or(false);
-    let compact = args.optional_bool("compact")?.unwrap_or(true);
-    let fields = args.optional_str_array("fields")?;
+    let message_id = args.required_str("message_id").map_err(err_msg)?;
+    let offline = args
+        .optional_bool("offline")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let mark_read = args
+        .optional_bool("mark_read")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let compact = args
+        .optional_bool("compact")
+        .map_err(err_msg)?
+        .unwrap_or(true);
+    let fields = args.optional_str_array("fields").map_err(err_msg)?;
 
     let mut msg = if offline {
         let id_owned = message_id.clone();
@@ -518,18 +540,26 @@ pub(super) async fn handle_get_message(
 }
 
 pub(super) async fn handle_send_mail(graph: &GraphClient, args: Args<'_>) -> Result<Value, String> {
-    let to = args.required_str_array("to")?;
-    let subject = args.required_str("subject")?;
-    let body = args.required_text("body")?;
-    let cc = args.optional_str_array("cc")?.unwrap_or_default();
-    let bcc = args.optional_str_array("bcc")?.unwrap_or_default();
+    let to = args.required_str_array("to").map_err(err_msg)?;
+    let subject = args.required_str("subject").map_err(err_msg)?;
+    let body = args.required_text("body").map_err(err_msg)?;
+    let cc = args
+        .optional_str_array("cc")
+        .map_err(err_msg)?
+        .unwrap_or_default();
+    let bcc = args
+        .optional_str_array("bcc")
+        .map_err(err_msg)?
+        .unwrap_or_default();
     let importance = args
-        .optional_str("importance")?
+        .optional_str("importance")
+        .map_err(err_msg)?
         .map(|v| cli::normalize_mail_importance(&v).map(str::to_string))
         .transpose()
         .map_err(format_error)?;
     let attachments: Vec<PathBuf> = args
-        .optional_str_array("attachments")?
+        .optional_str_array("attachments")
+        .map_err(err_msg)?
         .unwrap_or_default()
         .into_iter()
         .map(PathBuf::from)
@@ -542,7 +572,10 @@ pub(super) async fn handle_send_mail(graph: &GraphClient, args: Args<'_>) -> Res
             ));
         }
     }
-    let save_to_sent_items = args.optional_bool("save_to_sent_items")?.unwrap_or(true);
+    let save_to_sent_items = args
+        .optional_bool("save_to_sent_items")
+        .map_err(err_msg)?
+        .unwrap_or(true);
     let body_html = crate::parser::compile_outgoing_mail_html(&body, &[], None);
 
     let outgoing = OutgoingMail {
@@ -574,9 +607,12 @@ pub(super) async fn handle_reply_mail(
     graph: &GraphClient,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let message_id = args.required_str("message_id")?;
-    let body = args.required_text("body")?;
-    let reply_all = args.optional_bool("reply_all")?.unwrap_or(false);
+    let message_id = args.required_str("message_id").map_err(err_msg)?;
+    let body = args.required_text("body").map_err(err_msg)?;
+    let reply_all = args
+        .optional_bool("reply_all")
+        .map_err(err_msg)?
+        .unwrap_or(false);
     let body_html = crate::parser::compile_outgoing_mail_html(&body, &[], None);
     map_graph_result(
         graph,
@@ -595,9 +631,9 @@ pub(super) async fn handle_forward_mail(
     graph: &GraphClient,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let message_id = args.required_str("message_id")?;
-    let to = args.required_str_array("to")?;
-    let comment_html = match args.optional_str("comment")? {
+    let message_id = args.required_str("message_id").map_err(err_msg)?;
+    let to = args.required_str_array("to").map_err(err_msg)?;
+    let comment_html = match args.optional_str("comment").map_err(err_msg)? {
         Some(c) => crate::parser::compile_outgoing_mail_html(&c, &[], None),
         None => String::new(),
     };
@@ -619,16 +655,16 @@ pub(super) async fn handle_update_draft(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let id = args.required_str("message_id")?;
-    let subject = args.optional_text("subject")?;
-    let body = args.optional_text("body")?;
-    let body_html = args.optional_text("body_html")?;
-    let html = cli::draft_edit_html(body, body_html);
+    let id = args.required_str("message_id").map_err(err_msg)?;
+    let subject = args.optional_text("subject").map_err(err_msg)?;
+    let body = args.optional_text("body").map_err(err_msg)?;
+    let body_html = args.optional_text("body_html").map_err(err_msg)?;
+    let html = cli::draft_edit_html(body.as_deref(), body_html.as_deref());
     let preserve_quote = body.is_some();
     let quote_preserved = map_graph_result(
         graph,
         graph
-            .edit_mail_draft(&id, subject, html.as_deref(), preserve_quote)
+            .edit_mail_draft(&id, subject.as_deref(), html.as_deref(), preserve_quote)
             .await,
     )
     .await?;
@@ -647,14 +683,20 @@ pub(super) async fn handle_update_message(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let message_id = args.required_str("message_id")?;
-    let is_read = args.optional_bool("is_read")?;
-    let flagged = args.optional_bool("flagged")?;
-    let compact = args.optional_bool("compact")?.unwrap_or(true);
+    let message_id = args.required_str("message_id").map_err(err_msg)?;
+    let is_read = args.optional_bool("is_read").map_err(err_msg)?;
+    let flagged = args.optional_bool("flagged").map_err(err_msg)?;
+    let compact = args
+        .optional_bool("compact")
+        .map_err(err_msg)?
+        .unwrap_or(true);
     let dest_folder = args
-        .optional_str("destination_folder")?
-        .or(args.optional_str("destination_folder_id")?)
-        .or(args.optional_str("move_to_folder")?);
+        .optional_str("destination_folder")
+        .map_err(err_msg)?
+        .or(args
+            .optional_str("destination_folder_id")
+            .map_err(err_msg)?)
+        .or(args.optional_str("move_to_folder").map_err(err_msg)?);
     if is_read.is_none() && flagged.is_none() && dest_folder.is_none() {
         return Err(
             "at least one of is_read, flagged, or destination_folder must be provided".to_string(),
@@ -755,8 +797,8 @@ pub(super) async fn handle_delete_message(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let message_id = args.required_str("message_id")?;
-    args.required_true("confirm")?;
+    let message_id = args.required_str("message_id").map_err(err_msg)?;
+    args.required_true("confirm").map_err(err_msg)?;
     map_graph_result(graph, graph.delete_mail_message(&message_id).await).await?;
     let id_clone = message_id.clone();
     let _ = with_storage(storage, move |s| s.delete_mail_messages_by_ids(&[id_clone])).await;
@@ -772,12 +814,16 @@ pub(super) async fn handle_download_attachment(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let message_id = args.required_str("message_id")?;
-    let attachment_index = args.optional_usize("attachment_index")?;
-    let attachment = args.optional_str("attachment")?;
-    let offline = args.optional_bool("offline")?.unwrap_or(false);
+    let message_id = args.required_str("message_id").map_err(err_msg)?;
+    let attachment_index = args.optional_usize("attachment_index").map_err(err_msg)?;
+    let attachment = args.optional_str("attachment").map_err(err_msg)?;
+    let offline = args
+        .optional_bool("offline")
+        .map_err(err_msg)?
+        .unwrap_or(false);
     let output_dir = args
-        .optional_str("output_dir")?
+        .optional_str("output_dir")
+        .map_err(err_msg)?
         .map(PathBuf::from)
         .unwrap_or_else(|| config.resolved_download_dir());
 
@@ -829,17 +875,18 @@ pub(super) async fn handle_search_mail(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let query = args.required_str("query")?;
-    let folder = args.optional_str("folder")?;
-    let limit = args
-        .optional_usize("limit")?
-        .map(|v| bounds("limit", v, 1, 200))
-        .transpose()?
-        .map(cli::clamp_limit)
-        .unwrap_or(25);
-    let offline = args.optional_bool("offline")?.unwrap_or(false);
-    let compact = args.optional_bool("compact")?.unwrap_or(true);
-    let cursor = args.optional_str("cursor")?;
+    let query = args.required_str("query").map_err(err_msg)?;
+    let folder = args.optional_str("folder").map_err(err_msg)?;
+    let limit = cli::clamp_limit(args.bounded_usize("limit", 25, 1, 200).map_err(err_msg)?);
+    let offline = args
+        .optional_bool("offline")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let compact = args
+        .optional_bool("compact")
+        .map_err(err_msg)?
+        .unwrap_or(true);
+    let cursor = args.optional_str("cursor").map_err(err_msg)?;
 
     if let Some(raw_cursor) = cursor {
         let parsed = cli::PageCursor::parse(&raw_cursor).map_err(format_error)?;

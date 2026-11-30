@@ -441,8 +441,35 @@ pub(super) async fn cmd_doctor(
         .await
         .unwrap_or_default();
     let graphics_caps = img_preview::detect_graphics_caps(cfg.image_protocol);
-    let extra_cas = crate::http::extra_cas();
-    let tls_roots = tls_roots_label(extra_cas.native_roots());
+    let extra_ca_sources = crate::http::inspect_ca_sources();
+    let native_roots = !matches!(
+        &extra_ca_sources,
+        Ok(reports) if reports.iter().any(|r| r.env_var == "SSL_CERT_FILE" && r.loaded_certs == 0)
+    );
+    let tls_roots = tls_roots_label(native_roots);
+    let extra_ca_json: Vec<serde_json::Value> = match &extra_ca_sources {
+        Ok(reports) => reports
+            .iter()
+            .map(|r| {
+                let error = r.warnings.first().cloned();
+                json!({
+                    "source": r.env_var,
+                    "path": r.source,
+                    "loaded": r.loaded_certs > 0,
+                    "certs": r.loaded_certs,
+                    "skipped": r.skipped_certs,
+                    "error": error,
+                })
+            })
+            .collect(),
+        Err(err) => vec![json!({
+            "source": crate::http::EXTRA_CA_ENV,
+            "path": std::env::var(crate::http::EXTRA_CA_ENV).unwrap_or_default(),
+            "loaded": false,
+            "certs": 0,
+            "error": err,
+        })],
+    };
 
     let mut probe_results: Option<serde_json::Value> = None;
     if online {
@@ -547,7 +574,7 @@ pub(super) async fn cmd_doctor(
                 "cell_px": [graphics_caps.cell_px.0, graphics_caps.cell_px.1],
                 "tls": {
                     "roots": tls_roots,
-                    "extra_ca": extra_cas.reports(),
+                    "extra_ca": extra_ca_json,
                 },
                 "online_check": probe_results,
             }))?
@@ -576,24 +603,33 @@ pub(super) async fn cmd_doctor(
         );
         println!("download_dir: {}", dl_dir.display());
         println!("tls_roots: {tls_roots}");
-        if extra_cas.reports().is_empty() {
-            println!("tls_extra_ca: (none; set OUTLOOK_EXTRA_CA_PEM to add a root CA)");
-        }
-        for report in extra_cas.reports() {
-            match &report.error {
-                None => println!(
-                    "tls_extra_ca: {}={} (loaded, {} certs)",
-                    report.source,
-                    report.path.display(),
-                    report.certs
-                ),
-                Some(error) => println!(
-                    "tls_extra_ca: {}={} (loaded={}, {} certs): {error}",
-                    report.source,
-                    report.path.display(),
-                    report.loaded,
-                    report.certs
-                ),
+        match &extra_ca_sources {
+            Ok(reports) if reports.is_empty() => {
+                println!("tls_extra_ca: (none; set OUTLOOK_EXTRA_CA_PEM to add a root CA)");
+            }
+            Ok(reports) => {
+                for report in reports {
+                    match report.warnings.first() {
+                        None => println!(
+                            "tls_extra_ca: {}={} (loaded, {} certs)",
+                            report.env_var, report.source, report.loaded_certs
+                        ),
+                        Some(error) => println!(
+                            "tls_extra_ca: {}={} (loaded={}, {} certs): {error}",
+                            report.env_var,
+                            report.source,
+                            report.loaded_certs > 0,
+                            report.loaded_certs
+                        ),
+                    }
+                }
+            }
+            Err(error) => {
+                println!(
+                    "tls_extra_ca: {}={} (loaded=false, 0 certs): {error}",
+                    crate::http::EXTRA_CA_ENV,
+                    std::env::var(crate::http::EXTRA_CA_ENV).unwrap_or_default()
+                );
             }
         }
         println!("github_repo: {}", cfg.github_repo);

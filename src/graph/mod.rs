@@ -62,8 +62,7 @@ pub struct GraphClient {
 
 impl GraphClient {
     pub fn new(config: AppConfig, auth: AuthManager) -> Result<Self> {
-        let http = crate::http::client_builder()
-            .user_agent(concat!("outlook-cli/", env!("CARGO_PKG_VERSION")))
+        let http = crate::http::client_builder()?
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(60))
             .tcp_nodelay(true)
