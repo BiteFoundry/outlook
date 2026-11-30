@@ -10,7 +10,7 @@ use crate::{
 };
 
 use super::{
-    args::{bounds, format_error, Args},
+    args::{bounds, err_msg, format_error, Args},
     context::{map_graph_result, with_storage},
 };
 
@@ -129,21 +129,29 @@ pub(super) async fn handle_list_events(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let from = args.optional_str("from")?.or(args.optional_str("start")?);
-    let to = args.optional_str("to")?.or(args.optional_str("end")?);
+    let from = args
+        .optional_str("from")
+        .map_err(err_msg)?
+        .or(args.optional_str("start").map_err(err_msg)?);
+    let to = args
+        .optional_str("to")
+        .map_err(err_msg)?
+        .or(args.optional_str("end").map_err(err_msg)?);
     let days = args
-        .optional_i64("days")?
+        .optional_i64("days")
+        .map_err(err_msg)?
         .map(|v| bounds("days", usize::try_from(v).unwrap_or(0), 1, 365))
         .transpose()?
         .unwrap_or(7) as i64;
-    let limit = args
-        .optional_usize("limit")?
-        .map(|v| bounds("limit", v, 1, 200))
-        .transpose()?
-        .map(cli::clamp_limit)
-        .unwrap_or(50);
-    let offline = args.optional_bool("offline")?.unwrap_or(false);
-    let compact = args.optional_bool("compact")?.unwrap_or(true);
+    let limit = cli::clamp_limit(args.bounded_usize("limit", 50, 1, 200).map_err(err_msg)?);
+    let offline = args
+        .optional_bool("offline")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let compact = args
+        .optional_bool("compact")
+        .map_err(err_msg)?
+        .unwrap_or(true);
 
     let (start_iso, end_iso) =
         cli::default_calendar_window(from.as_deref(), to.as_deref(), days).map_err(format_error)?;
@@ -205,10 +213,16 @@ pub(super) async fn handle_get_event(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let event_id = args.required_str("event_id")?;
-    let offline = args.optional_bool("offline")?.unwrap_or(false);
-    let compact = args.optional_bool("compact")?.unwrap_or(true);
-    let fields = args.optional_str_array("fields")?;
+    let event_id = args.required_str("event_id").map_err(err_msg)?;
+    let offline = args
+        .optional_bool("offline")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let compact = args
+        .optional_bool("compact")
+        .map_err(err_msg)?
+        .unwrap_or(true);
+    let fields = args.optional_str_array("fields").map_err(err_msg)?;
 
     let ev = if offline {
         let id_owned = event_id.clone();
@@ -238,11 +252,14 @@ pub(super) async fn handle_create_event(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let subject = args.required_str("subject")?;
-    let start_raw = args.required_str("start")?;
-    let end_raw = args.required_str("end")?;
-    let time_zone = args.optional_str("time_zone")?;
-    let is_all_day = args.optional_bool("is_all_day")?.unwrap_or(false);
+    let subject = args.required_str("subject").map_err(err_msg)?;
+    let start_raw = args.required_str("start").map_err(err_msg)?;
+    let end_raw = args.required_str("end").map_err(err_msg)?;
+    let time_zone = args.optional_str("time_zone").map_err(err_msg)?;
+    let is_all_day = args
+        .optional_bool("is_all_day")
+        .map_err(err_msg)?
+        .unwrap_or(false);
     let (start_iso, end_iso, time_zone) = crate::graph::calendar::resolve_new_event_times(
         &start_raw,
         &end_raw,
@@ -250,12 +267,19 @@ pub(super) async fn handle_create_event(
         time_zone.as_deref(),
     )
     .map_err(format_error)?;
-    let location = args.optional_str("location")?;
+    let location = args.optional_str("location").map_err(err_msg)?;
     let body_html = args
-        .optional_str("body")?
+        .optional_str("body")
+        .map_err(err_msg)?
         .map(|md| crate::parser::compile_outgoing_mail_html(&md, &[], None));
-    let attendees = args.optional_str_array("attendees")?.unwrap_or_default();
-    let is_online_meeting = args.optional_bool("is_online_meeting")?.unwrap_or(false);
+    let attendees = args
+        .optional_str_array("attendees")
+        .map_err(err_msg)?
+        .unwrap_or_default();
+    let is_online_meeting = args
+        .optional_bool("is_online_meeting")
+        .map_err(err_msg)?
+        .unwrap_or(false);
 
     let outgoing = OutgoingEvent {
         subject,
@@ -286,22 +310,26 @@ pub(super) async fn handle_update_event(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let id = args.required_str("event_id")?;
-    let subject = args.optional_text("subject")?;
+    let id = args.required_str("event_id").map_err(err_msg)?;
+    let subject = args.optional_text("subject").map_err(err_msg)?;
     let start = args
-        .optional_text("start")?
+        .optional_text("start")
+        .map_err(err_msg)?
+        .as_deref()
         .map(CalendarEditTime::parse)
         .transpose()
         .map_err(format_error)?;
     let end = args
-        .optional_text("end")?
+        .optional_text("end")
+        .map_err(err_msg)?
+        .as_deref()
         .map(CalendarEditTime::parse)
         .transpose()
         .map_err(format_error)?;
     let updated = map_graph_result(
         graph,
         graph
-            .edit_calendar_event(&id, subject, start.as_ref(), end.as_ref())
+            .edit_calendar_event(&id, subject.as_deref(), start.as_ref(), end.as_ref())
             .await,
     )
     .await?;
@@ -315,10 +343,10 @@ pub(super) async fn handle_respond_event(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let event_id = args.required_str("event_id")?;
-    let response_raw = args.required_str("response")?;
+    let event_id = args.required_str("event_id").map_err(err_msg)?;
+    let response_raw = args.required_str("response").map_err(err_msg)?;
     let normalized = cli::normalize_rsvp_response(&response_raw).map_err(format_error)?;
-    let comment = args.optional_str("comment")?;
+    let comment = args.optional_str("comment").map_err(err_msg)?;
     map_graph_result(
         graph,
         graph
@@ -345,8 +373,8 @@ pub(super) async fn handle_delete_event(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let event_id = args.required_str("event_id")?;
-    args.required_true("confirm")?;
+    let event_id = args.required_str("event_id").map_err(err_msg)?;
+    args.required_true("confirm").map_err(err_msg)?;
     map_graph_result(graph, graph.delete_calendar_event(&event_id).await).await?;
     let id_clone = event_id.clone();
     let _ = with_storage(storage, move |s| s.delete_calendar_event(&id_clone)).await;

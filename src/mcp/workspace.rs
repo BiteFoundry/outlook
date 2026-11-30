@@ -8,7 +8,7 @@ use crate::{
 };
 
 use super::{
-    args::{bounds, format_error, Args},
+    args::{err_msg, format_error, Args},
     context::{map_graph_result, resolve_todo_list_mcp, with_storage},
 };
 
@@ -47,14 +47,16 @@ pub(super) async fn handle_list_todo_lists(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let offline = args.optional_bool("offline")?.unwrap_or(false);
-    let refresh = args.optional_bool("refresh")?.unwrap_or(false);
-    let limit = args
-        .optional_usize("limit")?
-        .map(|v| bounds("limit", v, 1, 200))
-        .transpose()?
-        .unwrap_or(50);
-    let cursor = args.optional_str("cursor")?;
+    let offline = args
+        .optional_bool("offline")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let refresh = args
+        .optional_bool("refresh")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let limit = args.bounded_usize("limit", 50, 1, 200).map_err(err_msg)?;
+    let cursor = args.optional_str("cursor").map_err(err_msg)?;
     if cursor.is_some() && refresh {
         return Err("cursor cannot be combined with refresh".to_string());
     }
@@ -107,15 +109,16 @@ pub(super) async fn handle_list_tasks(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let list_query = args.optional_str("list")?;
-    let include_completed = args.optional_bool("include_completed")?.unwrap_or(false);
-    let limit = args
-        .optional_usize("limit")?
-        .map(|v| bounds("limit", v, 1, 200))
-        .transpose()?
-        .map(cli::clamp_limit)
-        .unwrap_or(50);
-    let offline = args.optional_bool("offline")?.unwrap_or(false);
+    let list_query = args.optional_str("list").map_err(err_msg)?;
+    let include_completed = args
+        .optional_bool("include_completed")
+        .map_err(err_msg)?
+        .unwrap_or(false);
+    let limit = cli::clamp_limit(args.bounded_usize("limit", 50, 1, 200).map_err(err_msg)?);
+    let offline = args
+        .optional_bool("offline")
+        .map_err(err_msg)?
+        .unwrap_or(false);
 
     let resolved = resolve_todo_list_mcp(storage, graph, list_query.as_deref(), offline).await?;
     let list_id = resolved.id.clone();
@@ -166,18 +169,23 @@ pub(super) async fn handle_create_task(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let list_query = args.optional_str("list")?;
-    let title = args.required_str("title")?;
-    let body_plain = args.optional_str("notes")?.or(args.optional_str("body")?);
+    let list_query = args.optional_str("list").map_err(err_msg)?;
+    let title = args.required_str("title").map_err(err_msg)?;
+    let body_plain = args
+        .optional_str("notes")
+        .map_err(err_msg)?
+        .or(args.optional_str("body").map_err(err_msg)?);
     let due_raw = args
-        .optional_str("due")?
-        .or(args.optional_str("due_date_iso")?);
+        .optional_str("due")
+        .map_err(err_msg)?
+        .or(args.optional_str("due_date_iso").map_err(err_msg)?);
     let due_date_iso = due_raw
         .map(|raw| cli::normalize_todo_due_iso(&raw))
         .transpose()
         .map_err(format_error)?;
     let importance = args
-        .optional_str("importance")?
+        .optional_str("importance")
+        .map_err(err_msg)?
         .map(|raw| cli::normalize_todo_importance(&raw).map(str::to_string))
         .transpose()
         .map_err(format_error)?;
@@ -209,11 +217,13 @@ pub(super) async fn handle_update_task(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let id = args.required_str("task_id")?;
-    let list = args.optional_str("list")?;
-    let title = args.optional_text("title")?;
+    let id = args.required_str("task_id").map_err(err_msg)?;
+    let list = args.optional_str("list").map_err(err_msg)?;
+    let title = args.optional_text("title").map_err(err_msg)?;
     let due = args
-        .optional_text("due")?
+        .optional_text("due")
+        .map_err(err_msg)?
+        .as_deref()
         .map(cli::normalize_todo_edit_due)
         .transpose()
         .map_err(format_error)?;
@@ -221,7 +231,7 @@ pub(super) async fn handle_update_task(
     let updated = map_graph_result(
         graph,
         graph
-            .edit_todo_task(&resolved.id, &id, title, due.as_deref())
+            .edit_todo_task(&resolved.id, &id, title.as_deref(), due.as_deref())
             .await,
     )
     .await?;
@@ -235,9 +245,12 @@ pub(super) async fn handle_complete_task(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let list_query = args.optional_str("list")?;
-    let task_id = args.required_str("task_id")?;
-    let completed = args.optional_bool("completed")?.unwrap_or(true);
+    let list_query = args.optional_str("list").map_err(err_msg)?;
+    let task_id = args.required_str("task_id").map_err(err_msg)?;
+    let completed = args
+        .optional_bool("completed")
+        .map_err(err_msg)?
+        .unwrap_or(true);
 
     let resolved = resolve_todo_list_mcp(storage, graph, list_query.as_deref(), false).await?;
     let updated = map_graph_result(
@@ -264,14 +277,12 @@ pub(super) async fn handle_search_contacts(
     storage: &Storage,
     args: Args<'_>,
 ) -> Result<Value, String> {
-    let query = args.optional_str("query")?;
-    let limit = args
-        .optional_usize("limit")?
-        .map(|v| bounds("limit", v, 1, 200))
-        .transpose()?
-        .map(cli::clamp_limit)
-        .unwrap_or(25);
-    let offline = args.optional_bool("offline")?.unwrap_or(false);
+    let query = args.optional_str("query").map_err(err_msg)?;
+    let limit = cli::clamp_limit(args.bounded_usize("limit", 25, 1, 200).map_err(err_msg)?);
+    let offline = args
+        .optional_bool("offline")
+        .map_err(err_msg)?
+        .unwrap_or(false);
 
     let (contacts, directory) = if offline {
         let q_clone = query.clone();

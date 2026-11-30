@@ -61,12 +61,11 @@ pub(crate) use tasks::{
     pick_default_todo_list, poll_todo_quiet, poll_todo_with_flag, resolve_todo_dedup_key,
 };
 
-const IDLE_THRESHOLD_SECS: u64 = 120;
-const DEEP_IDLE_THRESHOLD_SECS: u64 = 600;
+use bitefoundry_runtime::sync::DEFAULT_IDLE_THRESHOLD_SECS as IDLE_THRESHOLD_SECS;
+
 const ACTIVE_VIEW_SLOW_POLL_MS: u64 = 10_000;
 const DEDUP_COALESCE_WINDOW: Duration = Duration::from_millis(400);
 const AUTH_EXPIRY_PAUSE_SECS: u64 = 30;
-const MAX_ERROR_BACKOFF_MS: u64 = 300_000;
 const HISTORY_EOF_MARKER: &str = "__eof__";
 pub(crate) const MAIL_HISTORY_PAGE_SIZE: usize = 50;
 const INBOX_PREFETCH_UNREAD_LIMIT: usize = 5;

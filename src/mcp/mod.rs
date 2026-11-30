@@ -1,11 +1,5 @@
-//! Model Context Protocol (MCP) server over stdio (newline-delimited JSON-RPC 2.0).
-//!
-//! # Framing
-//!
-//! MCP's stdio transport uses **newline-delimited JSON**: exactly one JSON-RPC 2.0
-//! object per line. `stdout` carries protocol messages only; all diagnostics go to
-//! `stderr`. Notifications (`notifications/*` or requests without `id`) emit no
-//! response.
+//! Model Context Protocol (MCP) server over stdio (newline-delimited JSON-RPC 2.0),
+//! powered by [`bitefoundry_mcp`].
 
 mod args;
 mod calendar;
@@ -20,87 +14,77 @@ mod tests;
 pub use args::validate_tool_args;
 pub use catalog::tool_catalog;
 
-use std::io::Write;
-
 use anyhow::Result;
-use serde_json::{json, Value};
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, BufReader};
+use bitefoundry_mcp::{
+    handle_json_line, run_stdio, BoxFuture, McpError, McpHandler, McpServerConfig, McpToolDef,
+    ToolCallOutput, LATEST_PROTOCOL_VERSION,
+};
+#[cfg(test)]
+use bitefoundry_mcp::{read_line_bounded, BoundedLine, METHOD_NOT_FOUND, PARSE_ERROR};
+#[cfg(test)]
+use serde_json::json;
+use serde_json::Value;
+#[cfg(test)]
+use tokio::io::BufReader;
 
 use crate::{config::AppConfig, graph::GraphClient, storage::Storage};
 
-use args::Args;
-use context::with_storage;
+use self::{
+    args::{err_msg, Args},
+    catalog::tool_defs,
+    context::with_storage,
+};
 
-const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18"];
-const LATEST_PROTOCOL_VERSION: &str = "2025-06-18";
 const SERVER_NAME: &str = "outlook";
-const MAX_RPC_LINE_BYTES: usize = 8 * 1024 * 1024;
+const SERVER_INSTRUCTIONS: &str = "Microsoft Outlook MCP server (Mail, Calendar, To Do, Contacts). Pass `offline: true` on read/search tools to query the local SQLite cache without network calls. `delete_message` and `delete_event` require `confirm: true`. Reads are compact by default (omitted fields are explicitly listed in `omitted.fields` — never assume omitted fields are absent); pass `fields: [...]` on `get_message`/`get_event` for selective projection or `compact: false` for full fields. Follow next_cursor to continue a listing.";
 
-const PARSE_ERROR: i64 = -32700;
-const INVALID_REQUEST: i64 = -32600;
-const METHOD_NOT_FOUND: i64 = -32601;
-
-enum BoundedLine {
-    Eof,
-    Line(String),
-    TooLong,
+fn server_config() -> McpServerConfig {
+    // Outlook MCP tool outputs are structured JSON already bounded by `limit <= 200` and compact
+    // projections; avoid slicing mid-JSON at the 32 KiB plain-text default.
+    McpServerConfig::new(SERVER_NAME, env!("CARGO_PKG_VERSION"))
+        .with_instructions(SERVER_INSTRUCTIONS)
+        .with_max_output_chars(usize::MAX)
 }
 
-async fn read_line_bounded<R: AsyncBufRead + Unpin>(
-    reader: &mut R,
-    max_bytes: usize,
-) -> std::io::Result<BoundedLine> {
-    let mut buf = Vec::new();
-    let mut oversized = false;
+struct OutlookMcpHandler {
+    config: AppConfig,
+    graph: GraphClient,
+    storage: Storage,
+    tools: Vec<McpToolDef>,
+}
 
-    loop {
-        let available = reader.fill_buf().await?;
-        if available.is_empty() {
-            if oversized {
-                return Ok(BoundedLine::TooLong);
-            }
-            if buf.is_empty() {
-                return Ok(BoundedLine::Eof);
-            }
-            let s = String::from_utf8(buf)
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-            return Ok(BoundedLine::Line(s));
-        }
-
-        if let Some(pos) = available.iter().position(|&b| b == b'\n') {
-            if !oversized {
-                if buf.len() + pos > max_bytes {
-                    oversized = true;
-                    buf.clear();
-                } else {
-                    buf.extend_from_slice(&available[..pos]);
-                }
-            }
-            reader.consume(pos + 1);
-            if oversized {
-                return Ok(BoundedLine::TooLong);
-            }
-            if buf.last() == Some(&b'\r') {
-                buf.pop();
-            }
-            let s = String::from_utf8(buf)
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-            return Ok(BoundedLine::Line(s));
-        } else {
-            if !oversized {
-                if buf.len() + available.len() > max_bytes {
-                    oversized = true;
-                    buf.clear();
-                } else {
-                    buf.extend_from_slice(available);
-                }
-            }
-            let len = available.len();
-            reader.consume(len);
+impl OutlookMcpHandler {
+    fn new(config: AppConfig, graph: GraphClient, storage: Storage) -> Self {
+        Self {
+            config,
+            graph,
+            storage,
+            tools: tool_defs(),
         }
     }
 }
 
+impl McpHandler for OutlookMcpHandler {
+    fn tools(&self) -> &[McpToolDef] {
+        &self.tools
+    }
+
+    fn call_tool<'a>(
+        &'a self,
+        name: &'a str,
+        args: Value,
+    ) -> BoxFuture<'a, Result<ToolCallOutput, McpError>> {
+        Box::pin(async move {
+            let outcome = match validate_tool_args(name, &args) {
+                Ok(()) => call_tool(&self.config, &self.graph, &self.storage, name, &args).await,
+                Err(error) => Err(error),
+            };
+            Ok(to_tool_output(outcome))
+        })
+    }
+}
+
+/// Run the stdio MCP server until stdin reaches EOF.
 pub async fn run(config: AppConfig, graph: GraphClient, storage: Storage) -> Result<()> {
     let is_empty = with_storage(&storage, |s| Ok(s.list_mail_folders()?.is_empty()))
         .await
@@ -128,38 +112,8 @@ pub async fn run(config: AppConfig, graph: GraphClient, storage: Storage) -> Res
         graph.my_user_id().unwrap_or("unknown")
     );
 
-    let stdin = tokio::io::stdin();
-    let mut reader = BufReader::new(stdin);
-    let mut stdout = std::io::stdout();
-
-    loop {
-        match read_line_bounded(&mut reader, MAX_RPC_LINE_BYTES).await? {
-            BoundedLine::Eof => break,
-            BoundedLine::TooLong => {
-                let err = error_response(
-                    Value::Null,
-                    INVALID_REQUEST,
-                    format!(
-                        "invalid request: line exceeds {} MiB limit",
-                        MAX_RPC_LINE_BYTES / (1024 * 1024)
-                    ),
-                );
-                stdout.write_all(encode_message(&err).as_bytes())?;
-                stdout.flush()?;
-            }
-            BoundedLine::Line(line) => {
-                let trimmed = line.trim();
-                if trimmed.is_empty() {
-                    continue;
-                }
-
-                if let Some(response) = handle_rpc_line(&config, &graph, &storage, trimmed).await {
-                    stdout.write_all(encode_message(&response).as_bytes())?;
-                    stdout.flush()?;
-                }
-            }
-        }
-    }
+    let handler = OutlookMcpHandler::new(config, graph, storage);
+    run_stdio(server_config(), handler).await?;
 
     eprintln!("{SERVER_NAME} MCP server: stdin closed, shutting down");
     Ok(())
@@ -172,50 +126,9 @@ pub async fn handle_rpc_line(
     storage: &Storage,
     line: &str,
 ) -> Option<Value> {
-    let message = match parse_message(line) {
-        Ok(msg) => msg,
-        Err(err_resp) => return Some(err_resp),
-    };
-
-    let method = message
-        .get("method")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let id = message.get("id").cloned().unwrap_or(Value::Null);
-    let has_id = message.get("id").is_some();
-
-    // Notifications (including `notifications/initialized`) never receive a response.
-    if method.starts_with("notifications/") || !has_id {
-        return None;
-    }
-
-    match method {
-        "initialize" => Some(success_response(id, initialize_result(&message))),
-        "ping" => Some(success_response(id, json!({}))),
-        "tools/list" => Some(success_response(id, json!({ "tools": tool_catalog() }))),
-        "tools/call" => {
-            let name = message
-                .pointer("/params/name")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            let arguments = message
-                .pointer("/params/arguments")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-
-            let outcome = match validate_tool_args(name, &arguments) {
-                Ok(()) => call_tool(config, graph, storage, name, &arguments).await,
-                Err(error) => Err(error),
-            };
-
-            Some(success_response(id, tool_result(outcome)))
-        }
-        _ => Some(error_response(
-            id,
-            METHOD_NOT_FOUND,
-            format!("method not found: {method}"),
-        )),
-    }
+    let handler = OutlookMcpHandler::new(config.clone(), graph.clone(), storage.clone());
+    let resp = handle_json_line(line, &server_config(), &handler).await?;
+    serde_json::from_str(&resp).ok()
 }
 
 async fn call_tool(
@@ -225,7 +138,7 @@ async fn call_tool(
     name: &str,
     arguments: &Value,
 ) -> Result<Value, String> {
-    let args = Args::new(arguments);
+    let args = Args::new(arguments).map_err(err_msg)?;
 
     match name {
         "whoami" => workspace::handle_whoami(config, graph).await,
@@ -258,120 +171,10 @@ async fn call_tool(
     }
 }
 
-// ---------------------------------------------------------------------------
-// JSON-RPC framing
-// ---------------------------------------------------------------------------
-
-fn parse_message(line: &str) -> Result<Value, Value> {
-    let trimmed = line.trim();
-    let value: Value = match serde_json::from_str(trimmed) {
-        Ok(value) => value,
-        Err(error) => {
-            return Err(error_response(
-                Value::Null,
-                PARSE_ERROR,
-                format!("parse error: {error}"),
-            ));
-        }
-    };
-
-    let Some(object) = value.as_object() else {
-        return Err(error_response(
-            Value::Null,
-            INVALID_REQUEST,
-            "invalid request: expected JSON object",
-        ));
-    };
-
-    if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
-        let id = object.get("id").cloned().unwrap_or(Value::Null);
-        return Err(error_response(
-            id,
-            INVALID_REQUEST,
-            "invalid request: jsonrpc must be '2.0'",
-        ));
-    }
-
-    if object
-        .get("method")
-        .and_then(Value::as_str)
-        .is_none_or(|m| m.trim().is_empty())
-    {
-        let id = object.get("id").cloned().unwrap_or(Value::Null);
-        return Err(error_response(
-            id,
-            INVALID_REQUEST,
-            "invalid request: method must be a non-empty string",
-        ));
-    }
-
-    Ok(value)
-}
-
-fn initialize_result(request: &Value) -> Value {
-    let requested = request
-        .pointer("/params/protocolVersion")
-        .and_then(Value::as_str)
-        .unwrap_or(LATEST_PROTOCOL_VERSION);
-
-    let protocol_version = if SUPPORTED_PROTOCOL_VERSIONS.contains(&requested) {
-        requested
-    } else {
-        LATEST_PROTOCOL_VERSION
-    };
-
-    json!({
-        "protocolVersion": protocol_version,
-        "capabilities": {
-            "tools": {
-                "listChanged": false
-            }
-        },
-        "serverInfo": {
-            "name": SERVER_NAME,
-            "version": env!("CARGO_PKG_VERSION"),
-        },
-        "instructions": "Microsoft Outlook MCP server (Mail, Calendar, To Do, Contacts). Pass `offline: true` on read/search tools to query the local SQLite cache without network calls. `delete_message` and `delete_event` require `confirm: true`. Reads are compact by default (omitted fields are explicitly listed in `omitted.fields` — never assume omitted fields are absent); pass `fields: [...]` on `get_message`/`get_event` for selective projection or `compact: false` for full fields. Follow next_cursor to continue a listing.",
-    })
-}
-
-fn tool_result(outcome: Result<Value, String>) -> Value {
+fn to_tool_output(outcome: Result<Value, String>) -> ToolCallOutput {
     match outcome {
-        Ok(value) => {
-            let text = serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string());
-            json!({
-                "content": [{ "type": "text", "text": text }],
-                "isError": false,
-            })
-        }
-        Err(message) => json!({
-            "content": [{ "type": "text", "text": message }],
-            "isError": true,
-        }),
+        Ok(value) => ToolCallOutput::json_pretty(&value)
+            .unwrap_or_else(|_| ToolCallOutput::text(value.to_string())),
+        Err(message) => ToolCallOutput::error(message),
     }
-}
-
-fn success_response(id: Value, result: Value) -> Value {
-    json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "result": result,
-    })
-}
-
-fn error_response(id: Value, code: i64, message: impl Into<String>) -> Value {
-    json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "error": {
-            "code": code,
-            "message": message.into(),
-        },
-    })
-}
-
-fn encode_message(value: &Value) -> String {
-    let mut line = serde_json::to_string(value).unwrap_or_else(|_| "{}".to_string());
-    line.push('\n');
-    line
 }

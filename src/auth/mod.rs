@@ -388,13 +388,12 @@ impl AuthManager {
 /// Client used when [`build_auth_http_client`] fails: keeps the extra CAs if it can.
 fn fallback_http_client() -> reqwest::Client {
     crate::http::client_builder()
-        .build()
+        .and_then(|builder| builder.build().map_err(Into::into))
         .unwrap_or_else(|_| reqwest::Client::new())
 }
 
 fn build_auth_http_client() -> Result<reqwest::Client> {
-    crate::http::client_builder()
-        .user_agent(concat!("outlook-cli/", env!("CARGO_PKG_VERSION")))
+    crate::http::client_builder()?
         .timeout(Duration::from_secs(30))
         .build()
         .context("Failed to initialize HTTP client")

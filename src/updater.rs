@@ -27,7 +27,7 @@ fn updater_config() -> UpdaterConfig {
 }
 
 fn build_http_client() -> Result<reqwest::Client> {
-    crate::http::client_builder()
+    crate::http::client_builder()?
         .timeout(Duration::from_secs(60))
         .build()
         .context("Failed to create HTTP client")
@@ -41,8 +41,8 @@ pub async fn check_or_apply_update(
     force: bool,
 ) -> Result<UpdateCheckResult> {
     let cfg = updater_config();
-    let client = build_http_client()?;
-    rt_updater::check_or_apply_update_with_client(&cfg, &client, repo, check_only, force)
+    let tls_cfg = crate::http::extra_ca_config();
+    rt_updater::check_or_apply_update_with_tls(&cfg, &tls_cfg, repo, check_only, force)
         .await
         .tls_hint()
 }
