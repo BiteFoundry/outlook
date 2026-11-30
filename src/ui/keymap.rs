@@ -36,219 +36,241 @@ pub struct Keymap {
 
 impl Keymap {
     pub fn default_outlook() -> Self {
+        let mut map = Keymap::default();
+        map.bind_overlay_keys();
+        map.bind_browse_keys();
+        map.bind_mail_triage_keys();
+        map.bind_nav_and_reader_keys();
+        map.bind_global_keys();
+        map
+    }
+
+    fn bind_overlay_keys(&mut self) {
         use KeyCode::*;
         use KeyModifiers as M;
 
-        let mut map = Keymap::default();
-        let any = None;
-
         // --- Overlay (highest priority) ---
-        map.bind(Some(Focus::Overlay), Esc, M::NONE, Action::CloseOverlay);
-        map.bind(Some(Focus::Overlay), Up, M::NONE, Action::MoveUp);
-        map.bind(Some(Focus::Overlay), Down, M::NONE, Action::MoveDown);
-        map.bind(Some(Focus::Overlay), Left, M::NONE, Action::CursorLeft);
-        map.bind(Some(Focus::Overlay), Right, M::NONE, Action::CursorRight);
-        map.bind(Some(Focus::Overlay), Home, M::NONE, Action::CursorHome);
-        map.bind(Some(Focus::Overlay), End, M::NONE, Action::CursorEnd);
-        map.bind(Some(Focus::Overlay), Tab, M::NONE, Action::Tab);
-        map.bind(Some(Focus::Overlay), BackTab, M::SHIFT, Action::PrevFocus);
-        map.bind(Some(Focus::Overlay), Enter, M::NONE, Action::Activate);
-        map.bind(
+        self.bind(Some(Focus::Overlay), Esc, M::NONE, Action::CloseOverlay);
+        self.bind(Some(Focus::Overlay), Up, M::NONE, Action::MoveUp);
+        self.bind(Some(Focus::Overlay), Down, M::NONE, Action::MoveDown);
+        self.bind(Some(Focus::Overlay), Left, M::NONE, Action::CursorLeft);
+        self.bind(Some(Focus::Overlay), Right, M::NONE, Action::CursorRight);
+        self.bind(Some(Focus::Overlay), Home, M::NONE, Action::CursorHome);
+        self.bind(Some(Focus::Overlay), End, M::NONE, Action::CursorEnd);
+        self.bind(Some(Focus::Overlay), Tab, M::NONE, Action::Tab);
+        self.bind(Some(Focus::Overlay), BackTab, M::SHIFT, Action::PrevFocus);
+        self.bind(Some(Focus::Overlay), Enter, M::NONE, Action::Activate);
+        self.bind(
             Some(Focus::Overlay),
             Enter,
             M::CONTROL,
             Action::OverlaySubmit,
         );
-        map.bind(Some(Focus::Overlay), Enter, M::ALT, Action::OverlaySubmit);
-        map.bind(Some(Focus::Overlay), Enter, M::SHIFT, Action::InsertNewline);
-        map.bind(
+        self.bind(Some(Focus::Overlay), Enter, M::ALT, Action::OverlaySubmit);
+        self.bind(Some(Focus::Overlay), Enter, M::SHIFT, Action::InsertNewline);
+        self.bind(
             Some(Focus::Overlay),
             Char('j'),
             M::CONTROL,
             Action::InsertNewline,
         );
-        map.bind(
+        self.bind(
             Some(Focus::Overlay),
             Char('s'),
             M::CONTROL,
             Action::SaveDraft,
         );
-        map.bind(
+        self.bind(
             Some(Focus::Overlay),
             Char('a'),
             M::CONTROL,
             Action::OpenAttachPicker,
         );
-        map.bind(
+        self.bind(
             Some(Focus::Overlay),
             Char('f'),
             M::CONTROL,
             Action::OpenFilePicker,
         );
-        map.bind(
+        self.bind(
             Some(Focus::Overlay),
             Char('e'),
             M::CONTROL,
             Action::OpenExternalEditor,
         );
-        map.bind(
+        self.bind(
             Some(Focus::Overlay),
             Char('v'),
             M::CONTROL,
             Action::PasteClipboard,
         );
-        map.bind(Some(Focus::Overlay), Char('z'), M::CONTROL, Action::Undo);
-        map.bind(Some(Focus::Overlay), Char('y'), M::CONTROL, Action::Redo);
-        map.bind(
+        self.bind(Some(Focus::Overlay), Char('z'), M::CONTROL, Action::Undo);
+        self.bind(Some(Focus::Overlay), Char('y'), M::CONTROL, Action::Redo);
+        self.bind(
             Some(Focus::Overlay),
             Char('w'),
             M::CONTROL,
             Action::DeleteWordBackward,
         );
-        map.bind(Some(Focus::Overlay), Backspace, M::NONE, Action::Backspace);
-        map.bind(Some(Focus::Overlay), Delete, M::NONE, Action::DeleteForward);
-        map.bind(
+        self.bind(Some(Focus::Overlay), Backspace, M::NONE, Action::Backspace);
+        self.bind(Some(Focus::Overlay), Delete, M::NONE, Action::DeleteForward);
+        self.bind(
             Some(Focus::Overlay),
             Char('X'),
             M::CONTROL | M::SHIFT,
             Action::ClearPendingImages,
         );
+    }
+
+    fn bind_browse_keys(&mut self) {
+        use KeyCode::*;
+        use KeyModifiers as M;
 
         // --- Browse modes (Nav / List / Reader) ---
         for focus in [Focus::Nav, Focus::List, Focus::Reader] {
-            map.bind(Some(focus), Char('1'), M::NONE, Action::SelectNavTab(0));
-            map.bind(Some(focus), Char('2'), M::NONE, Action::SelectNavTab(1));
-            map.bind(Some(focus), Char('3'), M::NONE, Action::SelectNavTab(2));
+            self.bind(Some(focus), Char('1'), M::NONE, Action::SelectNavTab(0));
+            self.bind(Some(focus), Char('2'), M::NONE, Action::SelectNavTab(1));
+            self.bind(Some(focus), Char('3'), M::NONE, Action::SelectNavTab(2));
             // Single-key pane zoom (S2.1)
-            map.bind(Some(focus), Char('z'), M::NONE, Action::ToggleZoom);
-            map.bind(Some(focus), Char('Z'), M::NONE, Action::ToggleZoom);
+            self.bind(Some(focus), Char('z'), M::NONE, Action::ToggleZoom);
+            self.bind(Some(focus), Char('Z'), M::NONE, Action::ToggleZoom);
             // which-key leader chords (S2.4): g (Go) and y (Yank), plus G (bottom)
-            map.bind(Some(focus), Char('g'), M::NONE, Action::BeginLeader('g'));
-            map.bind(Some(focus), Char('G'), M::NONE, Action::ScrollBottom);
-            map.bind(Some(focus), Char('y'), M::NONE, Action::BeginLeader('y'));
+            self.bind(Some(focus), Char('g'), M::NONE, Action::BeginLeader('g'));
+            self.bind(Some(focus), Char('G'), M::NONE, Action::ScrollBottom);
+            self.bind(Some(focus), Char('y'), M::NONE, Action::BeginLeader('y'));
         }
 
         // List-focus preview scroll (S2.2): scroll right-hand reader/detail without leaving Nav/List
         for focus in [Focus::Nav, Focus::List] {
-            map.bind(Some(focus), Char('J'), M::NONE, Action::PreviewScrollDown);
-            map.bind(Some(focus), Char('K'), M::NONE, Action::PreviewScrollUp);
-            map.bind(
+            self.bind(Some(focus), Char('J'), M::NONE, Action::PreviewScrollDown);
+            self.bind(Some(focus), Char('K'), M::NONE, Action::PreviewScrollUp);
+            self.bind(
                 Some(focus),
                 Char('d'),
                 M::CONTROL,
                 Action::PreviewScrollHalfPageDown,
             );
-            map.bind(
+            self.bind(
                 Some(focus),
                 Char('u'),
                 M::CONTROL,
                 Action::PreviewScrollHalfPageUp,
             );
         }
+    }
+
+    fn bind_mail_triage_keys(&mut self) {
+        use KeyCode::*;
+        use KeyModifiers as M;
 
         // Mail & shared triage bindings in List & Reader
         for focus in [Focus::List, Focus::Reader] {
-            map.bind(Some(focus), Char(' '), M::NONE, Action::SpaceAction);
-            map.bind(Some(focus), Char('c'), M::NONE, Action::OpenMailCompose);
-            map.bind(
+            self.bind(Some(focus), Char(' '), M::NONE, Action::SpaceAction);
+            self.bind(Some(focus), Char('c'), M::NONE, Action::OpenMailCompose);
+            self.bind(
                 Some(focus),
                 Char('C'),
                 M::SHIFT,
                 Action::StartNewMailCompose,
             );
-            map.bind(
+            self.bind(
                 Some(focus),
                 Char('r'),
                 M::NONE,
                 Action::MailReply { reply_all: false },
             );
-            map.bind(
+            self.bind(
                 Some(focus),
                 Char('R'),
                 M::SHIFT,
                 Action::MailReply { reply_all: true },
             );
-            map.bind(Some(focus), Char('f'), M::NONE, Action::MailForward);
-            map.bind(Some(focus), Char('e'), M::NONE, Action::MailArchive);
-            map.bind(Some(focus), Delete, M::NONE, Action::DeleteItem);
-            map.bind(Some(focus), Char('#'), M::NONE, Action::DeleteItem);
-            map.bind(Some(focus), Char('#'), M::SHIFT, Action::DeleteItem);
+            self.bind(Some(focus), Char('f'), M::NONE, Action::MailForward);
+            self.bind(Some(focus), Char('e'), M::NONE, Action::MailArchive);
+            self.bind(Some(focus), Delete, M::NONE, Action::DeleteItem);
+            self.bind(Some(focus), Char('#'), M::NONE, Action::DeleteItem);
+            self.bind(Some(focus), Char('#'), M::SHIFT, Action::DeleteItem);
             if focus == Focus::List {
-                map.bind(Some(focus), Char('u'), M::NONE, Action::MailToggleRead);
+                self.bind(Some(focus), Char('u'), M::NONE, Action::MailToggleRead);
             } else {
-                map.bind(Some(focus), Char('u'), M::NONE, Action::OpenLinkExtractor);
+                self.bind(Some(focus), Char('u'), M::NONE, Action::OpenLinkExtractor);
             }
-            map.bind(Some(focus), Char('h'), M::NONE, Action::ToggleShowLinkUrls);
-            map.bind(Some(focus), Char('H'), M::SHIFT, Action::OpenHtmlPreview);
-            map.bind(Some(focus), Char('s'), M::NONE, Action::MailToggleFlag);
-            map.bind(Some(focus), Char('m'), M::NONE, Action::OpenFolderPicker);
-            map.bind(
+            self.bind(Some(focus), Char('h'), M::NONE, Action::ToggleShowLinkUrls);
+            self.bind(Some(focus), Char('H'), M::SHIFT, Action::OpenHtmlPreview);
+            self.bind(Some(focus), Char('s'), M::NONE, Action::MailToggleFlag);
+            self.bind(Some(focus), Char('m'), M::NONE, Action::OpenFolderPicker);
+            self.bind(
                 Some(focus),
                 Char('d'),
                 M::NONE,
                 Action::DownloadLatestAttachment,
             );
-            map.bind(
+            self.bind(
                 Some(focus),
                 Char('A'),
                 M::SHIFT,
                 Action::OpenOverlay(OverlayKind::Attachments),
             );
-            map.bind(Some(focus), Char('t'), M::NONE, Action::ToggleGroupThreads);
-            map.bind(Some(focus), Char('F'), M::SHIFT, Action::ToggleFocusedOnly);
-            map.bind(Some(focus), Char('U'), M::SHIFT, Action::ToggleUnreadFilter);
-            map.bind(Some(focus), Char('o'), M::NONE, Action::OpenActiveLink);
-            map.bind(
+            self.bind(Some(focus), Char('t'), M::NONE, Action::ToggleGroupThreads);
+            self.bind(Some(focus), Char('F'), M::SHIFT, Action::ToggleFocusedOnly);
+            self.bind(Some(focus), Char('U'), M::SHIFT, Action::ToggleUnreadFilter);
+            self.bind(Some(focus), Char('o'), M::NONE, Action::OpenActiveLink);
+            self.bind(
                 Some(focus),
                 Char('a'),
                 M::NONE,
                 Action::CalendarRsvp(EventRsvpAction::Accept),
             );
-            map.bind(
+            self.bind(
                 Some(focus),
                 Char('M'),
                 M::SHIFT,
                 Action::CalendarRsvp(EventRsvpAction::TentativelyAccept),
             );
-            map.bind(
+            self.bind(
                 Some(focus),
                 Char('x'),
                 M::NONE,
                 Action::CalendarRsvp(EventRsvpAction::Decline),
             );
-            map.bind(Some(focus), Char('n'), M::NONE, Action::ContextNew);
+            self.bind(Some(focus), Char('n'), M::NONE, Action::ContextNew);
         }
+    }
+
+    fn bind_nav_and_reader_keys(&mut self) {
+        use KeyCode::*;
+        use KeyModifiers as M;
 
         // Nav also allows 'n' for New List / New Event, 'c' for Compose
-        map.bind(Some(Focus::Nav), Char('n'), M::NONE, Action::ContextNew);
-        map.bind(
+        self.bind(Some(Focus::Nav), Char('n'), M::NONE, Action::ContextNew);
+        self.bind(
             Some(Focus::Nav),
             Char('c'),
             M::NONE,
             Action::OpenMailCompose,
         );
-        map.bind(
+        self.bind(
             Some(Focus::Nav),
             Char('C'),
             M::SHIFT,
             Action::StartNewMailCompose,
         );
         // Folder tree: ←/h collapse (or jump to parent), →/l expand (or open), Space toggles
-        map.bind(
+        self.bind(
             Some(Focus::Nav),
             Char('l'),
             M::NONE,
             Action::NavExpandFolder,
         );
-        map.bind(Some(Focus::Nav), Right, M::NONE, Action::NavExpandFolder);
-        map.bind(
+        self.bind(Some(Focus::Nav), Right, M::NONE, Action::NavExpandFolder);
+        self.bind(
             Some(Focus::Nav),
             Char('h'),
             M::NONE,
             Action::NavCollapseFolder,
         );
-        map.bind(Some(Focus::Nav), Left, M::NONE, Action::NavCollapseFolder);
-        map.bind(
+        self.bind(Some(Focus::Nav), Left, M::NONE, Action::NavCollapseFolder);
+        self.bind(
             Some(Focus::Nav),
             Char(' '),
             M::NONE,
@@ -256,79 +278,84 @@ impl Keymap {
         );
 
         // Reader: expand / collapse older thread messages and quoted history
-        map.bind(
+        self.bind(
             Some(Focus::Reader),
             Char('E'),
             M::SHIFT,
             Action::ToggleThreadMessages,
         );
-        map.bind(
+        self.bind(
             Some(Focus::Reader),
             Char('q'),
             M::NONE,
             Action::ToggleQuotedHistory,
         );
+    }
+
+    fn bind_global_keys(&mut self) {
+        use KeyCode::*;
+        use KeyModifiers as M;
+
+        let any = None;
 
         // --- Global shortcuts ---
-        map.bind(any, Char('c'), M::CONTROL, Action::Quit);
-        map.bind(any, Char('q'), M::CONTROL, Action::QuitConfirm);
-        map.bind(any, Esc, M::NONE, Action::CloseOverlay);
-        map.bind(any, Tab, M::NONE, Action::NextFocus);
-        map.bind(any, BackTab, M::SHIFT, Action::PrevFocus);
-        map.bind(any, Enter, M::NONE, Action::Activate);
-        map.bind(any, Char('k'), M::NONE, Action::MoveUp);
-        map.bind(any, Char('j'), M::NONE, Action::MoveDown);
-        map.bind(any, Up, M::NONE, Action::MoveUp);
-        map.bind(any, Down, M::NONE, Action::MoveDown);
-        map.bind(any, Home, M::NONE, Action::ScrollTop);
-        map.bind(any, End, M::NONE, Action::ScrollBottom);
-        map.bind(any, PageUp, M::NONE, Action::ScrollPageUp);
-        map.bind(any, PageDown, M::NONE, Action::ScrollPageDown);
-        map.bind(any, Char('d'), M::CONTROL, Action::ToggleDensity);
-        map.bind(any, Char('r'), M::CONTROL, Action::RefreshAll);
-        map.bind(any, F(5), M::NONE, Action::RefreshAll);
-        map.bind(any, Char('v'), M::NONE, Action::OpenImagePreview);
-        map.bind(any, Char('v'), M::ALT, Action::OpenImagePreview);
+        self.bind(any, Char('c'), M::CONTROL, Action::Quit);
+        self.bind(any, Char('q'), M::CONTROL, Action::QuitConfirm);
+        self.bind(any, Esc, M::NONE, Action::CloseOverlay);
+        self.bind(any, Tab, M::NONE, Action::NextFocus);
+        self.bind(any, BackTab, M::SHIFT, Action::PrevFocus);
+        self.bind(any, Enter, M::NONE, Action::Activate);
+        self.bind(any, Char('k'), M::NONE, Action::MoveUp);
+        self.bind(any, Char('j'), M::NONE, Action::MoveDown);
+        self.bind(any, Up, M::NONE, Action::MoveUp);
+        self.bind(any, Down, M::NONE, Action::MoveDown);
+        self.bind(any, Home, M::NONE, Action::ScrollTop);
+        self.bind(any, End, M::NONE, Action::ScrollBottom);
+        self.bind(any, PageUp, M::NONE, Action::ScrollPageUp);
+        self.bind(any, PageDown, M::NONE, Action::ScrollPageDown);
+        self.bind(any, Char('d'), M::CONTROL, Action::ToggleDensity);
+        self.bind(any, Char('r'), M::CONTROL, Action::RefreshAll);
+        self.bind(any, F(5), M::NONE, Action::RefreshAll);
+        self.bind(any, Char('v'), M::NONE, Action::OpenImagePreview);
+        self.bind(any, Char('v'), M::ALT, Action::OpenImagePreview);
 
         // Tabs global (`Alt+1..3` and `Ctrl+1..3`)
-        map.bind(any, Char('1'), M::ALT, Action::SelectNavTab(0));
-        map.bind(any, Char('2'), M::ALT, Action::SelectNavTab(1));
-        map.bind(any, Char('3'), M::ALT, Action::SelectNavTab(2));
-        map.bind(any, Char('1'), M::CONTROL, Action::SelectNavTab(0));
-        map.bind(any, Char('2'), M::CONTROL, Action::SelectNavTab(1));
-        map.bind(any, Char('3'), M::CONTROL, Action::SelectNavTab(2));
+        self.bind(any, Char('1'), M::ALT, Action::SelectNavTab(0));
+        self.bind(any, Char('2'), M::ALT, Action::SelectNavTab(1));
+        self.bind(any, Char('3'), M::ALT, Action::SelectNavTab(2));
+        self.bind(any, Char('1'), M::CONTROL, Action::SelectNavTab(0));
+        self.bind(any, Char('2'), M::CONTROL, Action::SelectNavTab(1));
+        self.bind(any, Char('3'), M::CONTROL, Action::SelectNavTab(2));
 
         // Overlays & View toggles
-        map.bind(
+        self.bind(
             any,
             Char('?'),
             M::NONE,
             Action::OpenOverlay(OverlayKind::Help),
         );
-        map.bind(any, Char('/'), M::NONE, Action::OpenSearch);
-        map.bind(any, Char('f'), M::CONTROL, Action::OpenSearch);
-        map.bind(
+        self.bind(any, Char('/'), M::NONE, Action::OpenSearch);
+        self.bind(any, Char('f'), M::CONTROL, Action::OpenSearch);
+        self.bind(
             any,
             Char('k'),
             M::CONTROL,
             Action::OpenOverlay(OverlayKind::CommandPalette),
         );
-        map.bind(
+        self.bind(
             any,
             Char(','),
             M::CONTROL,
             Action::OpenOverlay(OverlayKind::Settings),
         );
-        map.bind(
+        self.bind(
             any,
             Char('t'),
             M::CONTROL,
             Action::OpenOverlay(OverlayKind::ThemePicker),
         );
-        map.bind(any, Char('b'), M::CONTROL, Action::ToggleNavRail);
-        map.bind(any, Char('m'), M::ALT, Action::ToggleMouseCapture);
-
-        map
+        self.bind(any, Char('b'), M::CONTROL, Action::ToggleNavRail);
+        self.bind(any, Char('m'), M::ALT, Action::ToggleMouseCapture);
     }
 
     pub fn bind(

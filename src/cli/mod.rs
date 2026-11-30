@@ -48,11 +48,7 @@ use calendar::{
     cmd_calendar_list, cmd_event_create, cmd_event_delete, cmd_event_rsvp, cmd_event_show,
     cmd_update_event,
 };
-use mail::{
-    cmd_edit_draft, cmd_folders, cmd_mail_delete, cmd_mail_download, cmd_mail_forward,
-    cmd_mail_list, cmd_mail_mark, cmd_mail_move, cmd_mail_read, cmd_mail_reply, cmd_mail_search,
-    cmd_mail_send,
-};
+use mail::{dispatch_mail_read_command, dispatch_mail_write_command};
 use ops::{
     cmd_preview_local_file, cmd_preview_mail, cmd_sync, cmd_update, dispatch_daemon_command,
 };
@@ -103,7 +99,260 @@ async fn dispatch_command(
 ) -> Result<()> {
     match command {
         None => Box::pin(cmd_tui(cfg, persona, theme_override, no_nerd_fonts)).await,
-        Some(Command::Login {
+        Some(
+            cmd @ (Command::Folders { .. }
+            | Command::Mail { .. }
+            | Command::Read { .. }
+            | Command::Search { .. }
+            | Command::Download { .. }),
+        ) => Box::pin(dispatch_mail_read_command(cfg, cmd, theme_override)).await,
+        Some(
+            cmd @ (Command::Send { .. }
+            | Command::Reply { .. }
+            | Command::Forward { .. }
+            | Command::EditDraft { .. }
+            | Command::Mark { .. }
+            | Command::Move { .. }
+            | Command::Archive { .. }
+            | Command::Delete { .. }),
+        ) => Box::pin(dispatch_mail_write_command(cfg, cmd)).await,
+        Some(
+            cmd @ (Command::Calendar { .. }
+            | Command::Event { .. }
+            | Command::CreateEvent { .. }
+            | Command::UpdateEvent { .. }
+            | Command::Rsvp { .. }
+            | Command::DeleteEvent { .. }),
+        ) => Box::pin(dispatch_calendar_command(cfg, cmd)).await,
+        Some(
+            cmd @ (Command::Tasks { .. }
+            | Command::TaskLists { .. }
+            | Command::AddTask { .. }
+            | Command::Done { .. }
+            | Command::UpdateTask { .. }
+            | Command::DeleteTask { .. }
+            | Command::Contacts { .. }),
+        ) => Box::pin(dispatch_workspace_command(cfg, cmd)).await,
+        Some(cmd) => {
+            Box::pin(dispatch_account_ops_command(
+                cfg,
+                persona,
+                cmd,
+                theme_override,
+                no_nerd_fonts,
+            ))
+            .await
+        }
+    }
+}
+
+async fn dispatch_calendar_command(cfg: &AppConfig, command: Command) -> Result<()> {
+    match command {
+        Command::Calendar {
+            days,
+            from,
+            to,
+            limit,
+            offline,
+            cached,
+            json,
+            full,
+        } => {
+            Box::pin(cmd_calendar_list(
+                cfg,
+                from.as_deref(),
+                to.as_deref(),
+                days,
+                limit,
+                offline,
+                cached,
+                json,
+                !full,
+            ))
+            .await
+        }
+        Command::Event {
+            event_id,
+            offline,
+            cached,
+            json,
+            full,
+            compact: _,
+        } => Box::pin(cmd_event_show(cfg, &event_id, offline, cached, json, !full)).await,
+        Command::CreateEvent {
+            subject,
+            start,
+            end,
+            location,
+            attendee,
+            body,
+            online,
+            all_day,
+            time_zone,
+            json,
+        } => {
+            Box::pin(cmd_event_create(
+                cfg, &subject, &start, &end, attendee, location, body, online, all_day, time_zone,
+                json,
+            ))
+            .await
+        }
+        Command::UpdateEvent {
+            event_id,
+            subject,
+            start,
+            end,
+            json,
+        } => {
+            Box::pin(cmd_update_event(
+                cfg,
+                &event_id,
+                subject.as_deref(),
+                start.as_deref(),
+                end.as_deref(),
+                json,
+            ))
+            .await
+        }
+        Command::Rsvp {
+            event_id,
+            response,
+            comment,
+            json,
+        } => {
+            Box::pin(cmd_event_rsvp(
+                cfg,
+                &event_id,
+                &response,
+                comment.as_deref(),
+                json,
+            ))
+            .await
+        }
+        Command::DeleteEvent {
+            event_id,
+            yes,
+            json,
+        } => Box::pin(cmd_event_delete(cfg, &event_id, yes, json)).await,
+        _ => unreachable!("non-calendar command routed to dispatch_calendar_command"),
+    }
+}
+
+async fn dispatch_workspace_command(cfg: &AppConfig, command: Command) -> Result<()> {
+    match command {
+        Command::Tasks {
+            list,
+            all,
+            limit,
+            refresh,
+            offline,
+            cached,
+            json,
+        } => {
+            Box::pin(cmd_todo_tasks(
+                cfg, &list, all, limit, refresh, offline, cached, json,
+            ))
+            .await
+        }
+        Command::TaskLists {
+            refresh,
+            offline,
+            cached,
+            json,
+            limit,
+            cursor,
+        } => {
+            Box::pin(cmd_todo_lists(
+                cfg,
+                refresh,
+                offline,
+                cached,
+                json,
+                limit,
+                cursor.as_deref(),
+            ))
+            .await
+        }
+        Command::AddTask {
+            title,
+            list,
+            due,
+            importance,
+            notes,
+            json,
+        } => {
+            Box::pin(cmd_todo_add(
+                cfg,
+                &title,
+                &list,
+                due.as_deref(),
+                &importance,
+                notes,
+                json,
+            ))
+            .await
+        }
+        Command::Done {
+            task_id,
+            list,
+            undo,
+            json,
+        } => Box::pin(cmd_todo_done(cfg, &task_id, &list, !undo, json)).await,
+        Command::UpdateTask {
+            task_id,
+            list,
+            title,
+            due,
+            json,
+        } => {
+            Box::pin(cmd_update_task(
+                cfg,
+                &task_id,
+                &list,
+                title.as_deref(),
+                due.as_deref(),
+                json,
+            ))
+            .await
+        }
+        Command::DeleteTask {
+            task_id,
+            list,
+            yes,
+            json,
+        } => Box::pin(cmd_todo_delete(cfg, &task_id, &list, yes, json)).await,
+        Command::Contacts {
+            query,
+            limit,
+            refresh,
+            offline,
+            cached,
+            json,
+        } => {
+            Box::pin(cmd_contacts(
+                cfg,
+                query.as_deref(),
+                limit,
+                refresh,
+                offline,
+                cached,
+                json,
+            ))
+            .await
+        }
+        _ => unreachable!("non-workspace command routed to dispatch_workspace_command"),
+    }
+}
+
+async fn dispatch_account_ops_command(
+    cfg: &mut AppConfig,
+    persona: Persona,
+    command: Command,
+    theme_override: Option<String>,
+    no_nerd_fonts: bool,
+) -> Result<()> {
+    match command {
+        Command::Login {
             client_id,
             tenant_id,
             device_code,
@@ -112,13 +361,10 @@ async fn dispatch_command(
             token_file,
             port,
             json,
-        }) => {
+        } => {
             let resolved_access_token = match (access_token, token_file) {
                 (Some(tok), _) => Some(tok),
-                (None, Some(path)) => {
-                    let loaded = read_external_token_file(&path, cfg)?;
-                    Some(loaded.access_token)
-                }
+                (None, Some(path)) => Some(read_external_token_file(&path, cfg)?.access_token),
                 (None, None) => None,
             };
             Box::pin(cmd_login(
@@ -135,243 +381,17 @@ async fn dispatch_command(
             ))
             .await
         }
-        Some(Command::Logout { json }) => Box::pin(cmd_logout(cfg, json)).await,
-        Some(Command::Whoami { json }) => Box::pin(cmd_whoami(cfg, persona, json)).await,
-        Some(Command::Doctor { online, json }) => {
-            Box::pin(cmd_doctor(cfg, persona, online, json)).await
-        }
-        Some(Command::Folders {
-            refresh,
-            offline,
-            cached,
-            json,
-            limit,
-            cursor,
-        }) => {
-            Box::pin(cmd_folders(
-                cfg,
-                refresh,
-                offline,
-                cached,
-                json,
-                limit,
-                cursor.as_deref(),
-            ))
-            .await
-        }
-        Some(Command::Mail {
-            folder,
-            limit,
-            unread,
-            flagged,
-            focused,
-            refresh,
-            offline,
-            cached,
-            json,
-            full,
-            cursor,
-            compact: _,
-            print,
-            pager,
-        }) => {
-            Box::pin(cmd_mail_list(
-                cfg,
-                &folder,
-                limit,
-                unread,
-                flagged,
-                focused,
-                refresh,
-                offline,
-                cached,
-                json,
-                !full,
-                cursor.as_deref(),
-                print || pager,
-                pager,
-                theme_override.as_deref(),
-            ))
-            .await
-        }
-        Some(Command::Read {
-            message_id,
-            raw_html,
-            mark_read,
-            preview_images,
-            offline,
-            cached,
-            json,
-            full,
-            compact: _,
-            print,
-            pager,
-        }) => {
-            Box::pin(cmd_mail_read(
-                cfg,
-                &message_id,
-                raw_html,
-                mark_read,
-                preview_images,
-                offline,
-                cached,
-                json,
-                !full,
-                print || pager,
-                pager,
-                theme_override.as_deref(),
-            ))
-            .await
-        }
-        Some(Command::Send {
-            to,
-            cc,
-            bcc,
-            subject,
-            body,
-            attach,
-            inline,
-            importance,
-            json,
-        }) => {
-            Box::pin(cmd_mail_send(
-                cfg,
-                to,
-                cc,
-                bcc,
-                &subject,
-                body,
-                attach,
-                inline,
-                &importance,
-                json,
-            ))
-            .await
-        }
-        Some(Command::Reply {
-            message_id,
-            body_md,
-            all,
-            json,
-        }) => Box::pin(cmd_mail_reply(cfg, &message_id, &body_md, all, json)).await,
-        Some(Command::Forward {
-            message_id,
-            to,
-            comment_md,
-            json,
-        }) => {
-            Box::pin(cmd_mail_forward(
-                cfg,
-                &message_id,
-                to,
-                comment_md.as_deref().unwrap_or(""),
-                json,
-            ))
-            .await
-        }
-        Some(Command::EditDraft {
-            message_id,
-            subject,
-            body,
-            body_html,
-            json,
-        }) => {
-            Box::pin(cmd_edit_draft(
-                cfg,
-                &message_id,
-                subject.as_deref(),
-                body.as_deref(),
-                body_html.as_deref(),
-                json,
-            ))
-            .await
-        }
-        Some(Command::Mark {
-            message_id,
-            read,
-            unread,
-            flag,
-            unflag,
-            json,
-        }) => {
-            let is_read = if read {
-                Some(true)
-            } else if unread {
-                Some(false)
-            } else {
-                None
-            };
-            let flagged = if flag {
-                Some(true)
-            } else if unflag {
-                Some(false)
-            } else {
-                None
-            };
-            Box::pin(cmd_mail_mark(cfg, &message_id, is_read, flagged, json)).await
-        }
-        Some(Command::Move {
-            message_id,
-            dest_folder,
-            json,
-            full,
-        }) => Box::pin(cmd_mail_move(cfg, &message_id, &dest_folder, json, full)).await,
-        Some(Command::Archive {
-            message_id,
-            json,
-            full,
-        }) => Box::pin(cmd_mail_move(cfg, &message_id, "archive", json, full)).await,
-        Some(Command::Delete {
-            message_id,
-            yes,
-            json,
-        }) => Box::pin(cmd_mail_delete(cfg, &message_id, yes, json)).await,
-        Some(Command::Search {
-            query,
-            folder,
-            remote,
-            limit,
-            json,
-            full,
-            cursor,
-        }) => {
-            Box::pin(cmd_mail_search(
-                cfg,
-                &query,
-                folder.as_deref(),
-                remote,
-                limit,
-                json,
-                !full,
-                cursor.as_deref(),
-            ))
-            .await
-        }
-        Some(Command::Download {
-            message_id,
-            attachment,
-            dir,
-            offline,
-            json,
-        }) => {
-            Box::pin(cmd_mail_download(
-                cfg,
-                &message_id,
-                attachment.as_deref(),
-                dir.as_deref(),
-                offline,
-                json,
-            ))
-            .await
-        }
-        Some(Command::Preview {
+        Command::Logout { json } => Box::pin(cmd_logout(cfg, json)).await,
+        Command::Whoami { json } => Box::pin(cmd_whoami(cfg, persona, json)).await,
+        Command::Doctor { online, json } => Box::pin(cmd_doctor(cfg, persona, online, json)).await,
+        Command::Preview {
             message_id,
             attachment,
             offline,
             cols,
             rows,
             protocol,
-        }) => {
+        } => {
             Box::pin(cmd_preview_mail(
                 cfg,
                 &message_id,
@@ -383,215 +403,27 @@ async fn dispatch_command(
             ))
             .await
         }
-        Some(Command::PreviewFile {
+        Command::PreviewFile {
             image_path,
             cols,
             rows,
             protocol,
-        }) => cmd_preview_local_file(cfg, &image_path, cols, rows, protocol.as_deref()),
-        Some(Command::Calendar {
-            days,
-            from,
-            to,
-            limit,
-            offline,
-            cached,
-            json,
-            full,
-        }) => {
-            Box::pin(cmd_calendar_list(
-                cfg,
-                from.as_deref(),
-                to.as_deref(),
-                days,
-                limit,
-                offline,
-                cached,
-                json,
-                !full,
-            ))
-            .await
-        }
-        Some(Command::Event {
-            event_id,
-            offline,
-            cached,
-            json,
-            full,
-            compact: _,
-        }) => Box::pin(cmd_event_show(cfg, &event_id, offline, cached, json, !full)).await,
-        Some(Command::CreateEvent {
-            subject,
-            start,
-            end,
-            location,
-            attendee,
-            body,
-            online,
-            all_day,
-            time_zone,
-            json,
-        }) => {
-            Box::pin(cmd_event_create(
-                cfg, &subject, &start, &end, attendee, location, body, online, all_day, time_zone,
-                json,
-            ))
-            .await
-        }
-        Some(Command::UpdateEvent {
-            event_id,
-            subject,
-            start,
-            end,
-            json,
-        }) => {
-            Box::pin(cmd_update_event(
-                cfg,
-                &event_id,
-                subject.as_deref(),
-                start.as_deref(),
-                end.as_deref(),
-                json,
-            ))
-            .await
-        }
-        Some(Command::Rsvp {
-            event_id,
-            response,
-            comment,
-            json,
-        }) => {
-            Box::pin(cmd_event_rsvp(
-                cfg,
-                &event_id,
-                &response,
-                comment.as_deref(),
-                json,
-            ))
-            .await
-        }
-        Some(Command::DeleteEvent {
-            event_id,
-            yes,
-            json,
-        }) => Box::pin(cmd_event_delete(cfg, &event_id, yes, json)).await,
-        Some(Command::Tasks {
-            list,
-            all,
-            limit,
-            refresh,
-            offline,
-            cached,
-            json,
-        }) => {
-            Box::pin(cmd_todo_tasks(
-                cfg, &list, all, limit, refresh, offline, cached, json,
-            ))
-            .await
-        }
-        Some(Command::TaskLists {
-            refresh,
-            offline,
-            cached,
-            json,
-            limit,
-            cursor,
-        }) => {
-            Box::pin(cmd_todo_lists(
-                cfg,
-                refresh,
-                offline,
-                cached,
-                json,
-                limit,
-                cursor.as_deref(),
-            ))
-            .await
-        }
-        Some(Command::AddTask {
-            title,
-            list,
-            due,
-            importance,
-            notes,
-            json,
-        }) => {
-            Box::pin(cmd_todo_add(
-                cfg,
-                &title,
-                &list,
-                due.as_deref(),
-                &importance,
-                notes,
-                json,
-            ))
-            .await
-        }
-        Some(Command::Done {
-            task_id,
-            list,
-            undo,
-            json,
-        }) => Box::pin(cmd_todo_done(cfg, &task_id, &list, !undo, json)).await,
-        Some(Command::UpdateTask {
-            task_id,
-            list,
-            title,
-            due,
-            json,
-        }) => {
-            Box::pin(cmd_update_task(
-                cfg,
-                &task_id,
-                &list,
-                title.as_deref(),
-                due.as_deref(),
-                json,
-            ))
-            .await
-        }
-        Some(Command::DeleteTask {
-            task_id,
-            list,
-            yes,
-            json,
-        }) => Box::pin(cmd_todo_delete(cfg, &task_id, &list, yes, json)).await,
-        Some(Command::Contacts {
-            query,
-            limit,
-            refresh,
-            offline,
-            cached,
-            json,
-        }) => {
-            Box::pin(cmd_contacts(
-                cfg,
-                query.as_deref(),
-                limit,
-                refresh,
-                offline,
-                cached,
-                json,
-            ))
-            .await
-        }
-        Some(Command::Sync { days, limit, json }) => {
-            Box::pin(cmd_sync(cfg, days, limit, json)).await
-        }
-        Some(Command::Update {
+        } => cmd_preview_local_file(cfg, &image_path, cols, rows, protocol.as_deref()),
+        Command::Sync { days, limit, json } => Box::pin(cmd_sync(cfg, days, limit, json)).await,
+        Command::Update {
             check,
             force,
             repo,
             json,
-        }) => Box::pin(cmd_update(cfg, check, force, repo.as_deref(), json)).await,
-        Some(Command::Tui) => Box::pin(cmd_tui(cfg, persona, theme_override, no_nerd_fonts)).await,
-        Some(Command::Serve {
+        } => Box::pin(cmd_update(cfg, check, force, repo.as_deref(), json)).await,
+        Command::Tui => Box::pin(cmd_tui(cfg, persona, theme_override, no_nerd_fonts)).await,
+        Command::Serve {
             bind,
             port,
             api_key,
             allow_keyless,
             cors_origin,
-        }) => {
+        } => {
             let (_auth, graph, storage) = Box::pin(open_runtime(cfg, false)).await?;
             Box::pin(serve::run(
                 cfg.clone(),
@@ -607,14 +439,11 @@ async fn dispatch_command(
             ))
             .await
         }
-        Some(Command::Mcp) => {
+        Command::Mcp => {
             let (_auth, graph, storage) = Box::pin(open_runtime(cfg, false)).await?;
             Box::pin(crate::mcp::run(cfg.clone(), graph, storage)).await
         }
-        Some(Command::Daemon { command }) => Box::pin(dispatch_daemon_command(cfg, command)).await,
+        Command::Daemon { command } => Box::pin(dispatch_daemon_command(cfg, command)).await,
+        _ => unreachable!("non-account-ops command routed to dispatch_account_ops_command"),
     }
 }
-
-// ---------------------------------------------------------------------------
-// Daemon management
-// ---------------------------------------------------------------------------
