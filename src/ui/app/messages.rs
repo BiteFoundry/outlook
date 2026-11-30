@@ -287,7 +287,7 @@ impl AppState {
                                     self.mail_messages
                                         .insert(0, Self::mail_summary_from(&saved));
                                     if self.active_mail_id.is_none() {
-                                        self.active_mail_id = Some(saved.id.clone());
+                                        self.set_active_mail_id(Some(saved.id.clone()));
                                         ui.mail_list_scroll.selected_idx = Some(0);
                                     }
                                 }
@@ -405,7 +405,7 @@ impl AppState {
                     }
                     if moved_in_active_folder {
                         if self.active_mail_id.as_deref() == Some(old_id.as_str()) {
-                            self.active_mail_id = Some(moved_id.clone());
+                            self.set_active_mail_id(Some(moved_id.clone()));
                         }
                         if self.pinned_mail.as_ref().is_some_and(|p| p.id == old_id) {
                             self.pinned_mail = Some(moved.clone());
@@ -471,7 +471,7 @@ impl AppState {
                             self.mail_messages
                                 .sort_by(|a, b| b.received_at.cmp(&a.received_at));
                         }
-                        self.active_mail_id = Some(original_id);
+                        self.set_active_mail_id(Some(original_id));
                         self.sync_displayed_mail_details(ui.group_threads, false);
                         self.sync_mail_list_selection_to_active(ui);
                     }
@@ -503,7 +503,7 @@ impl AppState {
                     self.mail_messages
                         .sort_by(|a, b| b.received_at.cmp(&a.received_at));
                     if self.active_mail_id.is_none() {
-                        self.active_mail_id = Some(first_id);
+                        self.set_active_mail_id(Some(first_id));
                     }
                     self.sync_displayed_mail_details(ui.group_threads, false);
                     self.sync_mail_list_selection_to_active(ui);

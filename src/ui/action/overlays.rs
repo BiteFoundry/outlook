@@ -70,7 +70,7 @@ pub(super) fn try_dispatch(
                     }
                     app.cache_loaded_mail_detail(msg);
                 }
-                app.active_mail_id = Some(hit.id.clone());
+                app.set_active_mail_id(Some(hit.id.clone()));
                 app.sync_displayed_mail_details(ui.group_threads, false);
                 app.push_focus_to_sync();
                 if needs_hydrate {

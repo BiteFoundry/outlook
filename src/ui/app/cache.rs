@@ -63,10 +63,10 @@ impl AppState {
             self.mail_messages = msgs;
             self.clear_mail_detail_cache();
             if let Some(first_id) = self.mail_messages.first().map(|m| m.id.clone()) {
-                self.active_mail_id = Some(first_id.clone());
+                self.set_active_mail_id(Some(first_id.clone()));
                 self.load_mail_detail(&first_id, true);
             } else {
-                self.active_mail_id = None;
+                self.set_active_mail_id(None);
             }
         }
         let calendar_start = crate::sync::calendar_cache_window_start();

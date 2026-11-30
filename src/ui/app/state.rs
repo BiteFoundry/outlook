@@ -593,6 +593,8 @@ pub struct AppState {
     pub mail_detail_cache: HashMap<String, MailMessage>,
     pub(super) mail_detail_missing: HashSet<String>,
     pub active_mail_id: Option<String>,
+    /// Monotonic epoch bumped whenever `active_mail_id` changes via `set_active_mail_id`.
+    pub active_mail_epoch: u64,
     pub expanded_thread_ids: HashSet<String>,
     pub expanded_quoted_ids: HashSet<String>,
     /// Monotonic generation counter bumped whenever mail list/detail/thread/quote state changes.
@@ -680,6 +682,7 @@ impl AppState {
             mail_detail_cache: HashMap::new(),
             mail_detail_missing: HashSet::new(),
             active_mail_id: None,
+            active_mail_epoch: 0,
             expanded_thread_ids: HashSet::new(),
             expanded_quoted_ids: HashSet::new(),
             mail_data_gen: 0,
@@ -728,6 +731,14 @@ impl AppState {
             image_raw_bytes: 0,
             html_server: bitefoundry_html::NativeHtmlServer::new(),
             ui_tx,
+        }
+    }
+
+    #[inline]
+    pub fn set_active_mail_id(&mut self, id: Option<String>) {
+        if self.active_mail_id != id {
+            self.active_mail_id = id;
+            self.active_mail_epoch = self.active_mail_epoch.wrapping_add(1);
         }
     }
 

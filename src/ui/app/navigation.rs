@@ -264,12 +264,12 @@ impl AppState {
                 .get(first.primary_msg_idx)
                 .map(|m| m.id.clone())
             {
-                self.active_mail_id = Some(msg_id);
+                self.set_active_mail_id(Some(msg_id));
                 self.sync_displayed_mail_details(ui.group_threads, true);
             }
         } else {
             ui.mail_list_scroll.selected_idx = None;
-            self.active_mail_id = None;
+            self.set_active_mail_id(None);
             self.clear_mail_detail_cache();
         }
     }
@@ -278,7 +278,7 @@ impl AppState {
         let rows = self.visible_mail_rows_cached(ui);
         if rows.is_empty() {
             ui.mail_list_scroll.selected_idx = None;
-            self.active_mail_id = None;
+            self.set_active_mail_id(None);
             self.clear_mail_detail_cache();
             return;
         }
@@ -295,7 +295,7 @@ impl AppState {
                 self.pinned_mail = None;
                 self.bump_mail_gen();
             }
-            self.active_mail_id = Some(msg_id);
+            self.set_active_mail_id(Some(msg_id));
             self.sync_displayed_mail_details(ui.group_threads, true);
             self.queue_adjacent_mail_prefetch(&rows, clamped);
             self.push_focus_to_sync();
@@ -329,7 +329,7 @@ impl AppState {
         let rows = self.visible_mail_rows_cached(ui);
         if rows.is_empty() {
             ui.mail_list_scroll.selected_idx = None;
-            self.active_mail_id = None;
+            self.set_active_mail_id(None);
             self.clear_mail_detail_cache();
         } else {
             let next_idx = prev_sel.min(rows.len() - 1);
