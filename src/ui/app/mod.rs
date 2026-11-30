@@ -13,7 +13,7 @@ mod state;
 mod tests;
 
 pub use state::{
-    AppState, CalendarRangeFilter, Focus, MailListRow, NarrowPane, PendingPixelGraphic,
-    ScrollState, UiMsg, UiState,
+    AppState, CalendarRangeFilter, Focus, MailListRow, NarrowPane, OutlookDragPayload,
+    OutlookDropTarget, PendingPixelGraphic, ScrollState, UiMsg, UiState,
 };
 pub(crate) use state::{MailNavRowsCache, MailNavRowsKey};

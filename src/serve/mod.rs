@@ -298,7 +298,7 @@ pub(super) fn anyhow_api_error(err: anyhow::Error) -> ApiError {
     let msg = format!("{err:#}");
     match cli::error_code(&err) {
         "not_found" => ApiError::not_found(msg),
-        "auth_required" | "token_expired" => ApiError::unauthorized(msg),
+        "not_authenticated" | "token_expired" => ApiError::unauthorized(msg),
         "forbidden" => ApiError::forbidden(msg),
         _ => ApiError::internal(msg),
     }

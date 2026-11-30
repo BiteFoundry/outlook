@@ -1345,13 +1345,13 @@ fn error_code_classifies_documented_failures() {
     );
     assert_eq!(
         error_code(&anyhow::anyhow!("Sign-in required. Run `outlook login`.")),
-        "auth_required"
+        "not_authenticated"
     );
     assert_eq!(
         error_code(&anyhow::anyhow!(
             "Graph API error (GET https://graph.microsoft.com/v1.0/me/messages): 401 Unauthorized [InvalidAuthenticationToken]"
         )),
-        "auth_required"
+        "not_authenticated"
     );
     assert_eq!(
         error_code(&error_with_info(
@@ -1576,4 +1576,52 @@ fn ansi_print_mail_read_and_list_respects_all_color_tiers_and_no_color_zero_esc(
     );
     assert!(!list_nc.as_bytes().contains(&0x1b));
     assert!(list_nc.contains("Wave S2 Release Notes"));
+}
+
+#[tokio::test]
+async fn non_tty_or_json_never_auto_launches_browser_login_and_returns_not_authenticated() {
+    use super::account::{can_auto_launch_browser_login, cmd_login, cmd_tui};
+    use crate::auth::LoginOptions;
+
+    assert!(can_auto_launch_browser_login(true, true, false));
+    assert!(!can_auto_launch_browser_login(false, true, false));
+    assert!(!can_auto_launch_browser_login(true, false, false));
+    assert!(!can_auto_launch_browser_login(false, false, false));
+    assert!(!can_auto_launch_browser_login(true, true, true));
+
+    let _lock = crate::config::TEST_ENV_LOCK.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let dir_str = dir.path().to_string_lossy().to_string();
+    let _env = crate::config::EnvVarGuard::set(&[
+        ("OUTLOOK_CONFIG_DIR", Some(&dir_str)),
+        ("OUTLOOK_DATA_DIR", Some(&dir_str)),
+        ("OUTLOOK_DISABLE_KEYRING", Some("1")),
+        ("OUTLOOK_SHARE_M365_AUTH", Some("0")),
+        ("OUTLOOK_ACCESS_TOKEN", None),
+        ("OUTLOOK_TOKEN_FILE", None),
+        ("OUTLOOK_CLIENT_SECRET", None),
+        ("AZURE_CLIENT_SECRET", None),
+    ]);
+
+    let mut cfg = AppConfig {
+        share_m365_auth: false,
+        ..AppConfig::default()
+    };
+
+    // `login --json` with no non-interactive credentials fails fast with `not_authenticated`
+    let login_err = cmd_login(&mut cfg, LoginOptions::default(), true)
+        .await
+        .expect_err("expected login --json without credentials to fail fast");
+    assert_eq!(error_code(&login_err), "not_authenticated");
+
+    // In test runner (non-TTY), `cmd_tui` without auth fails fast with `not_authenticated`
+    // instead of launching a browser login flow.
+    if !std::io::IsTerminal::is_terminal(&std::io::stdin())
+        || !std::io::IsTerminal::is_terminal(&std::io::stdout())
+    {
+        let tui_err = cmd_tui(&mut cfg, Persona::Outlook, None, false)
+            .await
+            .expect_err("expected cmd_tui in non-TTY without auth to fail fast");
+        assert_eq!(error_code(&tui_err), "not_authenticated");
+    }
 }

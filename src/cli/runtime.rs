@@ -69,7 +69,7 @@ pub(crate) fn error_code(err: &anyhow::Error) -> &'static str {
             .to_ascii_lowercase()
             .contains("401 unauthorized")
     {
-        return "auth_required";
+        return "not_authenticated";
     }
     if msg.starts_with("Token expired ") {
         return "token_expired";

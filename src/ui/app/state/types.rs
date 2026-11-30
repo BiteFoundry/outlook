@@ -129,6 +129,19 @@ pub const MAX_RAW_IMAGE_CACHE_BYTES: usize = 16 * 1024 * 1024;
 pub(in crate::ui::app) const INITIAL_MAIL_HISTORY_LIMIT: usize = 500;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutlookDragPayload {
+    pub message_ids: Vec<String>,
+    pub label: String,
+    pub source_folder_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutlookDropTarget {
+    pub folder_id: String,
+    pub folder_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingPixelGraphic {
     pub cache_key: String,
     pub rect: Rect,

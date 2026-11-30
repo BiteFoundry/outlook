@@ -1,15 +1,19 @@
 //! Mouse scroll, hover tracking, pane divider drag, scrollbar drag, and text selection drag.
 
-use bitefoundry_tui_mouse::{encode_osc52_auto, extract_selection_text, ScrollbarGeom};
+use bitefoundry_tui_mouse::{
+    encode_osc52_auto, extract_selection_text, DragDropOutcome, DragStep, DropFeedback,
+    DropPosition, ScrollbarGeom,
+};
 use ratatui::layout::{Position, Rect};
 
 use crate::config::DensityMode;
-use crate::ui::app::{AppState, Focus, UiState};
+use crate::ui::app::{AppState, Focus, OutlookDropTarget, UiState};
 use crate::ui::hitmap::{DividerId, HitTarget, ScrollbarId};
-use crate::ui::nav_pane::{TAB_CALENDAR, TAB_TASKS};
+use crate::ui::nav_pane::{build_nav_rows_cached, NavRow, TAB_CALENDAR, TAB_MAIL, TAB_TASKS};
 use crate::ui::overlays::Overlay;
 
 use super::super::navigation::{move_selection, scroll_reader};
+use super::super::{dispatch, Action};
 
 pub(super) fn handle_mouse_scroll(
     app: &mut AppState,
@@ -50,6 +54,7 @@ pub(in crate::ui::action) fn toggle_mouse_capture(ui: &mut UiState) {
     ui.drag_selection.clear();
     ui.divider_drag.cancel();
     ui.scrollbar_drag.cancel();
+    ui.item_drag.cancel();
     ui.last_frame_buf = None;
     ui.theme_picker_hover = None;
     ui.mouse_capture_sync_needed = true;
@@ -129,11 +134,33 @@ pub(in crate::ui::action) fn handle_drag(
         return false;
     }
 
-    // 3. Universal buffer drag text selection
+    // 3. Item drag-and-drop (Mail list item -> sidebar mail folder)
+    if ui.item_drag.is_engaged() {
+        let pos = Position::new(column, row);
+        return match ui.item_drag.on_drag(pos) {
+            step @ (DragStep::Activated | DragStep::Moved) => {
+                if step == DragStep::Activated {
+                    ui.clicks.reset();
+                    ui.last_click_target = None;
+                }
+                let feedback = resolve_mail_drop_feedback(column, row, app, ui);
+                ui.item_drag.set_feedback(feedback);
+                true
+            }
+            DragStep::StillPending | DragStep::NotEngaged => false,
+        };
+    }
+
+    // 4. Universal buffer drag text selection
     ui.drag_selection.on_drag(Position::new(column, row))
 }
 
-pub(in crate::ui::action) fn handle_up(column: u16, row: u16, ui: &mut UiState) -> bool {
+pub(in crate::ui::action) fn handle_up(
+    column: u16,
+    row: u16,
+    app: &mut AppState,
+    ui: &mut UiState,
+) -> bool {
     // 1. Complete pane divider drag
     if let Some(div_id) = ui.divider_drag.active_id() {
         if let Some(final_w) = ui.divider_drag.end() {
@@ -150,7 +177,34 @@ pub(in crate::ui::action) fn handle_up(column: u16, row: u16, ui: &mut UiState) 
         return true;
     }
 
-    // 3. Complete universal drag text selection -> clipboard + OSC 52 + toast
+    // 3. Complete item drag-and-drop (Mail list item -> sidebar mail folder)
+    if ui.item_drag.is_engaged() {
+        let pos = Position::new(column, row);
+        if ui.item_drag.is_active() {
+            let feedback = resolve_mail_drop_feedback(column, row, app, ui);
+            ui.item_drag.set_feedback(feedback);
+        }
+        let outcome = ui.item_drag.on_up(pos);
+        ui.last_frame_buf = None;
+        if let DragDropOutcome::Dropped {
+            payload,
+            target: DropPosition::Into(target),
+        } = outcome
+        {
+            let _ = dispatch(
+                Action::MoveMailToFolder {
+                    message_ids: payload.message_ids,
+                    destination_folder_id: target.folder_id,
+                    destination_name: target.folder_name,
+                },
+                app,
+                ui,
+            );
+        }
+        return true;
+    }
+
+    // 4. Complete universal drag text selection -> clipboard + OSC 52 + toast
     if let Some((pane, anchor, cursor)) = ui.drag_selection.on_up(Position::new(column, row)) {
         if let Some(buf) = ui.last_frame_buf.as_ref() {
             let text = extract_selection_text(buf, pane, anchor, cursor);
@@ -169,6 +223,55 @@ pub(in crate::ui::action) fn handle_up(column: u16, row: u16, ui: &mut UiState) 
 
     ui.last_frame_buf = None;
     false
+}
+
+fn resolve_mail_drop_feedback(
+    column: u16,
+    row: u16,
+    app: &AppState,
+    ui: &UiState,
+) -> Option<DropFeedback<OutlookDropTarget>> {
+    if ui.active_nav_tab != TAB_MAIL || !ui.overlays.is_empty() {
+        return None;
+    }
+    let payload = ui.item_drag.active_payload()?;
+    let Some(HitTarget::NavRow(nav_idx)) = ui.hitmap.hit(row, column) else {
+        return None;
+    };
+    let rows = build_nav_rows_cached(app, ui);
+    let NavRow::MailFolder {
+        folder_id,
+        display_name,
+        is_virtual,
+        ..
+    } = rows.get(nav_idx)?
+    else {
+        return None;
+    };
+    let target_rect = ui.hitmap.region_of(HitTarget::NavRow(nav_idx))?;
+    let target = OutlookDropTarget {
+        folder_id: folder_id.clone(),
+        folder_name: display_name.clone(),
+    };
+    if *is_virtual {
+        Some(DropFeedback::invalid(
+            DropPosition::Into(target),
+            target_rect,
+            "Virtual folder",
+        ))
+    } else if folder_id.eq_ignore_ascii_case(&payload.source_folder_id) {
+        Some(DropFeedback::invalid(
+            DropPosition::Into(target),
+            target_rect,
+            "Already in folder",
+        ))
+    } else {
+        Some(DropFeedback::valid(
+            DropPosition::Into(target),
+            target_rect,
+            display_name.clone(),
+        ))
+    }
 }
 
 pub(super) fn active_list_area(ui: &UiState) -> Rect {

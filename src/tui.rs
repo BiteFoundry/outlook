@@ -12,9 +12,10 @@ use bitefoundry_media::pixel_layer::{mark_always_update_rects, parse_pixel_key};
 use bitefoundry_tui_chrome::refresh_cell_px_paused;
 use bitefoundry_tui_chrome::{
     earliest_deadline, event_invalidates_hitmap as chrome_event_invalidates_hitmap,
-    install_panic_hook, next_loop_deadline, register_panic_cleanup, run_with_suspended_tui,
-    EventReader, FramePacer, PasteBurstDetector, TermEventBacklog, TerminalGuard, TerminalOptions,
-    BATCH_EVENT_CAP, BATCH_TIME_CAP, WHICH_KEY_TIMEOUT,
+    install_panic_hook, next_loop_deadline, open_resilient_terminal, register_panic_cleanup,
+    run_with_suspended_tui, EventReader, FramePacer, PasteBurstDetector, SafeCursorBackend,
+    TermEventBacklog, TerminalGuard, TerminalOptions, BATCH_EVENT_CAP, BATCH_TIME_CAP,
+    WHICH_KEY_TIMEOUT,
 };
 use ratatui::backend::CrosstermBackend;
 #[cfg(test)]
@@ -55,7 +56,7 @@ use crate::ui::{action, action::Action};
 
 const SPINNER_TICK_INTERVAL: Duration = Duration::from_millis(120);
 
-type TuiTerminal = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
+type TuiTerminal = Terminal<SafeCursorBackend<CrosstermBackend<BufWriter<Stdout>>>>;
 
 #[cfg(windows)]
 const VT_ENABLE_FOCUS: &str = "\x1b[?1004h";
@@ -87,8 +88,7 @@ fn enter_tui_terminal(
         let _ = stdout.flush();
     }
 
-    let backend = CrosstermBackend::new(BufWriter::with_capacity(64 * 1024, io::stdout()));
-    let mut terminal = Terminal::new(backend)?;
+    let mut terminal = open_resilient_terminal(BufWriter::with_capacity(64 * 1024, io::stdout()))?;
     terminal.hide_cursor()?;
     terminal.clear()?;
 

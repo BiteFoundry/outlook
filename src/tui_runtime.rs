@@ -208,6 +208,7 @@ pub(super) fn handle_terminal_event(
             MouseEventKind::Drag(_) => {
                 let active = ui.divider_drag.is_dragging()
                     || ui.scrollbar_drag.is_dragging()
+                    || ui.item_drag.is_engaged()
                     || ui.drag_selection.is_pending()
                     || ui.drag_selection.is_active();
                 if active {
@@ -382,7 +383,7 @@ pub(super) fn clear_active_pixels(
 ) {
     let clear_plan = pixel_tracker.plan_transition(&[], (ui.term_width, ui.term_height));
     let _ = erase_pixel_plan(
-        terminal.backend_mut(),
+        terminal.backend_mut().inner_mut(),
         &clear_plan,
         (ui.term_width, ui.term_height),
     );
@@ -430,7 +431,7 @@ pub(super) fn draw_frame(
     let plan = pixel_tracker.plan_transition(&desired, term_size);
 
     let (committed, pixels_touched) = if plan.erase_and_redraw {
-        let erased = erase_pixel_plan(terminal.backend_mut(), &plan, term_size)?;
+        let erased = erase_pixel_plan(terminal.backend_mut().inner_mut(), &plan, term_size)?;
         ui.active_pixel_graphics.clear();
         let redraw_size = terminal.size()?;
         if is_safe_terminal_area(Rect::new(0, 0, redraw_size.width, redraw_size.height)) {
@@ -447,21 +448,25 @@ pub(super) fn draw_frame(
                 })?;
             }
         }
-        let committed =
-            emit_pixel_payloads(terminal.backend_mut(), &desired, &plan, |idx, graphic| {
+        let committed = emit_pixel_payloads(
+            terminal.backend_mut().inner_mut(),
+            &desired,
+            &plan,
+            |idx, graphic| {
                 resolve_pixel_payload(
                     graphic,
                     prebuilt_payloads.get_mut(idx).and_then(Option::take),
                     app,
                 )
-            })?;
+            },
+        )?;
         let emitted = plan.emit_desired && !committed.is_empty();
         pixel_tracker.commit_with_plan(committed.clone(), term_size, &plan);
         (committed, erased || emitted)
     } else {
         let outcome = reconcile_and_emit_pixels(
             pixel_tracker,
-            terminal.backend_mut(),
+            terminal.backend_mut().inner_mut(),
             &desired,
             term_size,
             |_, _| Ok(()),
@@ -490,7 +495,7 @@ pub(super) fn draw_frame(
         }
     }
 
-    terminal.backend_mut().flush()?;
+    terminal.backend_mut().inner_mut().flush()?;
     sync_guard.finish()?;
     Ok(())
 }

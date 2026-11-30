@@ -149,6 +149,7 @@ pub(super) fn try_dispatch(
 
         // Tabs & navigation
         Action::SelectNavTab(tab) => {
+            ui.item_drag.cancel();
             ui.show_nav_rail = true;
             if ui.active_nav_tab == TAB_MAIL && tab != TAB_MAIL {
                 retain_latest_reader_layout();

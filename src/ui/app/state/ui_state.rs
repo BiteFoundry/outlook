@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use bitefoundry_theme::ThemePickerLayout;
 use bitefoundry_tui_chrome::{IconSet, LeaderState};
 use bitefoundry_tui_mouse::{
-    ClickTracker, DragSelectionState, HoverState, PaneDividerDrag, ScrollbarDrag,
+    ClickTracker, DragDropState, DragSelectionState, HoverState, PaneDividerDrag, ScrollbarDrag,
 };
 use chrono::{Local, NaiveDate};
 use ratatui::buffer::Buffer;
@@ -21,7 +21,10 @@ use crate::ui::overlays::{Overlay, OverlayKind};
 use crate::ui::theme::Theme;
 use crate::ui::toast::{TaskBoard, ToastQueue};
 
-use super::types::{CalendarRangeFilter, Focus, NarrowPane, PendingPixelGraphic, ScrollState};
+use super::types::{
+    CalendarRangeFilter, Focus, NarrowPane, OutlookDragPayload, OutlookDropTarget,
+    PendingPixelGraphic, ScrollState,
+};
 
 pub struct UiState {
     pub focus: Focus,
@@ -76,6 +79,7 @@ pub struct UiState {
     pub drag_selection: DragSelectionState,
     pub divider_drag: PaneDividerDrag<DividerId>,
     pub scrollbar_drag: ScrollbarDrag<ScrollbarId>,
+    pub item_drag: DragDropState<OutlookDragPayload, OutlookDropTarget>,
     pub hover: HoverState,
     pub last_frame_buf: Option<Buffer>,
     pub osc52_pending: Option<String>,
@@ -149,6 +153,7 @@ impl UiState {
             drag_selection: DragSelectionState::default(),
             divider_drag: PaneDividerDrag::new(),
             scrollbar_drag: ScrollbarDrag::new(),
+            item_drag: DragDropState::new(),
             hover: HoverState::new(),
             last_frame_buf: None,
             osc52_pending: None,
@@ -244,6 +249,8 @@ impl UiState {
         self.leader = None;
         self.clicks.reset();
         self.last_click_target = None;
+        self.item_drag.cancel();
+        self.drag_selection.clear();
         self.overlays.push(overlay);
     }
 
