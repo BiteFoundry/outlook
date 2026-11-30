@@ -3,7 +3,6 @@
 //! RSVP banner, and viewport-driven Halfblock inline thumbnails clickable for HD Sixel preview).
 
 use std::cell::RefCell;
-use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -11,6 +10,8 @@ use std::sync::Arc;
 use bitefoundry_html::layout::{
     render_wrapped_table, wrap_styled_spans, TableAlign, TableBorder, TableSpec, WrapPrefix,
 };
+pub use bitefoundry_tui_chrome::DualHasher;
+use bitefoundry_tui_chrome::{FrameLruCache, SegmentedLineStream, SmallLru};
 use chrono::{DateTime, Local};
 use ratatui::{
     layout::Rect,
@@ -19,7 +20,7 @@ use ratatui::{
     widgets::{Block, Paragraph, Wrap},
     Frame,
 };
-use rustc_hash::{FxHashMap, FxHasher};
+use rustc_hash::{FxBuildHasher, FxHasher};
 use smallvec::{smallvec, SmallVec};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -40,48 +41,6 @@ use crate::{
 // ---------------------------------------------------------------------------
 // Shared DualHasher, LineSliceCache, and RenderedLine (reused across views)
 // ---------------------------------------------------------------------------
-
-pub struct DualHasher {
-    h1: DefaultHasher,
-    h2: u64,
-}
-
-impl DualHasher {
-    pub fn new(seed: u64) -> Self {
-        let mut h1 = DefaultHasher::new();
-        seed.hash(&mut h1);
-        Self {
-            h1,
-            h2: seed ^ 0x9e37_79b9_7f4a_7c15,
-        }
-    }
-
-    pub fn write_hash<T: Hash>(&mut self, val: &T) {
-        val.hash(&mut self.h1);
-        let mut sub = DefaultHasher::new();
-        val.hash(&mut sub);
-        let v = sub.finish();
-        self.h2 = self
-            .h2
-            .wrapping_mul(0x517c_c1b7_2722_0a95)
-            .wrapping_add(v ^ (v >> 31));
-    }
-
-    pub fn write_str(&mut self, s: &str) {
-        s.len().hash(&mut self.h1);
-        s.hash(&mut self.h1);
-        for b in s.as_bytes() {
-            self.h2 = self
-                .h2
-                .wrapping_mul(0x100_0000_01b3)
-                .wrapping_add(*b as u64);
-        }
-    }
-
-    pub fn finish(&self) -> (u64, u64) {
-        (self.h1.finish(), self.h2)
-    }
-}
 
 pub fn hash_theme_sig(h: &mut DualHasher, theme: &Theme) {
     h.write_hash(&theme.no_color);
@@ -137,37 +96,24 @@ impl RenderedLine {
 }
 
 type LineCacheKey = (u64, u64);
-type LineCacheEntry = (LineCacheKey, Arc<[RenderedLine]>);
 
 pub struct LineSliceCache {
-    entries: Vec<LineCacheEntry>,
-    capacity: usize,
+    inner: SmallLru<LineCacheKey, Arc<[RenderedLine]>>,
 }
 
 impl LineSliceCache {
     pub fn new(capacity: usize) -> Self {
         Self {
-            entries: Vec::with_capacity(capacity),
-            capacity: capacity.max(1),
+            inner: SmallLru::new(capacity),
         }
     }
 
     pub fn get(&mut self, sig: (u64, u64)) -> Option<Arc<[RenderedLine]>> {
-        let pos = self.entries.iter().position(|(k, _)| *k == sig)?;
-        if pos + 1 < self.entries.len() {
-            let entry = self.entries.remove(pos);
-            self.entries.push(entry);
-        }
-        self.entries.last().map(|(_, v)| Arc::clone(v))
+        self.inner.get_cloned(&sig)
     }
 
     pub fn insert(&mut self, sig: (u64, u64), val: Arc<[RenderedLine]>) {
-        if let Some(pos) = self.entries.iter().position(|(k, _)| *k == sig) {
-            self.entries.remove(pos);
-        } else if self.entries.len() >= self.capacity {
-            self.entries.remove(0);
-        }
-        self.entries.push((sig, val));
+        self.inner.insert(sig, val);
     }
 }
 
@@ -188,187 +134,58 @@ struct MailMsgRenderKey {
     flags: u8,
 }
 
-struct MailMsgRenderCache {
-    entries: FxHashMap<MailMsgRenderKey, (u64, u64, Arc<[RenderedLine]>)>,
-    frame_clock: u64,
-    access_seq: u64,
-}
+type MailMsgRenderCache = FrameLruCache<MailMsgRenderKey, Arc<[RenderedLine]>, FxBuildHasher>;
 
-impl MailMsgRenderCache {
-    fn new() -> Self {
-        Self {
-            entries: FxHashMap::default(),
-            frame_clock: 0,
-            access_seq: 0,
-        }
-    }
-
-    fn bump_frame(&mut self) -> u64 {
-        self.frame_clock = self.frame_clock.wrapping_add(1);
-        self.frame_clock
-    }
-
-    fn next_seq(&mut self) -> u64 {
-        self.access_seq = self.access_seq.wrapping_add(1);
-        self.access_seq
-    }
-
-    fn get(&mut self, key: &MailMsgRenderKey, frame: u64) -> Option<Arc<[RenderedLine]>> {
-        let seq = self.next_seq();
-        let entry = self.entries.get_mut(key)?;
-        entry.0 = frame;
-        entry.1 = seq;
-        Some(Arc::clone(&entry.2))
-    }
-
-    fn insert(&mut self, key: MailMsgRenderKey, frame: u64, val: Arc<[RenderedLine]>) {
-        let seq = self.next_seq();
-        self.entries.insert(key, (frame, seq, val));
-        if self.entries.len() > MAIL_MSG_RENDER_CACHE_MAX {
-            self.evict_half(frame);
-        }
-    }
-
-    fn evict_half(&mut self, current_frame: u64) {
-        let target_keep = MAIL_MSG_RENDER_CACHE_MAX / 2;
-        if self.entries.len() <= target_keep {
-            return;
-        }
-        let current_frame_count = self
-            .entries
-            .values()
-            .filter(|(f, _, _)| *f == current_frame)
-            .count();
-        let old_count = self.entries.len() - current_frame_count;
-        if old_count > 0
-            && current_frame_count > target_keep
-            && current_frame_count <= MAIL_MSG_RENDER_CACHE_MAX
-        {
-            self.entries.retain(|_, (f, _, _)| *f == current_frame);
-            return;
-        }
-
-        let mut seqs: Vec<u64> = self.entries.values().map(|(_, seq, _)| *seq).collect();
-        let pivot_idx = seqs.len().saturating_sub(target_keep);
-        let (_, pivot, _) = seqs.select_nth_unstable(pivot_idx);
-        let cutoff = *pivot;
-        self.entries.retain(|_, (_, seq, _)| *seq >= cutoff);
-    }
-
-    #[cfg(test)]
-    fn clear(&mut self) {
-        self.entries.clear();
-    }
-
-    #[cfg(test)]
-    fn len(&self) -> usize {
-        self.entries.len()
-    }
-}
-
-#[derive(Clone)]
-enum ReaderSegment {
-    Static(RenderedLine),
-    Message {
-        thread_pos: usize,
-        lines: Arc<[RenderedLine]>,
-    },
-}
-
-#[derive(Clone)]
-struct ReaderStream {
-    segments: Arc<[ReaderSegment]>,
-    /// Cumulative line counts per segment: `prefix_sums[i]` = total lines in `segments[0..=i]`.
-    prefix_sums: Arc<[usize]>,
-}
-
-impl ReaderStream {
-    #[inline]
-    fn total_lines(&self) -> usize {
-        self.prefix_sums.last().copied().unwrap_or(0)
-    }
-
-    /// Slices only the visible viewport `offset..(offset + height)` in O(log S) via
-    /// binary search (`partition_point`) over `prefix_sums` without cloning a flat `Vec`.
-    fn for_each_visible_line(
-        &self,
-        offset: usize,
-        height: usize,
-        mut f: impl FnMut(usize, &RenderedLine, Option<usize>),
-    ) {
-        let total = self.total_lines();
-        let end = offset.saturating_add(height).min(total);
-        if offset >= end {
-            return;
-        }
-        let mut seg_idx = self.prefix_sums.partition_point(|&cum| cum <= offset);
-        let mut global_idx = offset;
-        while global_idx < end && seg_idx < self.segments.len() {
-            let seg_start = if seg_idx == 0 {
-                0
-            } else {
-                self.prefix_sums[seg_idx - 1]
-            };
-            let local_start = global_idx.saturating_sub(seg_start);
-            match &self.segments[seg_idx] {
-                ReaderSegment::Static(line) => {
-                    if local_start == 0 {
-                        f(global_idx, line, None);
-                        global_idx += 1;
-                    }
-                }
-                ReaderSegment::Message { thread_pos, lines } => {
-                    let take = (end - global_idx).min(lines.len().saturating_sub(local_start));
-                    for line in &lines[local_start..local_start + take] {
-                        f(global_idx, line, Some(*thread_pos));
-                        global_idx += 1;
-                    }
-                }
-            }
-            seg_idx += 1;
-        }
-    }
-}
+type ReaderStream = SegmentedLineStream<RenderedLine, Option<usize>>;
 
 struct ReaderStreamCache {
-    entries: Vec<(LineCacheKey, ReaderStream)>,
-    capacity: usize,
+    inner: SmallLru<LineCacheKey, ReaderStream>,
+    latest: Option<(LineCacheKey, ReaderStream)>,
 }
 
 impl ReaderStreamCache {
     fn new(capacity: usize) -> Self {
         Self {
-            entries: Vec::with_capacity(capacity),
-            capacity: capacity.max(1),
+            inner: SmallLru::new(capacity),
+            latest: None,
         }
     }
 
     fn get(&mut self, sig: LineCacheKey) -> Option<ReaderStream> {
-        let pos = self.entries.iter().position(|(k, _)| *k == sig)?;
-        if pos + 1 < self.entries.len() {
-            let entry = self.entries.remove(pos);
-            self.entries.push(entry);
-        }
-        self.entries.last().map(|(_, v)| v.clone())
+        let hit = self.inner.get_cloned(&sig)?;
+        self.latest = Some((sig, hit.clone()));
+        Some(hit)
     }
 
     fn insert(&mut self, sig: LineCacheKey, val: ReaderStream) {
-        if let Some(pos) = self.entries.iter().position(|(k, _)| *k == sig) {
-            self.entries.remove(pos);
-        } else if self.entries.len() >= self.capacity {
-            self.entries.remove(0);
-        }
-        self.entries.push((sig, val));
+        self.latest = Some((sig, val.clone()));
+        self.inner.insert(sig, val);
     }
 
     fn retain_latest(&mut self) {
-        self.entries.drain(..self.entries.len().saturating_sub(1));
+        self.inner.clear();
+        if let Some((sig, val)) = self.latest.clone() {
+            self.inner.insert(sig, val);
+        }
+    }
+
+    #[cfg(test)]
+    fn clear(&mut self) {
+        self.inner.clear();
+        self.latest = None;
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.inner.len()
     }
 }
 
 thread_local! {
     static MAIL_READER_CACHE: RefCell<ReaderStreamCache> = RefCell::new(ReaderStreamCache::new(6));
-    static MAIL_MSG_RENDER_CACHE: RefCell<MailMsgRenderCache> = RefCell::new(MailMsgRenderCache::new());
+    static MAIL_MSG_RENDER_CACHE: RefCell<MailMsgRenderCache> = RefCell::new(
+        FrameLruCache::with_capacity_and_hasher(MAIL_MSG_RENDER_CACHE_MAX, FxBuildHasher),
+    );
     #[cfg(test)]
     static RENDERED_MAIL_MESSAGES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
@@ -405,25 +222,29 @@ fn render_scrolled_stream(
     let end = offset.saturating_add(height).min(total);
     let mut visible: Vec<Line<'static>> = Vec::with_capacity(end.saturating_sub(offset));
 
-    stream.for_each_visible_line(offset, height, |global_idx, r, thread_pos_opt| {
-        let row_idx = global_idx - offset;
-        let y = area.y.saturating_add(row_idx as u16);
-        visible.push(r.line.clone());
-        let remap = |t: HitTarget| match thread_pos_opt {
-            Some(pos) => remap_hit_target_thread_pos(t, pos),
-            None => t,
-        };
-        if let Some(t) = r.target {
-            hitmap.add_line(area.x, y, area.width, remap(t));
-        }
-        for &(col, w, t) in &r.inline_targets {
-            let x = area.x.saturating_add(col);
-            if x < area.right() {
-                let clipped_w = w.min(area.right().saturating_sub(x));
-                hitmap.add_line(x, y, clipped_w, remap(t));
+    stream.for_each_visible_line(
+        offset,
+        height,
+        |global_idx, _local_idx, &thread_pos_opt, r| {
+            let row_idx = global_idx - offset;
+            let y = area.y.saturating_add(row_idx as u16);
+            visible.push(r.line.clone());
+            let remap = |t: HitTarget| match thread_pos_opt {
+                Some(pos) => remap_hit_target_thread_pos(t, pos),
+                None => t,
+            };
+            if let Some(t) = r.target {
+                hitmap.add_line(area.x, y, area.width, remap(t));
             }
-        }
-    });
+            for &(col, w, t) in &r.inline_targets {
+                let x = area.x.saturating_add(col);
+                if x < area.right() {
+                    let clipped_w = w.min(area.right().saturating_sub(x));
+                    hitmap.add_line(x, y, clipped_w, remap(t));
+                }
+            }
+        },
+    );
 
     frame.render_widget(Paragraph::new(visible), area);
 }
@@ -1507,14 +1328,12 @@ fn build_reader_stream_cached(
     let latest = &thread_msgs[total - 1];
     let subject_lines = build_subject_header_lines(latest, total, theme, width);
 
-    let mut segments: Vec<ReaderSegment> = Vec::with_capacity(subject_lines.len() + total * 2);
-    let mut prefix_sums: Vec<usize> = Vec::with_capacity(subject_lines.len() + total * 2);
-    let mut cum_lines = 0usize;
+    let mut builder = bitefoundry_tui_chrome::SegmentedLineStreamBuilder::with_capacity(
+        subject_lines.len() + total * 2,
+    );
 
-    for line in subject_lines {
-        segments.push(ReaderSegment::Static(line));
-        cum_lines += 1;
-        prefix_sums.push(cum_lines);
+    if !subject_lines.is_empty() {
+        builder.push_segment(None, Arc::from(subject_lines));
     }
 
     let env_sig =
@@ -1535,11 +1354,13 @@ fn build_reader_stream_cached(
                 .map(|(_, blocks)| blocks);
 
             if t_pos > 0 {
-                segments.push(ReaderSegment::Static(RenderedLine::plain(Line::from(
-                    Span::styled(reader_hairline(width), theme.subtle_style()),
-                ))));
-                cum_lines += 1;
-                prefix_sums.push(cum_lines);
+                builder.push_line(
+                    None,
+                    RenderedLine::plain(Line::from(Span::styled(
+                        reader_hairline(width),
+                        theme.subtle_style(),
+                    ))),
+                );
             }
 
             let key = compute_mail_msg_render_key(
@@ -1557,7 +1378,7 @@ fn build_reader_stream_cached(
                 cached_blocks,
             );
 
-            let lines = if let Some(hit) = msg_cache.get(&key, frame) {
+            let lines = if let Some(hit) = msg_cache.get_cloned(&key, frame) {
                 hit
             } else {
                 #[cfg(test)]
@@ -1586,20 +1407,12 @@ fn build_reader_stream_cached(
             };
 
             if !lines.is_empty() {
-                cum_lines += lines.len();
-                segments.push(ReaderSegment::Message {
-                    thread_pos: t_pos,
-                    lines,
-                });
-                prefix_sums.push(cum_lines);
+                builder.push_segment(Some(t_pos), lines);
             }
         }
     });
 
-    ReaderStream {
-        segments: Arc::from(segments),
-        prefix_sums: Arc::from(prefix_sums),
-    }
+    builder.build()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3210,13 +3023,13 @@ mod tests {
         }
         ui.mail_read_scroll.offset = 33;
         let (before, _) = render_reader_text(&mut app, &mut ui);
-        let latest = MAIL_READER_CACHE.with(|cache| {
+        let latest_ptr = MAIL_READER_CACHE.with(|cache| {
             let cache = cache.borrow();
-            assert_eq!(cache.entries.len(), 6);
-            Arc::clone(&cache.entries.last().unwrap().1.segments)
+            assert_eq!(cache.len(), 6);
+            cache.latest.as_ref().unwrap().1.segments().as_ptr()
         });
         dispatch(Action::SelectNavTab(TAB_CALENDAR), &mut app, &mut ui);
-        MAIL_READER_CACHE.with(|cache| assert_eq!(cache.borrow().entries.len(), 1));
+        MAIL_READER_CACHE.with(|cache| assert_eq!(cache.borrow().len(), 1));
 
         dispatch(Action::SelectNavTab(TAB_MAIL), &mut app, &mut ui);
         let (after, _) = render_reader_text(&mut app, &mut ui);
@@ -3224,8 +3037,11 @@ mod tests {
         assert_eq!(before, after);
         MAIL_READER_CACHE.with(|cache| {
             let cache = cache.borrow();
-            assert_eq!(cache.entries.len(), 1);
-            assert!(Arc::ptr_eq(&cache.entries[0].1.segments, &latest));
+            assert_eq!(cache.len(), 1);
+            assert_eq!(
+                cache.latest.as_ref().unwrap().1.segments().as_ptr(),
+                latest_ptr
+            );
         });
     }
 
@@ -3599,7 +3415,7 @@ mod tests {
             overlays::Overlay,
         };
 
-        MAIL_READER_CACHE.with(|c| c.borrow_mut().entries.clear());
+        MAIL_READER_CACHE.with(|c| c.borrow_mut().clear());
         MAIL_MSG_RENDER_CACHE.with(|c| c.borrow_mut().clear());
         RENDERED_MAIL_MESSAGES.with(|c| c.set(0));
 
@@ -3681,7 +3497,8 @@ mod tests {
 
     #[test]
     fn msg_render_cache_bounded_lru_half_eviction() {
-        let mut cache = MailMsgRenderCache::new();
+        let mut cache =
+            FrameLruCache::with_capacity_and_hasher(MAIL_MSG_RENDER_CACHE_MAX, FxBuildHasher);
         let empty: Arc<[RenderedLine]> = Arc::from([]);
 
         // Insert MAIL_MSG_RENDER_CACHE_MAX + 1 entries across distinct frames.

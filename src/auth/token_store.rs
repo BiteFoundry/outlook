@@ -1,127 +1,39 @@
-use std::path::Path;
-use std::sync::atomic::Ordering;
+//! Token persistence backed by [`bitefoundry_auth::KeyringTokenStore`] and `0600` atomic files.
+
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+#[cfg(test)]
+use bitefoundry_auth::write_atomic_0600;
+use bitefoundry_auth::{KeyringStoreConfig, KeyringTokenStore, TokenStore};
 
-use crate::config::{credential_fallback_path, write_atomic_0600};
+use crate::config::credential_fallback_path;
 
-#[cfg(target_os = "linux")]
-use super::LINUX_KEYRING_TIMEOUT;
-#[cfg(target_os = "windows")]
-use super::WINDOWS_CRED_MAX_BYTES;
-use super::{is_truthy_env, StoredTokens, KEYRING_RUNTIME_FAILED, KEYRING_SERVICE, KEYRING_USER};
+use super::{StoredTokens, KEYRING_SERVICE};
+
+fn outlook_token_store() -> KeyringTokenStore<StoredTokens> {
+    let cfg = KeyringStoreConfig::new(KEYRING_SERVICE, credential_fallback_path())
+        .with_disable_keyring_env("OUTLOOK_DISABLE_KEYRING");
+    KeyringTokenStore::new(cfg)
+}
 
 pub(super) fn read_keyring_tokens(service: &str) -> Option<StoredTokens> {
-    #[cfg(target_os = "linux")]
-    {
-        let service_owned = service.to_string();
-        if let Some(Ok(secret_json)) = run_linux_keyring_op(move || {
-            let entry = keyring::Entry::new(&service_owned, KEYRING_USER)?;
-            entry.get_password()
-        }) {
-            if !secret_json.trim().is_empty() {
-                if let Ok(parsed) = serde_json::from_str::<StoredTokens>(&secret_json) {
-                    return Some(parsed);
-                }
-            }
-        }
-        None
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        if let Ok(entry) = keyring::Entry::new(service, KEYRING_USER) {
-            if let Ok(secret_json) = entry.get_password() {
-                if !secret_json.trim().is_empty() {
-                    if let Ok(parsed) = serde_json::from_str::<StoredTokens>(&secret_json) {
-                        return Some(parsed);
-                    }
-                }
-            }
-        }
-        None
-    }
+    let cfg = KeyringStoreConfig::new(service, PathBuf::new())
+        .with_disable_keyring_env("OUTLOOK_DISABLE_KEYRING");
+    KeyringTokenStore::new(cfg).load_keyring()
 }
 
 pub fn load_stored_tokens() -> Result<Option<StoredTokens>> {
-    let keyring_tok = if should_use_keyring() {
-        read_keyring_tokens(KEYRING_SERVICE)
-    } else {
-        None
-    };
-    let file_tok = load_tokens_from_path(&credential_fallback_path())?;
-    match (keyring_tok, file_tok) {
-        (Some(kr), Some(fl)) => {
-            if fl.expires_at > kr.expires_at {
-                Ok(Some(fl))
-            } else {
-                Ok(Some(kr))
-            }
-        }
-        (Some(kr), None) => Ok(Some(kr)),
-        (None, Some(fl)) => Ok(Some(fl)),
-        (None, None) => Ok(None),
-    }
+    outlook_token_store().load_preferring(|kr, fl| fl.expires_at > kr.expires_at)
 }
 
 pub fn save_stored_tokens(tokens: &StoredTokens) -> Result<()> {
-    let fallback = credential_fallback_path();
-    if !should_use_keyring() {
-        return save_tokens_to_path(tokens, &fallback);
-    }
-
-    let json = serde_json::to_string_pretty(tokens)?;
-    #[cfg(target_os = "linux")]
-    {
-        let json_for_keyring = json;
-        if let Some(Ok(())) = run_linux_keyring_op(move || {
-            let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)?;
-            entry.set_password(&json_for_keyring)
-        }) {
-            let _ = save_tokens_to_path(tokens, &fallback);
-            return Ok(());
-        }
-        save_tokens_to_path(tokens, &fallback)
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        #[cfg(target_os = "windows")]
-        if json.len() > WINDOWS_CRED_MAX_BYTES {
-            return save_tokens_to_path(tokens, &fallback);
-        }
-        match keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER) {
-            Ok(entry) => {
-                if entry.set_password(&json).is_ok() {
-                    let _ = save_tokens_to_path(tokens, &fallback);
-                    return Ok(());
-                }
-                let _ = entry.delete_credential();
-                save_tokens_to_path(tokens, &fallback)
-            }
-            Err(_) => save_tokens_to_path(tokens, &fallback),
-        }
-    }
+    let _ = outlook_token_store().save_mirrored(tokens)?;
+    Ok(())
 }
 
 pub fn delete_stored_tokens() -> Result<()> {
-    if should_use_keyring() {
-        #[cfg(target_os = "linux")]
-        {
-            let _ = run_linux_keyring_op(|| {
-                let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)?;
-                match entry.delete_credential() {
-                    Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-                    Err(e) => Err(e),
-                }
-            });
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER) {
-                let _ = entry.delete_credential();
-            }
-        }
-    }
-    delete_tokens_at_path(&credential_fallback_path())
+    outlook_token_store().clear()
 }
 
 pub(crate) fn load_tokens_from_path(path: &Path) -> Result<Option<StoredTokens>> {
@@ -138,17 +50,14 @@ pub(crate) fn load_tokens_from_path(path: &Path) -> Result<Option<StoredTokens>>
     Ok(Some(parsed))
 }
 
+#[cfg(test)]
 pub(crate) fn save_tokens_to_path(tokens: &StoredTokens, path: &Path) -> Result<()> {
     let json = serde_json::to_vec_pretty(tokens)?;
     write_atomic_0600(path, &json)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-    }
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn delete_tokens_at_path(path: &Path) -> Result<()> {
     if path.exists() {
         std::fs::remove_file(path)
@@ -157,11 +66,11 @@ pub(crate) fn delete_tokens_at_path(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn keyring_disabled() -> bool {
-    is_truthy_env(std::env::var("OUTLOOK_DISABLE_KEYRING").ok().as_deref())
+pub(super) fn should_use_keyring() -> bool {
+    outlook_token_store().should_use_keyring()
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(test)]
 pub(super) fn linux_secret_service_likely_available_with<F>(
     dbus_addr: Option<&str>,
     runtime_failed: bool,
@@ -197,60 +106,4 @@ where
     }
 
     false
-}
-
-#[cfg(target_os = "linux")]
-fn linux_secret_service_likely_available() -> bool {
-    let addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").ok();
-    linux_secret_service_likely_available_with(
-        addr.as_deref(),
-        KEYRING_RUNTIME_FAILED.load(Ordering::Relaxed),
-        |p| p.exists(),
-    )
-}
-
-pub(super) fn should_use_keyring() -> bool {
-    if keyring_disabled() || KEYRING_RUNTIME_FAILED.load(Ordering::Relaxed) {
-        return false;
-    }
-    #[cfg(target_os = "linux")]
-    {
-        if !linux_secret_service_likely_available() {
-            return false;
-        }
-    }
-    true
-}
-
-#[cfg(target_os = "linux")]
-fn run_linux_keyring_op<T, F>(op: F) -> Option<std::result::Result<T, keyring::Error>>
-where
-    T: Send + 'static,
-    F: FnOnce() -> std::result::Result<T, keyring::Error> + Send + 'static,
-{
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    if std::thread::Builder::new()
-        .name("outlook-keyring".to_string())
-        .spawn(move || {
-            let _ = tx.send(op());
-        })
-        .is_err()
-    {
-        KEYRING_RUNTIME_FAILED.store(true, Ordering::Relaxed);
-        return None;
-    }
-
-    match rx.recv_timeout(LINUX_KEYRING_TIMEOUT) {
-        Ok(Ok(val)) => Some(Ok(val)),
-        Ok(Err(err)) => {
-            if !matches!(err, keyring::Error::NoEntry) {
-                KEYRING_RUNTIME_FAILED.store(true, Ordering::Relaxed);
-            }
-            Some(Err(err))
-        }
-        Err(_) => {
-            KEYRING_RUNTIME_FAILED.store(true, Ordering::Relaxed);
-            None
-        }
-    }
 }

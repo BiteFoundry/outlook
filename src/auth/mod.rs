@@ -1,6 +1,7 @@
 //! OAuth 2.0 authentication (PKCE loopback, Device Code Flow, Client Secret / env token)
-//! + OS keyring (`keyring`) with file fallback (`credentials.json`) + automatic refresh
-//! + optional shared Microsoft 365 (`teams-cli`) session bootstrap.
+//! backed by [`bitefoundry_auth`]:
+//! - OS keyring with `0600` file fallback (`credentials.json`) + automatic refresh
+//! - optional shared Microsoft 365 (`teams-cli`) session bootstrap
 
 mod diagnostics;
 mod external;
@@ -12,23 +13,27 @@ mod token_store;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+use std::path::PathBuf;
 use std::{
-    path::PathBuf,
     sync::{atomic::AtomicBool, Arc},
     time::Duration,
 };
 
 use anyhow::{Context, Result};
+use bitefoundry_auth::{
+    ExternalTokenBroker, M365AppSpec, M365AuthManager, M365Tokens, MemoryTokenStore,
+};
 use serde::{Deserialize, Serialize};
 use tokio::sync::RwLock;
 
-use crate::config::{expand_tilde, AppConfig};
+use crate::config::{credential_fallback_path, AppConfig};
 
+pub use bitefoundry_auth::{compute_pkce_s256, INSUFFICIENT_PERMISSIONS_PREFIX};
 pub use diagnostics::{
     diagnose_access_token_scopes, explain_graph_permission_error, TokenScopeDiagnostics,
 };
 pub use external::read_external_token_file;
-pub use pkce::compute_pkce_s256;
 pub use token_store::{delete_stored_tokens, load_stored_tokens, save_stored_tokens};
 #[cfg(test)]
 use token_store::{delete_tokens_at_path, load_tokens_from_path, save_tokens_to_path};
@@ -69,25 +74,24 @@ fn is_scope_consent_error(message: &str) -> bool {
 
 const KEYRING_SERVICE: &str = "outlook-cli";
 const LEGACY_TEAMS_KEYRING_SERVICE: &str = "teams-cli";
-const KEYRING_USER: &str = "default";
 const LOGIN_CALLBACK_TIMEOUT_SECS: u64 = 300;
-#[cfg(target_os = "linux")]
-const LINUX_KEYRING_TIMEOUT: Duration = Duration::from_millis(800);
 
-/// Set when D-Bus Secret Service / keyring fails or times out so subsequent
-/// calls in the same process immediately fall back to `credentials.json`.
-static KEYRING_RUNTIME_FAILED: AtomicBool = AtomicBool::new(false);
 /// Emits the approaching-expiry warning for static external tokens at most once per process.
 static EXPIRY_SOON_WARNED: AtomicBool = AtomicBool::new(false);
-/// Emits the external refresh-command fallback warning at most once per process.
-static REFRESH_CMD_WARNED: AtomicBool = AtomicBool::new(false);
-const EXTERNAL_REFRESH_TIMEOUT: Duration = Duration::from_secs(60);
-const REFRESH_CMD_FAILURE_COOLDOWN: Duration = Duration::from_secs(15);
-#[cfg(target_os = "windows")]
-const WINDOWS_CRED_MAX_BYTES: usize = 2500;
 
-/// Canonical prefix emitted by `explain_graph_permission_error` for 403 Graph errors.
-pub const INSUFFICIENT_PERMISSIONS_PREFIX: &str = "Insufficient Graph permissions (403):";
+/// Builds the canonical [`M365AppSpec`] describing `outlook-cli` for `bitefoundry-auth`.
+pub fn outlook_m365_spec(config: &AppConfig) -> M365AppSpec {
+    M365AppSpec {
+        app_name: "Microsoft Outlook CLI".to_string(),
+        default_client_id: config.client_id.clone(),
+        default_tenant_id: config.tenant_id.clone(),
+        scopes: config.effective_scopes(),
+        keyring_service: KEYRING_SERVICE.to_string(),
+        fallback_path: credential_fallback_path(),
+        extra_ca_env: crate::http::EXTRA_CA_ENV.to_string(),
+        external_env_prefix: "OUTLOOK".to_string(),
+    }
+}
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StoredTokens {
@@ -127,6 +131,21 @@ impl StoredTokens {
         let now = chrono::Utc::now().timestamp();
         self.expires_at <= now + skew_secs
     }
+
+    pub(super) fn from_m365(tok: M365Tokens, auth_mode: &str) -> Self {
+        let claims = diagnostics::parse_jwt_claims(&tok.access_token).unwrap_or_default();
+        Self {
+            access_token: tok.access_token,
+            refresh_token: tok.refresh_token,
+            expires_at: tok.expires_at_unix,
+            client_id: tok.client_id,
+            tenant_id: tok.tenant_id,
+            user_id: claims.user_id,
+            user_display_name: claims.user_display_name,
+            user_email: claims.user_email.or(tok.account_hint),
+            auth_mode: auth_mode.to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -139,21 +158,15 @@ pub struct LoginOptions {
     pub port: Option<u16>,
 }
 
-#[derive(Clone, Default)]
-struct ExternalTokenCache {
-    env_token: Option<(String, StoredTokens)>,
-    file_token: Option<(PathBuf, Option<std::time::SystemTime>, u64, StoredTokens)>,
-    shared_file_token: Option<(PathBuf, Option<std::time::SystemTime>, u64, StoredTokens)>,
-}
-
 #[derive(Clone)]
 pub struct AuthManager {
     config: AppConfig,
+    m365: M365AuthManager,
     http: reqwest::Client,
+    external_broker: ExternalTokenBroker,
+    shared_broker: ExternalTokenBroker,
     tokens: Arc<RwLock<Option<StoredTokens>>>,
     refresh_mutex: Arc<tokio::sync::Mutex<()>>,
-    external_cache: Arc<std::sync::Mutex<Option<ExternalTokenCache>>>,
-    refresh_cmd_cooldown_until: Arc<std::sync::Mutex<Option<std::time::Instant>>>,
     ephemeral: bool,
     #[cfg(test)]
     token_path_override: Option<PathBuf>,
@@ -163,19 +176,22 @@ pub struct AuthManager {
 
 impl AuthManager {
     pub fn new(config: AppConfig) -> Result<Self> {
+        let external_broker = build_external_broker(&config);
         let loaded = if should_skip_keyring_on_init(&config) {
             None
         } else {
             load_stored_tokens()?
         };
+        let m365 = build_m365_manager(&config, external_broker.clone())?;
         let http = build_auth_http_client()?;
         Ok(Self {
             config,
+            m365,
             http,
+            external_broker,
+            shared_broker: build_shared_teams_broker(),
             tokens: Arc::new(RwLock::new(loaded)),
             refresh_mutex: Arc::new(tokio::sync::Mutex::new(())),
-            external_cache: Arc::new(std::sync::Mutex::new(None)),
-            refresh_cmd_cooldown_until: Arc::new(std::sync::Mutex::new(None)),
             ephemeral: false,
             #[cfg(test)]
             token_path_override: None,
@@ -185,14 +201,18 @@ impl AuthManager {
     }
 
     pub fn from_tokens(config: AppConfig, tokens: StoredTokens) -> Self {
+        let external_broker = build_external_broker(&config);
+        let m365 = build_m365_manager(&config, external_broker.clone())
+            .expect("ephemeral M365AuthManager initialization");
         let http = build_auth_http_client().unwrap_or_else(|_| fallback_http_client());
         Self {
             config,
+            m365,
             http,
+            external_broker,
+            shared_broker: build_shared_teams_broker(),
             tokens: Arc::new(RwLock::new(Some(tokens))),
             refresh_mutex: Arc::new(tokio::sync::Mutex::new(())),
-            external_cache: Arc::new(std::sync::Mutex::new(None)),
-            refresh_cmd_cooldown_until: Arc::new(std::sync::Mutex::new(None)),
             ephemeral: true,
             #[cfg(test)]
             token_path_override: None,
@@ -203,14 +223,18 @@ impl AuthManager {
 
     #[cfg(test)]
     pub(crate) fn empty_for_test(config: AppConfig) -> Self {
+        let external_broker = build_external_broker(&config);
+        let m365 = build_m365_manager(&config, external_broker.clone())
+            .expect("test M365AuthManager initialization");
         let http = build_auth_http_client().unwrap_or_else(|_| fallback_http_client());
         Self {
             config,
+            m365,
             http,
+            external_broker,
+            shared_broker: build_shared_teams_broker(),
             tokens: Arc::new(RwLock::new(None)),
             refresh_mutex: Arc::new(tokio::sync::Mutex::new(())),
-            external_cache: Arc::new(std::sync::Mutex::new(None)),
-            refresh_cmd_cooldown_until: Arc::new(std::sync::Mutex::new(None)),
             ephemeral: true,
             token_path_override: None,
             legacy_teams_dir_override: None,
@@ -335,8 +359,7 @@ impl AuthManager {
         if tok
             .refresh_token
             .as_deref()
-            .map(|s| !s.trim().is_empty())
-            .unwrap_or(false)
+            .is_some_and(|s| !s.trim().is_empty())
         {
             return true;
         }
@@ -385,7 +408,31 @@ impl AuthManager {
     }
 }
 
-/// Client used when [`build_auth_http_client`] fails: keeps the extra CAs if it can.
+fn build_external_broker(config: &AppConfig) -> ExternalTokenBroker {
+    let spec = outlook_m365_spec(config);
+    ExternalTokenBroker::new(spec.external_token_config())
+        .with_token_file_override(config.resolved_token_file())
+        .with_refresh_cmd_override(
+            (!config.token_refresh_cmd.trim().is_empty())
+                .then(|| config.token_refresh_cmd.trim().to_string()),
+        )
+}
+
+fn build_shared_teams_broker() -> ExternalTokenBroker {
+    ExternalTokenBroker::new(bitefoundry_auth::ExternalTokenConfig::from_prefix("TEAMS"))
+}
+
+fn build_m365_manager(
+    config: &AppConfig,
+    external_broker: ExternalTokenBroker,
+) -> Result<M365AuthManager> {
+    let spec = outlook_m365_spec(config);
+    let mem_store = Arc::new(MemoryTokenStore::<M365Tokens>::new());
+    Ok(M365AuthManager::with_store(spec, mem_store)?
+        .with_auth_base_url(&config.auth_base_url)
+        .with_external_broker(external_broker))
+}
+
 fn fallback_http_client() -> reqwest::Client {
     crate::http::client_builder()
         .and_then(|builder| builder.build().map_err(Into::into))
@@ -397,14 +444,6 @@ fn build_auth_http_client() -> Result<reqwest::Client> {
         .timeout(Duration::from_secs(30))
         .build()
         .context("Failed to initialize HTTP client")
-}
-
-fn is_truthy_env(val: Option<&str>) -> bool {
-    val.map(|v| {
-        let t = v.trim().to_ascii_lowercase();
-        matches!(t.as_str(), "1" | "true" | "yes")
-    })
-    .unwrap_or(false)
 }
 
 fn env_client_secret() -> Option<String> {
@@ -423,10 +462,6 @@ fn should_skip_keyring_on_init(config: &AppConfig) -> bool {
     external::env_access_token(config).is_some()
         || config.resolved_token_file().is_some()
         || !config.token_refresh_cmd.trim().is_empty()
-}
-
-fn expand_tilde_path(input: &str) -> PathBuf {
-    expand_tilde(input)
 }
 
 fn format_local_exp(ts: i64) -> String {

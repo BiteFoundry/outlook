@@ -7,6 +7,7 @@
 //! - `@`: contacts (`@alice` -> starts compose to Alice!)
 //! - `/`: hands off query to `SearchOverlay` on Enter
 
+use bitefoundry_tui_chrome::modals::fuzzy_matches;
 use ratatui::{
     layout::Rect,
     style::Style,
@@ -400,22 +401,6 @@ impl CommandPalette {
     pub fn select(&mut self, index: usize) {
         self.selected = index;
     }
-}
-
-fn fuzzy_matches(haystack: &str, needle: &str) -> bool {
-    let mut chars = needle.chars();
-    let Some(mut target) = chars.next() else {
-        return true;
-    };
-    for ch in haystack.chars() {
-        if ch == target {
-            match chars.next() {
-                Some(next) => target = next,
-                None => return true,
-            }
-        }
-    }
-    false
 }
 
 #[cfg(test)]

@@ -1202,7 +1202,7 @@ async fn test_accept_pkce_callback_ignores_stray_requests() {
     let addr = listener.local_addr().unwrap();
 
     let server_task =
-        tokio::spawn(async move { accept_pkce_callback(&listener, "expected-state-123").await });
+        tokio::spawn(async move { accept_pkce_callback(listener, "expected-state-123").await });
 
     let client = reqwest::Client::new();
     let stray1 = client

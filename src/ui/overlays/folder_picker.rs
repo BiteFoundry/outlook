@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use bitefoundry_tui_chrome::modals::fuzzy_matches;
 use ratatui::{
     layout::Rect,
     style::Style,
@@ -244,22 +245,6 @@ impl FolderPickerOverlay {
             hitmap.add_line(inner.x, y, inner.width, HitTarget::OverlayItem { index });
         }
     }
-}
-
-fn fuzzy_matches(haystack: &str, needle: &str) -> bool {
-    let mut chars = needle.chars();
-    let Some(mut target) = chars.next() else {
-        return true;
-    };
-    for ch in haystack.chars() {
-        if ch == target {
-            match chars.next() {
-                Some(next) => target = next,
-                None => return true,
-            }
-        }
-    }
-    false
 }
 
 #[cfg(test)]
