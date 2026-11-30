@@ -19,6 +19,8 @@ use ratatui::{
     widgets::{Block, Paragraph, Wrap},
     Frame,
 };
+use rustc_hash::{FxHashMap, FxHasher};
+use smallvec::{smallvec, SmallVec};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::{
@@ -101,7 +103,7 @@ pub fn hash_theme_sig(h: &mut DualHasher, theme: &Theme) {
 pub struct RenderedLine {
     pub line: Line<'static>,
     pub target: Option<HitTarget>,
-    pub inline_targets: Vec<(u16, u16, HitTarget)>,
+    pub inline_targets: SmallVec<[(u16, u16, HitTarget); 2]>,
 }
 
 impl RenderedLine {
@@ -109,7 +111,7 @@ impl RenderedLine {
         Self {
             line,
             target: None,
-            inline_targets: Vec::new(),
+            inline_targets: SmallVec::new(),
         }
     }
 
@@ -117,19 +119,19 @@ impl RenderedLine {
         Self {
             line,
             target: Some(target),
-            inline_targets: Vec::new(),
+            inline_targets: SmallVec::new(),
         }
     }
 
     pub fn with_inline(
         line: Line<'static>,
         target: Option<HitTarget>,
-        inline_targets: Vec<(u16, u16, HitTarget)>,
+        inline_targets: impl Into<SmallVec<[(u16, u16, HitTarget); 2]>>,
     ) -> Self {
         Self {
             line,
             target,
-            inline_targets,
+            inline_targets: inline_targets.into(),
         }
     }
 }
@@ -167,6 +169,197 @@ impl LineSliceCache {
         }
         self.entries.push((sig, val));
     }
+}
+
+const MAIL_MSG_RENDER_CACHE_MAX: usize = 256;
+
+const MSG_FLAG_EXPANDED: u8 = 1 << 0;
+const MSG_FLAG_COLLAPSIBLE: u8 = 1 << 1;
+const MSG_FLAG_QUOTE_EXPANDED: u8 = 1 << 2;
+const MSG_FLAG_SHOW_LINK_URLS: u8 = 1 << 3;
+const MSG_FLAG_INLINE_IMAGES: u8 = 1 << 4;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct MailMsgRenderKey {
+    msg_id_hash: u64,
+    rev_hash: u64,
+    env_sig: u64,
+    width: u16,
+    flags: u8,
+}
+
+struct MailMsgRenderCache {
+    entries: FxHashMap<MailMsgRenderKey, (u64, u64, Arc<[RenderedLine]>)>,
+    frame_clock: u64,
+    access_seq: u64,
+}
+
+impl MailMsgRenderCache {
+    fn new() -> Self {
+        Self {
+            entries: FxHashMap::default(),
+            frame_clock: 0,
+            access_seq: 0,
+        }
+    }
+
+    fn bump_frame(&mut self) -> u64 {
+        self.frame_clock = self.frame_clock.wrapping_add(1);
+        self.frame_clock
+    }
+
+    fn next_seq(&mut self) -> u64 {
+        self.access_seq = self.access_seq.wrapping_add(1);
+        self.access_seq
+    }
+
+    fn get(&mut self, key: &MailMsgRenderKey, frame: u64) -> Option<Arc<[RenderedLine]>> {
+        let seq = self.next_seq();
+        let entry = self.entries.get_mut(key)?;
+        entry.0 = frame;
+        entry.1 = seq;
+        Some(Arc::clone(&entry.2))
+    }
+
+    fn insert(&mut self, key: MailMsgRenderKey, frame: u64, val: Arc<[RenderedLine]>) {
+        let seq = self.next_seq();
+        self.entries.insert(key, (frame, seq, val));
+        if self.entries.len() > MAIL_MSG_RENDER_CACHE_MAX {
+            self.evict_half(frame);
+        }
+    }
+
+    fn evict_half(&mut self, current_frame: u64) {
+        let target_keep = MAIL_MSG_RENDER_CACHE_MAX / 2;
+        if self.entries.len() <= target_keep {
+            return;
+        }
+        let current_frame_count = self
+            .entries
+            .values()
+            .filter(|(f, _, _)| *f == current_frame)
+            .count();
+        let old_count = self.entries.len() - current_frame_count;
+        if old_count > 0
+            && current_frame_count > target_keep
+            && current_frame_count <= MAIL_MSG_RENDER_CACHE_MAX
+        {
+            self.entries.retain(|_, (f, _, _)| *f == current_frame);
+            return;
+        }
+
+        let mut seqs: Vec<u64> = self.entries.values().map(|(_, seq, _)| *seq).collect();
+        let pivot_idx = seqs.len().saturating_sub(target_keep);
+        let (_, pivot, _) = seqs.select_nth_unstable(pivot_idx);
+        let cutoff = *pivot;
+        self.entries.retain(|_, (_, seq, _)| *seq >= cutoff);
+    }
+
+    #[cfg(test)]
+    fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+}
+
+#[derive(Clone)]
+enum ReaderSegment {
+    Static(RenderedLine),
+    Message {
+        thread_pos: usize,
+        lines: Arc<[RenderedLine]>,
+    },
+}
+
+#[derive(Clone)]
+struct ReaderStream {
+    segments: Arc<[ReaderSegment]>,
+    /// Cumulative line counts per segment: `prefix_sums[i]` = total lines in `segments[0..=i]`.
+    prefix_sums: Arc<[usize]>,
+}
+
+impl ReaderStream {
+    #[inline]
+    fn total_lines(&self) -> usize {
+        self.prefix_sums.last().copied().unwrap_or(0)
+    }
+
+    /// Slices only the visible viewport `offset..(offset + height)` in O(log S) via
+    /// binary search (`partition_point`) over `prefix_sums` without cloning a flat `Vec`.
+    fn for_each_visible_line(
+        &self,
+        offset: usize,
+        height: usize,
+        mut f: impl FnMut(usize, &RenderedLine, Option<usize>),
+    ) {
+        let total = self.total_lines();
+        let end = offset.saturating_add(height).min(total);
+        if offset >= end {
+            return;
+        }
+        let mut seg_idx = self.prefix_sums.partition_point(|&cum| cum <= offset);
+        let mut global_idx = offset;
+        while global_idx < end && seg_idx < self.segments.len() {
+            let seg_start = if seg_idx == 0 {
+                0
+            } else {
+                self.prefix_sums[seg_idx - 1]
+            };
+            let local_start = global_idx.saturating_sub(seg_start);
+            match &self.segments[seg_idx] {
+                ReaderSegment::Static(line) => {
+                    if local_start == 0 {
+                        f(global_idx, line, None);
+                        global_idx += 1;
+                    }
+                }
+                ReaderSegment::Message { thread_pos, lines } => {
+                    let take = (end - global_idx).min(lines.len().saturating_sub(local_start));
+                    for line in &lines[local_start..local_start + take] {
+                        f(global_idx, line, Some(*thread_pos));
+                        global_idx += 1;
+                    }
+                }
+            }
+            seg_idx += 1;
+        }
+    }
+}
+
+struct ReaderStreamCache {
+    entries: Vec<(LineCacheKey, ReaderStream)>,
+    capacity: usize,
+}
+
+impl ReaderStreamCache {
+    fn new(capacity: usize) -> Self {
+        Self {
+            entries: Vec::with_capacity(capacity),
+            capacity: capacity.max(1),
+        }
+    }
+
+    fn get(&mut self, sig: LineCacheKey) -> Option<ReaderStream> {
+        let pos = self.entries.iter().position(|(k, _)| *k == sig)?;
+        if pos + 1 < self.entries.len() {
+            let entry = self.entries.remove(pos);
+            self.entries.push(entry);
+        }
+        self.entries.last().map(|(_, v)| v.clone())
+    }
+
+    fn insert(&mut self, sig: LineCacheKey, val: ReaderStream) {
+        if let Some(pos) = self.entries.iter().position(|(k, _)| *k == sig) {
+            self.entries.remove(pos);
+        } else if self.entries.len() >= self.capacity {
+            self.entries.remove(0);
+        }
+        self.entries.push((sig, val));
+    }
 
     fn retain_latest(&mut self) {
         self.entries.drain(..self.entries.len().saturating_sub(1));
@@ -174,11 +367,65 @@ impl LineSliceCache {
 }
 
 thread_local! {
-    static MAIL_READER_CACHE: RefCell<LineSliceCache> = RefCell::new(LineSliceCache::new(6));
+    static MAIL_READER_CACHE: RefCell<ReaderStreamCache> = RefCell::new(ReaderStreamCache::new(6));
+    static MAIL_MSG_RENDER_CACHE: RefCell<MailMsgRenderCache> = RefCell::new(MailMsgRenderCache::new());
+    #[cfg(test)]
+    static RENDERED_MAIL_MESSAGES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 pub(crate) fn retain_latest_reader_layout() {
     MAIL_READER_CACHE.with(|cache| cache.borrow_mut().retain_latest());
+}
+
+#[inline]
+fn remap_hit_target_thread_pos(target: HitTarget, thread_pos: usize) -> HitTarget {
+    match target {
+        HitTarget::ThreadItem(_) => HitTarget::ThreadItem(thread_pos),
+        HitTarget::Attachment { attach_index, .. } => HitTarget::Attachment {
+            thread_pos,
+            attach_index,
+        },
+        HitTarget::QuotedToggle(_) => HitTarget::QuotedToggle(thread_pos),
+        other => other,
+    }
+}
+
+fn render_scrolled_stream(
+    frame: &mut Frame,
+    area: Rect,
+    stream: &ReaderStream,
+    offset: usize,
+    height: usize,
+    hitmap: &mut HitMap,
+) {
+    if area.width == 0 || area.height == 0 || height == 0 {
+        return;
+    }
+    let total = stream.total_lines();
+    let end = offset.saturating_add(height).min(total);
+    let mut visible: Vec<Line<'static>> = Vec::with_capacity(end.saturating_sub(offset));
+
+    stream.for_each_visible_line(offset, height, |global_idx, r, thread_pos_opt| {
+        let row_idx = global_idx - offset;
+        let y = area.y.saturating_add(row_idx as u16);
+        visible.push(r.line.clone());
+        let remap = |t: HitTarget| match thread_pos_opt {
+            Some(pos) => remap_hit_target_thread_pos(t, pos),
+            None => t,
+        };
+        if let Some(t) = r.target {
+            hitmap.add_line(area.x, y, area.width, remap(t));
+        }
+        for &(col, w, t) in &r.inline_targets {
+            let x = area.x.saturating_add(col);
+            if x < area.right() {
+                let clipped_w = w.min(area.right().saturating_sub(x));
+                hitmap.add_line(x, y, clipped_w, remap(t));
+            }
+        }
+    });
+
+    frame.render_widget(Paragraph::new(visible), area);
 }
 
 pub(crate) struct ReaderMailContent {
@@ -820,47 +1067,47 @@ pub fn draw_reader(
         &ui.theme,
     );
 
-    let lines: Arc<[RenderedLine]> =
-        if let Some(cached) = MAIL_READER_CACHE.with(|c| c.borrow_mut().get(sig)) {
-            cached
+    let stream = if let Some(cached) = MAIL_READER_CACHE.with(|c| c.borrow_mut().get(sig)) {
+        cached
+    } else {
+        let thumbs = if ui.inline_images {
+            Some(&app.image_cache)
         } else {
-            let thumbs = if ui.inline_images {
-                Some(&app.image_cache)
-            } else {
-                None
-            };
-            let selected_blocks = app.active_mail_id.as_deref().zip(
-                ui.mail_reader_content
-                    .as_ref()
-                    .map(|content| content.blocks.as_ref()),
-            );
-            let built: Arc<[RenderedLine]> = Arc::from(build_reader_lines_with_selected(
-                &thread_msgs,
-                app.active_mail_id.as_deref(),
-                &app.expanded_thread_ids,
-                &app.expanded_quoted_ids,
-                &ui.theme,
-                width,
-                thumbs,
-                (thumb_cols, thumb_rows),
-                cell_px,
-                inline_bg,
-                ui.show_link_urls,
-                selected_blocks,
-            ));
-            MAIL_READER_CACHE.with(|c| c.borrow_mut().insert(sig, Arc::clone(&built)));
-            built
+            None
         };
+        let selected_blocks = app.active_mail_id.as_deref().zip(
+            ui.mail_reader_content
+                .as_ref()
+                .map(|content| content.blocks.as_ref()),
+        );
+        let built = build_reader_stream_cached(
+            &thread_msgs,
+            app.active_mail_id.as_deref(),
+            &app.expanded_thread_ids,
+            &app.expanded_quoted_ids,
+            &ui.theme,
+            width,
+            thumbs,
+            (thumb_cols, thumb_rows),
+            cell_px,
+            inline_bg,
+            ui.show_link_urls,
+            selected_blocks,
+        );
+        MAIL_READER_CACHE.with(|c| c.borrow_mut().insert(sig, built.clone()));
+        built
+    };
 
     let height = body_area.height as usize;
-    ui.mail_read_scroll.total_lines = lines.len();
-    let max_off = lines.len().saturating_sub(height);
+    let total_lines = stream.total_lines();
+    ui.mail_read_scroll.total_lines = total_lines;
+    let max_off = total_lines.saturating_sub(height);
     ui.mail_read_scroll.offset = ui.mail_read_scroll.offset.min(max_off);
 
-    render_scrolled_lines(
+    render_scrolled_stream(
         frame,
         body_area,
-        &lines,
+        &stream,
         ui.mail_read_scroll.offset,
         height,
         hitmap,
@@ -1038,26 +1285,147 @@ pub fn build_reader_lines_with_opts(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn build_reader_lines_with_selected(
-    thread_msgs: &[MailMessage],
-    active_id: Option<&str>,
-    expanded_threads: &std::collections::HashSet<String>,
-    expanded_quoted: &std::collections::HashSet<String>,
+fn compute_reader_env_sig(
     theme: &Theme,
+    inline_images: bool,
+    thumb_dims: (u16, u16),
+    cell_px: (u16, u16),
+    inline_bg: (u8, u8, u8),
+) -> u64 {
+    let mut h = DualHasher::new(0x4d41_494c_454e_5601);
+    hash_theme_sig(&mut h, theme);
+    if inline_images {
+        h.write_hash(&thumb_dims);
+        h.write_hash(&cell_px);
+        h.write_hash(&inline_bg);
+    }
+    let (a, b) = h.finish();
+    a ^ b.rotate_left(17)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compute_mail_msg_render_key(
+    msg: &MailMessage,
+    env_sig: u64,
     width: usize,
+    is_expanded: bool,
+    collapsible: bool,
+    quote_expanded: bool,
+    show_link_urls: bool,
     image_cache: Option<&HashMap<String, RenderedTerminalImage>>,
     thumb_dims: (u16, u16),
     cell_px: (u16, u16),
     inline_bg: (u8, u8, u8),
-    show_link_urls: bool,
-    selected_blocks: Option<(&str, &[RichBlock])>,
-) -> Vec<RenderedLine> {
-    let mut out = Vec::new();
-    let total = thread_msgs.len();
-    let latest = &thread_msgs[total - 1];
+    cached_blocks: Option<&[RichBlock]>,
+) -> MailMsgRenderKey {
+    let mut id_h = FxHasher::default();
+    msg.id.hash(&mut id_h);
+    let msg_id_hash = id_h.finish();
 
-    // Subject header
+    let mut rev_h = FxHasher::default();
+    if let Some(ref from) = msg.from {
+        1u8.hash(&mut rev_h);
+        from.name.hash(&mut rev_h);
+        from.address.hash(&mut rev_h);
+    } else {
+        0u8.hash(&mut rev_h);
+    }
+    msg.received_at.hash(&mut rev_h);
+    msg.preview.hash(&mut rev_h);
+
+    if is_expanded {
+        msg.to_recipients.len().hash(&mut rev_h);
+        for r in &msg.to_recipients {
+            r.name.hash(&mut rev_h);
+            r.address.hash(&mut rev_h);
+        }
+        msg.cc_recipients.len().hash(&mut rev_h);
+        for r in &msg.cc_recipients {
+            r.name.hash(&mut rev_h);
+            r.address.hash(&mut rev_h);
+        }
+        msg.body_loaded.hash(&mut rev_h);
+        msg.body_html.hash(&mut rev_h);
+        msg.body_plain.hash(&mut rev_h);
+        msg.attachments.len().hash(&mut rev_h);
+        for att in &msg.attachments {
+            att.id.hash(&mut rev_h);
+            att.name.hash(&mut rev_h);
+            att.content_type.hash(&mut rev_h);
+            att.content_id.hash(&mut rev_h);
+        }
+        if let Some(ref mr) = msg.meeting_request {
+            1u8.hash(&mut rev_h);
+            mr.start_iso.hash(&mut rev_h);
+            mr.end_iso.hash(&mut rev_h);
+            mr.location.hash(&mut rev_h);
+            mr.online_meeting_url.hash(&mut rev_h);
+            mr.response_status.hash(&mut rev_h);
+        } else {
+            0u8.hash(&mut rev_h);
+        }
+        if let Some(cache) = image_cache.filter(|c| !c.is_empty()) {
+            let eff_attachments = if let Some(blocks) = cached_blocks {
+                parser::effective_mail_attachments_from_blocks(msg, blocks)
+            } else {
+                parser::effective_mail_attachments(msg)
+            };
+            for att in eff_attachments.iter() {
+                if img_preview::is_image_mime_or_name(&att.content_type, Some(&att.name)) {
+                    let key = AppState::image_cache_key(
+                        &msg.id,
+                        &att.id,
+                        thumb_dims.0,
+                        thumb_dims.1,
+                        cell_px,
+                        inline_bg,
+                    );
+                    if let Some(rendered) = cache.get(&key) {
+                        1u8.hash(&mut rev_h);
+                        rendered.width_px.hash(&mut rev_h);
+                        rendered.height_px.hash(&mut rev_h);
+                        rendered.format_label.hash(&mut rev_h);
+                        rendered.lines.len().hash(&mut rev_h);
+                    } else {
+                        0u8.hash(&mut rev_h);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut flags = 0u8;
+    if is_expanded {
+        flags |= MSG_FLAG_EXPANDED;
+    }
+    if collapsible {
+        flags |= MSG_FLAG_COLLAPSIBLE;
+    }
+    if quote_expanded {
+        flags |= MSG_FLAG_QUOTE_EXPANDED;
+    }
+    if show_link_urls {
+        flags |= MSG_FLAG_SHOW_LINK_URLS;
+    }
+    if image_cache.is_some() {
+        flags |= MSG_FLAG_INLINE_IMAGES;
+    }
+
+    MailMsgRenderKey {
+        msg_id_hash,
+        rev_hash: rev_h.finish(),
+        env_sig,
+        width: width.min(u16::MAX as usize) as u16,
+        flags,
+    }
+}
+
+fn build_subject_header_lines(
+    latest: &MailMessage,
+    total: usize,
+    theme: &Theme,
+    width: usize,
+) -> Vec<RenderedLine> {
     let mut subj_spans = vec![Span::styled(
         latest.effective_subject().to_string(),
         theme.subject_style().add_modifier(Modifier::BOLD),
@@ -1080,24 +1448,159 @@ fn build_reader_lines_with_selected(
         ));
     }
     let p2 = [Span::raw("  ")];
-    for line in wrap_styled_spans(
+    wrap_styled_spans(
         &subj_spans,
         width,
         WrapPrefix {
             first: &p2,
             cont: &p2,
         },
-    ) {
-        out.push(RenderedLine::plain(line));
+    )
+    .into_iter()
+    .map(RenderedLine::plain)
+    .collect()
+}
+
+fn reader_hairline(width: usize) -> String {
+    if width > 4 {
+        format!("  {}", "─".repeat(width - 4))
+    } else {
+        "─".repeat(width)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_reader_stream_cached(
+    thread_msgs: &[MailMessage],
+    active_id: Option<&str>,
+    expanded_threads: &std::collections::HashSet<String>,
+    expanded_quoted: &std::collections::HashSet<String>,
+    theme: &Theme,
+    width: usize,
+    image_cache: Option<&HashMap<String, RenderedTerminalImage>>,
+    thumb_dims: (u16, u16),
+    cell_px: (u16, u16),
+    inline_bg: (u8, u8, u8),
+    show_link_urls: bool,
+    selected_blocks: Option<(&str, &[RichBlock])>,
+) -> ReaderStream {
+    let total = thread_msgs.len();
+    let latest = &thread_msgs[total - 1];
+    let subject_lines = build_subject_header_lines(latest, total, theme, width);
+
+    let mut segments: Vec<ReaderSegment> = Vec::with_capacity(subject_lines.len() + total * 2);
+    let mut prefix_sums: Vec<usize> = Vec::with_capacity(subject_lines.len() + total * 2);
+    let mut cum_lines = 0usize;
+
+    for line in subject_lines {
+        segments.push(ReaderSegment::Static(line));
+        cum_lines += 1;
+        prefix_sums.push(cum_lines);
     }
 
-    let hairline = |w: usize| -> String {
-        if w > 4 {
-            format!("  {}", "─".repeat(w - 4))
-        } else {
-            "─".repeat(w)
+    let env_sig =
+        compute_reader_env_sig(theme, image_cache.is_some(), thumb_dims, cell_px, inline_bg);
+
+    MAIL_MSG_RENDER_CACHE.with(|cache_cell| {
+        let mut msg_cache = cache_cell.borrow_mut();
+        let frame = msg_cache.bump_frame();
+
+        for (t_pos, msg) in thread_msgs.iter().enumerate() {
+            let is_last = t_pos + 1 == total;
+            let is_active = active_id == Some(msg.id.as_str());
+            let is_expanded = is_last || is_active || expanded_threads.contains(&msg.id);
+            let collapsible = !is_last && !is_active;
+            let quote_expanded = expanded_quoted.contains(&msg.id);
+            let cached_blocks = selected_blocks
+                .filter(|(id, _)| *id == msg.id)
+                .map(|(_, blocks)| blocks);
+
+            if t_pos > 0 {
+                segments.push(ReaderSegment::Static(RenderedLine::plain(Line::from(
+                    Span::styled(reader_hairline(width), theme.subtle_style()),
+                ))));
+                cum_lines += 1;
+                prefix_sums.push(cum_lines);
+            }
+
+            let key = compute_mail_msg_render_key(
+                msg,
+                env_sig,
+                width,
+                is_expanded,
+                collapsible,
+                quote_expanded,
+                show_link_urls,
+                image_cache,
+                thumb_dims,
+                cell_px,
+                inline_bg,
+                cached_blocks,
+            );
+
+            let lines = if let Some(hit) = msg_cache.get(&key, frame) {
+                hit
+            } else {
+                #[cfg(test)]
+                RENDERED_MAIL_MESSAGES.with(|c| c.set(c.get() + 1));
+                let mut msg_lines = Vec::new();
+                // Render with canonical thread_pos = 0; viewport pass remaps HitTargets to `t_pos`.
+                render_single_thread_message(
+                    &mut msg_lines,
+                    msg,
+                    0,
+                    is_expanded,
+                    collapsible,
+                    quote_expanded,
+                    theme,
+                    width,
+                    image_cache,
+                    thumb_dims,
+                    cell_px,
+                    inline_bg,
+                    show_link_urls,
+                    cached_blocks,
+                );
+                let built: Arc<[RenderedLine]> = Arc::from(msg_lines);
+                msg_cache.insert(key, frame, Arc::clone(&built));
+                built
+            };
+
+            if !lines.is_empty() {
+                cum_lines += lines.len();
+                segments.push(ReaderSegment::Message {
+                    thread_pos: t_pos,
+                    lines,
+                });
+                prefix_sums.push(cum_lines);
+            }
         }
-    };
+    });
+
+    ReaderStream {
+        segments: Arc::from(segments),
+        prefix_sums: Arc::from(prefix_sums),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_reader_lines_with_selected(
+    thread_msgs: &[MailMessage],
+    active_id: Option<&str>,
+    expanded_threads: &std::collections::HashSet<String>,
+    expanded_quoted: &std::collections::HashSet<String>,
+    theme: &Theme,
+    width: usize,
+    image_cache: Option<&HashMap<String, RenderedTerminalImage>>,
+    thumb_dims: (u16, u16),
+    cell_px: (u16, u16),
+    inline_bg: (u8, u8, u8),
+    show_link_urls: bool,
+    selected_blocks: Option<(&str, &[RichBlock])>,
+) -> Vec<RenderedLine> {
+    let total = thread_msgs.len();
+    let latest = &thread_msgs[total - 1];
+    let mut out = build_subject_header_lines(latest, total, theme, width);
 
     for (t_pos, msg) in thread_msgs.iter().enumerate() {
         let is_last = t_pos + 1 == total;
@@ -1106,266 +1609,302 @@ fn build_reader_lines_with_selected(
         let is_active = active_id == Some(msg.id.as_str());
         let is_expanded = is_last || is_active || expanded_threads.contains(&msg.id);
         let collapsible = !is_last && !is_active;
+        let quote_expanded = expanded_quoted.contains(&msg.id);
+        let cached_blocks = selected_blocks
+            .filter(|(id, _)| *id == msg.id)
+            .map(|(_, blocks)| blocks);
 
         if t_pos > 0 {
             out.push(RenderedLine::plain(Line::from(Span::styled(
-                hairline(width),
+                reader_hairline(width),
                 theme.subtle_style(),
             ))));
         }
 
-        if !is_expanded {
-            let date = format_full_time(&msg.received_at);
-            let snippet = msg.preview.replace(['\n', '\r'], " ");
-            let header = format!("  ▸ {} · {} — {}", msg.from_short(), date, snippet);
-            out.push(RenderedLine::clickable(
-                Line::from(Span::styled(truncate(&header, width), theme.muted_style())),
-                HitTarget::ThreadItem(t_pos),
-            ));
-            continue;
-        }
-
-        // Expanded message header block (`▾` marks an older item that folds back on click / `E`)
-        let from_line = if collapsible {
-            format!("  ▾ From: {}", msg.from_display())
-        } else {
-            format!("  From: {}", msg.from_display())
-        };
-        let date_str = format_full_time(&msg.received_at);
-        let date_w = UnicodeWidthStr::width(date_str.as_str());
-        let mut from_spans = vec![Span::styled(
-            truncate(&from_line, width.saturating_sub(date_w + 3)),
-            Style::default()
-                .fg(theme.fg_primary)
-                .add_modifier(Modifier::BOLD),
-        )];
-        let used = UnicodeWidthStr::width(from_spans[0].content.as_ref());
-        let pad = width.saturating_sub(used + date_w + 2);
-        from_spans.push(Span::raw(" ".repeat(pad)));
-        from_spans.push(Span::styled(date_str, theme.muted_style()));
-        let from_target = collapsible.then_some(HitTarget::ThreadItem(t_pos));
-        out.push(RenderedLine {
-            line: Line::from(from_spans),
-            target: from_target,
-            inline_targets: Vec::new(),
-        });
-
-        if !msg.to_recipients.is_empty() {
-            let to_str = msg
-                .to_recipients
-                .iter()
-                .map(|r| r.display())
-                .collect::<Vec<_>>()
-                .join(", ");
-            let to_first = [Span::styled("  To:   ", theme.muted_style())];
-            let to_cont = [Span::raw("        ")];
-            for line in wrap_styled_spans(
-                &[Span::styled(to_str, theme.muted_style())],
-                width,
-                WrapPrefix {
-                    first: &to_first,
-                    cont: &to_cont,
-                },
-            ) {
-                out.push(RenderedLine::plain(line));
-            }
-        }
-
-        if !msg.cc_recipients.is_empty() {
-            let cc_str = msg
-                .cc_recipients
-                .iter()
-                .map(|r| r.display())
-                .collect::<Vec<_>>()
-                .join(", ");
-            let cc_first = [Span::styled("  Cc:   ", theme.muted_style())];
-            let cc_cont = [Span::raw("        ")];
-            for line in wrap_styled_spans(
-                &[Span::styled(cc_str, theme.muted_style())],
-                width,
-                WrapPrefix {
-                    first: &cc_first,
-                    cont: &cc_cont,
-                },
-            ) {
-                out.push(RenderedLine::plain(line));
-            }
-        }
-
-        // Meeting Request Invite Banner
-        if let Some(ref mr) = msg.meeting_request {
-            render_meeting_invite_banner(&mut out, mr, width, theme);
-        }
-
-        // Attachment chips bar (multi-line flow wrap + per-row hit targets)
-        let cached_blocks = selected_blocks
-            .filter(|(id, _)| *id == msg.id)
-            .map(|(_, blocks)| blocks);
-        let eff_attachments = if let Some(blocks) = cached_blocks {
-            parser::effective_mail_attachments_from_blocks(msg, blocks)
-        } else {
-            parser::effective_mail_attachments(msg)
-        };
-        if !eff_attachments.is_empty() {
-            let chip_style = theme.accent_style().add_modifier(Modifier::BOLD);
-            let mut spans = vec![Span::raw("  ")];
-            let mut inline_targets = Vec::new();
-            let mut col = 2usize;
-            let mut row_has_chip = false;
-            for (att_idx, att) in eff_attachments.iter().enumerate() {
-                let is_img = img_preview::is_image_mime_or_name(&att.content_type, Some(&att.name));
-                let is_html = !is_img
-                    && crate::ui::overlays::html_preview::is_html_mime_or_name(
-                        &att.content_type,
-                        Some(&att.name),
-                    );
-                let is_md = !is_img
-                    && !is_html
-                    && crate::ui::overlays::html_preview::is_markdown_mime_or_name(
-                        &att.content_type,
-                        Some(&att.name),
-                    );
-                let tag = if is_img {
-                    "IMG"
-                } else if is_html {
-                    "HTML"
-                } else if is_md {
-                    "MD"
-                } else {
-                    "FILE"
-                };
-                let name = if att.name.trim().is_empty() {
-                    "attachment"
-                } else {
-                    att.name.as_str()
-                };
-                let chip = format!("[{tag} {name}]");
-                let cw = UnicodeWidthStr::width(chip.as_str());
-                let target = HitTarget::Attachment {
-                    thread_pos: t_pos,
-                    attach_index: att_idx,
-                };
-                let sep_w = if row_has_chip { 1 } else { 0 };
-                if row_has_chip && col + sep_w + cw > width {
-                    out.push(RenderedLine::with_inline(
-                        Line::from(std::mem::replace(&mut spans, vec![Span::raw("  ")])),
-                        None,
-                        std::mem::take(&mut inline_targets),
-                    ));
-                    col = 2;
-                    row_has_chip = false;
-                }
-                if !row_has_chip && 2 + cw > width {
-                    let wrapped = wrap_styled_spans(
-                        &[Span::styled(chip, chip_style)],
-                        width,
-                        WrapPrefix {
-                            first: &p2,
-                            cont: &p2,
-                        },
-                    );
-                    let max_content = width.saturating_sub(2);
-                    for line in wrapped {
-                        let content_w = line.width().saturating_sub(2).min(max_content) as u16;
-                        out.push(RenderedLine::with_inline(
-                            line,
-                            None,
-                            vec![(2, content_w, target)],
-                        ));
-                    }
-                    continue;
-                }
-                if row_has_chip {
-                    spans.push(Span::raw(" "));
-                    col += 1;
-                }
-                spans.push(Span::styled(chip, chip_style));
-                inline_targets.push((col as u16, cw as u16, target));
-                col += cw;
-                row_has_chip = true;
-            }
-            if row_has_chip {
-                out.push(RenderedLine::with_inline(
-                    Line::from(spans),
-                    None,
-                    inline_targets,
-                ));
-            }
-        }
-
-        // Thin hairline below header
-        out.push(RenderedLine::plain(Line::from(Span::styled(
-            hairline(width),
-            theme.subtle_style(),
-        ))));
-
-        // Body content
-        let body_wrap_w = width.saturating_sub(4).max(1);
-        if !msg.body_loaded && msg.body_html.trim().is_empty() {
-            let preview_text = if !msg.preview.trim().is_empty() {
-                msg.preview.as_str()
-            } else {
-                msg.body_plain.as_str()
-            };
-            if !preview_text.trim().is_empty() {
-                render_wrapped_plain_lines(&mut out, preview_text, body_wrap_w);
-                out.push(RenderedLine::plain(Line::default()));
-            }
-            out.push(RenderedLine::plain(Line::from(Span::styled(
-                "  Loading full message…",
-                theme.muted_style().add_modifier(Modifier::ITALIC),
-            ))));
-        } else if !msg.body_html.trim().is_empty() {
-            let parsed;
-            let blocks = if let Some(blocks) = cached_blocks {
-                blocks
-            } else {
-                parsed = parser::parse_message_blocks_arc(&msg.body_html, &msg.attachments);
-                &parsed
-            };
-            let quote_expanded = expanded_quoted.contains(&msg.id);
-            let mut body_lines = Vec::new();
-            render_email_blocks(
-                &mut body_lines,
-                blocks,
-                msg,
-                t_pos,
-                eff_attachments.as_ref(),
-                quote_expanded,
-                "  ",
-                width,
-                theme,
-                image_cache,
-                thumb_dims,
-                cell_px,
-                inline_bg,
-                show_link_urls,
-            );
-            let has_visible_body = !blocks.is_empty()
-                && body_lines
-                    .iter()
-                    .any(|l| l.line.spans.iter().any(|s| !s.content.trim().is_empty()));
-            if has_visible_body {
-                out.extend(body_lines);
-            } else {
-                let fallback = if msg.body_plain.trim().is_empty() {
-                    msg.preview.as_str()
-                } else {
-                    msg.body_plain.as_str()
-                };
-                render_wrapped_plain_lines(&mut out, fallback, body_wrap_w);
-            }
-        } else {
-            let plain = if msg.body_plain.trim().is_empty() {
-                msg.preview.as_str()
-            } else {
-                msg.body_plain.as_str()
-            };
-            render_wrapped_plain_lines(&mut out, plain, body_wrap_w);
-        }
+        render_single_thread_message(
+            &mut out,
+            msg,
+            t_pos,
+            is_expanded,
+            collapsible,
+            quote_expanded,
+            theme,
+            width,
+            image_cache,
+            thumb_dims,
+            cell_px,
+            inline_bg,
+            show_link_urls,
+            cached_blocks,
+        );
     }
 
     out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_single_thread_message(
+    out: &mut Vec<RenderedLine>,
+    msg: &MailMessage,
+    t_pos: usize,
+    is_expanded: bool,
+    collapsible: bool,
+    quote_expanded: bool,
+    theme: &Theme,
+    width: usize,
+    image_cache: Option<&HashMap<String, RenderedTerminalImage>>,
+    thumb_dims: (u16, u16),
+    cell_px: (u16, u16),
+    inline_bg: (u8, u8, u8),
+    show_link_urls: bool,
+    cached_blocks: Option<&[RichBlock]>,
+) {
+    let p2 = [Span::raw("  ")];
+    if !is_expanded {
+        let date = format_full_time(&msg.received_at);
+        let snippet = msg.preview.replace(['\n', '\r'], " ");
+        let header = format!("  ▸ {} · {} — {}", msg.from_short(), date, snippet);
+        out.push(RenderedLine::clickable(
+            Line::from(Span::styled(truncate(&header, width), theme.muted_style())),
+            HitTarget::ThreadItem(t_pos),
+        ));
+        return;
+    }
+
+    // Expanded message header block (`▾` marks an older item that folds back on click / `E`)
+    let from_line = if collapsible {
+        format!("  ▾ From: {}", msg.from_display())
+    } else {
+        format!("  From: {}", msg.from_display())
+    };
+    let date_str = format_full_time(&msg.received_at);
+    let date_w = UnicodeWidthStr::width(date_str.as_str());
+    let mut from_spans = vec![Span::styled(
+        truncate(&from_line, width.saturating_sub(date_w + 3)),
+        Style::default()
+            .fg(theme.fg_primary)
+            .add_modifier(Modifier::BOLD),
+    )];
+    let used = UnicodeWidthStr::width(from_spans[0].content.as_ref());
+    let pad = width.saturating_sub(used + date_w + 2);
+    from_spans.push(Span::raw(" ".repeat(pad)));
+    from_spans.push(Span::styled(date_str, theme.muted_style()));
+    let from_target = collapsible.then_some(HitTarget::ThreadItem(t_pos));
+    out.push(RenderedLine {
+        line: Line::from(from_spans),
+        target: from_target,
+        inline_targets: SmallVec::new(),
+    });
+
+    if !msg.to_recipients.is_empty() {
+        let to_str = msg
+            .to_recipients
+            .iter()
+            .map(|r| r.display())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let to_first = [Span::styled("  To:   ", theme.muted_style())];
+        let to_cont = [Span::raw("        ")];
+        for line in wrap_styled_spans(
+            &[Span::styled(to_str, theme.muted_style())],
+            width,
+            WrapPrefix {
+                first: &to_first,
+                cont: &to_cont,
+            },
+        ) {
+            out.push(RenderedLine::plain(line));
+        }
+    }
+
+    if !msg.cc_recipients.is_empty() {
+        let cc_str = msg
+            .cc_recipients
+            .iter()
+            .map(|r| r.display())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let cc_first = [Span::styled("  Cc:   ", theme.muted_style())];
+        let cc_cont = [Span::raw("        ")];
+        for line in wrap_styled_spans(
+            &[Span::styled(cc_str, theme.muted_style())],
+            width,
+            WrapPrefix {
+                first: &cc_first,
+                cont: &cc_cont,
+            },
+        ) {
+            out.push(RenderedLine::plain(line));
+        }
+    }
+
+    // Meeting Request Invite Banner
+    if let Some(ref mr) = msg.meeting_request {
+        render_meeting_invite_banner(out, mr, width, theme);
+    }
+
+    // Attachment chips bar (multi-line flow wrap + per-row hit targets)
+    let eff_attachments = if let Some(blocks) = cached_blocks {
+        parser::effective_mail_attachments_from_blocks(msg, blocks)
+    } else {
+        parser::effective_mail_attachments(msg)
+    };
+    if !eff_attachments.is_empty() {
+        let chip_style = theme.accent_style().add_modifier(Modifier::BOLD);
+        let mut spans = vec![Span::raw("  ")];
+        let mut inline_targets: SmallVec<[(u16, u16, HitTarget); 2]> = SmallVec::new();
+        let mut col = 2usize;
+        let mut row_has_chip = false;
+        for (att_idx, att) in eff_attachments.iter().enumerate() {
+            let is_img = img_preview::is_image_mime_or_name(&att.content_type, Some(&att.name));
+            let is_html = !is_img
+                && crate::ui::overlays::html_preview::is_html_mime_or_name(
+                    &att.content_type,
+                    Some(&att.name),
+                );
+            let is_md = !is_img
+                && !is_html
+                && crate::ui::overlays::html_preview::is_markdown_mime_or_name(
+                    &att.content_type,
+                    Some(&att.name),
+                );
+            let tag = if is_img {
+                "IMG"
+            } else if is_html {
+                "HTML"
+            } else if is_md {
+                "MD"
+            } else {
+                "FILE"
+            };
+            let name = if att.name.trim().is_empty() {
+                "attachment"
+            } else {
+                att.name.as_str()
+            };
+            let chip = format!("[{tag} {name}]");
+            let cw = UnicodeWidthStr::width(chip.as_str());
+            let target = HitTarget::Attachment {
+                thread_pos: t_pos,
+                attach_index: att_idx,
+            };
+            let sep_w = if row_has_chip { 1 } else { 0 };
+            if row_has_chip && col + sep_w + cw > width {
+                out.push(RenderedLine::with_inline(
+                    Line::from(std::mem::replace(&mut spans, vec![Span::raw("  ")])),
+                    None,
+                    std::mem::take(&mut inline_targets),
+                ));
+                col = 2;
+                row_has_chip = false;
+            }
+            if !row_has_chip && 2 + cw > width {
+                let wrapped = wrap_styled_spans(
+                    &[Span::styled(chip, chip_style)],
+                    width,
+                    WrapPrefix {
+                        first: &p2,
+                        cont: &p2,
+                    },
+                );
+                let max_content = width.saturating_sub(2);
+                for line in wrapped {
+                    let content_w = line.width().saturating_sub(2).min(max_content) as u16;
+                    out.push(RenderedLine::with_inline(
+                        line,
+                        None,
+                        smallvec![(2, content_w, target)],
+                    ));
+                }
+                continue;
+            }
+            if row_has_chip {
+                spans.push(Span::raw(" "));
+                col += 1;
+            }
+            spans.push(Span::styled(chip, chip_style));
+            inline_targets.push((col as u16, cw as u16, target));
+            col += cw;
+            row_has_chip = true;
+        }
+        if row_has_chip {
+            out.push(RenderedLine::with_inline(
+                Line::from(spans),
+                None,
+                inline_targets,
+            ));
+        }
+    }
+
+    // Thin hairline below header
+    out.push(RenderedLine::plain(Line::from(Span::styled(
+        reader_hairline(width),
+        theme.subtle_style(),
+    ))));
+
+    // Body content
+    let body_wrap_w = width.saturating_sub(4).max(1);
+    if !msg.body_loaded && msg.body_html.trim().is_empty() {
+        let preview_text = if !msg.preview.trim().is_empty() {
+            msg.preview.as_str()
+        } else {
+            msg.body_plain.as_str()
+        };
+        if !preview_text.trim().is_empty() {
+            render_wrapped_plain_lines(out, preview_text, body_wrap_w);
+            out.push(RenderedLine::plain(Line::default()));
+        }
+        out.push(RenderedLine::plain(Line::from(Span::styled(
+            "  Loading full message…",
+            theme.muted_style().add_modifier(Modifier::ITALIC),
+        ))));
+    } else if !msg.body_html.trim().is_empty() {
+        let parsed;
+        let blocks = if let Some(blocks) = cached_blocks {
+            blocks
+        } else {
+            parsed = parser::parse_message_blocks_arc(&msg.body_html, &msg.attachments);
+            &parsed
+        };
+        let mut body_lines = Vec::new();
+        render_email_blocks(
+            &mut body_lines,
+            blocks,
+            msg,
+            t_pos,
+            eff_attachments.as_ref(),
+            quote_expanded,
+            "  ",
+            width,
+            theme,
+            image_cache,
+            thumb_dims,
+            cell_px,
+            inline_bg,
+            show_link_urls,
+        );
+        let has_visible_body = !blocks.is_empty()
+            && body_lines
+                .iter()
+                .any(|l| l.line.spans.iter().any(|s| !s.content.trim().is_empty()));
+        if has_visible_body {
+            out.extend(body_lines);
+        } else {
+            let fallback = if msg.body_plain.trim().is_empty() {
+                msg.preview.as_str()
+            } else {
+                msg.body_plain.as_str()
+            };
+            render_wrapped_plain_lines(out, fallback, body_wrap_w);
+        }
+    } else {
+        let plain = if msg.body_plain.trim().is_empty() {
+            msg.preview.as_str()
+        } else {
+            msg.body_plain.as_str()
+        };
+        render_wrapped_plain_lines(out, plain, body_wrap_w);
+    }
 }
 
 fn render_meeting_invite_banner(
@@ -1422,7 +1961,7 @@ fn render_meeting_invite_banner(
                     out.push(RenderedLine::with_inline(
                         line,
                         None,
-                        vec![(col as u16, pw as u16, HitTarget::JoinMeetingUrl)],
+                        smallvec![(col as u16, pw as u16, HitTarget::JoinMeetingUrl)],
                     ));
                 } else {
                     out.push(RenderedLine::plain(line));
@@ -1444,7 +1983,7 @@ fn render_meeting_invite_banner(
                 out.push(RenderedLine::with_inline(
                     line,
                     Some(HitTarget::JoinMeetingUrl),
-                    vec![(2, content_w, HitTarget::JoinMeetingUrl)],
+                    smallvec![(2, content_w, HitTarget::JoinMeetingUrl)],
                 ));
             }
         }
@@ -1474,7 +2013,7 @@ fn render_meeting_invite_banner(
         ),
     ];
     let mut spans = vec![Span::raw("  ")];
-    let mut targets = Vec::new();
+    let mut targets: SmallVec<[(u16, u16, HitTarget); 2]> = SmallVec::new();
     let mut col = 2usize;
     let mut row_has_chip = false;
     for (label, action, active) in rsvp_btns {
@@ -1510,7 +2049,7 @@ fn render_meeting_invite_banner(
                 out.push(RenderedLine::with_inline(
                     line,
                     Some(target),
-                    vec![(2, content_w, target)],
+                    smallvec![(2, content_w, target)],
                 ));
             }
             continue;
@@ -1731,7 +2270,7 @@ fn render_email_blocks(
                     out.push(RenderedLine::with_inline(
                         line,
                         None,
-                        vec![(indent_w as u16, content_w, target)],
+                        smallvec![(indent_w as u16, content_w, target)],
                     ));
                 }
             }
@@ -1772,7 +2311,7 @@ fn render_email_blocks(
                     out.push(RenderedLine::with_inline(
                         line,
                         Some(target),
-                        vec![(indent_w as u16, content_w, target)],
+                        smallvec![(indent_w as u16, content_w, target)],
                     ));
                 }
 
@@ -2655,7 +3194,7 @@ mod tests {
         let latest = MAIL_READER_CACHE.with(|cache| {
             let cache = cache.borrow();
             assert_eq!(cache.entries.len(), 6);
-            Arc::clone(&cache.entries.last().unwrap().1)
+            Arc::clone(&cache.entries.last().unwrap().1.segments)
         });
         dispatch(Action::SelectNavTab(TAB_CALENDAR), &mut app, &mut ui);
         MAIL_READER_CACHE.with(|cache| assert_eq!(cache.borrow().entries.len(), 1));
@@ -2667,7 +3206,7 @@ mod tests {
         MAIL_READER_CACHE.with(|cache| {
             let cache = cache.borrow();
             assert_eq!(cache.entries.len(), 1);
-            assert!(Arc::ptr_eq(&cache.entries[0].1, &latest));
+            assert!(Arc::ptr_eq(&cache.entries[0].1.segments, &latest));
         });
     }
 
@@ -3032,5 +3571,128 @@ mod tests {
         assert!(code_joined.contains("very_long_identifier_for_wrapping_check"));
         assert!(code_joined.contains("third_arg);"));
         assert!(code_joined.contains("indented_second_line();"));
+    }
+
+    #[test]
+    fn incremental_reader_cache_zero_invalidation_on_hover_scroll_search_and_single_msg_rebuild() {
+        use crate::ui::{
+            action::{dispatch, Action},
+            overlays::Overlay,
+        };
+
+        MAIL_READER_CACHE.with(|c| c.borrow_mut().entries.clear());
+        MAIL_MSG_RENDER_CACHE.with(|c| c.borrow_mut().clear());
+        RENDERED_MAIL_MESSAGES.with(|c| c.set(0));
+
+        let (mut app, mut ui) = make_reader_test_app();
+        ui.inline_images = false;
+        ui.group_threads = true;
+
+        let make_msg = |id: &str, hour: u32, html: &str| {
+            let mut m = sample_mail(id, "conv-inc", html);
+            m.received_at = format!("2026-11-19T{hour:02}:00:00Z");
+            m.meeting_request = None;
+            m
+        };
+        let m1 = make_msg("inc-1", 8, "<p>First message body</p>");
+        let m2 = make_msg("inc-2", 9, "<p>Second message body</p>");
+        let m3 = make_msg(
+            "inc-3",
+            10,
+            r#"<p>Latest message body</p><div id="divRplyFwdMsg"><p>Quoted history line</p></div>"#,
+        );
+        app.mail_messages = vec![m3.clone(), m2.clone(), m1.clone()];
+        app.mail_detail_cache.insert(m1.id.clone(), m1.clone());
+        app.mail_detail_cache.insert(m2.id.clone(), m2.clone());
+        app.mail_detail_cache.insert(m3.id.clone(), m3.clone());
+        app.set_active_mail_id(Some("inc-3".into()));
+
+        // Initial render of 3-message thread renders all 3 messages.
+        let (text0, hitmap0) = render_reader_text(&mut app, &mut ui);
+        assert!(text0.contains("Latest message body"));
+        assert!(hitmap0.region_of(HitTarget::ThreadItem(0)).is_some());
+        assert!(hitmap0.region_of(HitTarget::ThreadItem(1)).is_some());
+        assert!(hitmap0.region_of(HitTarget::QuotedToggle(2)).is_some());
+        assert_eq!(RENDERED_MAIL_MESSAGES.with(|c| c.get()), 3);
+
+        // Scroll, hover movement, and opening/closing Search overlay -> 0 re-renders.
+        ui.mail_read_scroll.offset = 2;
+        ui.hover.set_coords(12, 5);
+        render_reader_text(&mut app, &mut ui);
+        ui.push_overlay(Overlay::search());
+        render_reader_text(&mut app, &mut ui);
+        ui.close_top_overlay();
+        ui.mail_read_scroll.offset = 0;
+        render_reader_text(&mut app, &mut ui);
+        assert_eq!(
+            RENDERED_MAIL_MESSAGES.with(|c| c.get()),
+            3,
+            "hover, scroll, and search overlay must cause zero reader re-renders"
+        );
+
+        // Unrelated `mail_data_gen` bump still reuses all 3 per-message cache entries -> 0 re-renders.
+        app.bump_mail_gen();
+        render_reader_text(&mut app, &mut ui);
+        assert_eq!(
+            RENDERED_MAIL_MESSAGES.with(|c| c.get()),
+            3,
+            "unrelated mail_data_gen bump must hit per-message FxHashMap cache"
+        );
+
+        // Expanding quoted history on m3 re-renders ONLY m3 (1 message), reusing m1 and m2.
+        dispatch(Action::ToggleQuotedHistory, &mut app, &mut ui);
+        let (expanded_q, _) = render_reader_text(&mut app, &mut ui);
+        assert!(expanded_q.contains("Quoted history line"));
+        assert_eq!(
+            RENDERED_MAIL_MESSAGES.with(|c| c.get()),
+            4,
+            "toggling quoted history must only re-render the affected message"
+        );
+
+        // Expanding older thread message m2 re-renders ONLY m2 (1 message), reusing m1 and m3.
+        app.expanded_thread_ids.insert("inc-2".into());
+        let (expanded_t, _) = render_reader_text(&mut app, &mut ui);
+        assert!(expanded_t.contains("Second message body"));
+        assert_eq!(
+            RENDERED_MAIL_MESSAGES.with(|c| c.get()),
+            5,
+            "expanding one older thread message must only re-render that message"
+        );
+    }
+
+    #[test]
+    fn msg_render_cache_bounded_lru_half_eviction() {
+        let mut cache = MailMsgRenderCache::new();
+        let empty: Arc<[RenderedLine]> = Arc::from([]);
+
+        // Insert MAIL_MSG_RENDER_CACHE_MAX + 1 entries across distinct frames.
+        for i in 0..=(MAIL_MSG_RENDER_CACHE_MAX as u64) {
+            let frame = cache.bump_frame();
+            let key = MailMsgRenderKey {
+                msg_id_hash: i,
+                rev_hash: 1,
+                env_sig: 1,
+                width: 80,
+                flags: MSG_FLAG_EXPANDED,
+            };
+            cache.insert(key, frame, Arc::clone(&empty));
+        }
+
+        assert!(
+            cache.len() <= MAIL_MSG_RENDER_CACHE_MAX / 2 + 1,
+            "expected half-eviction to <= {}, got {}",
+            MAIL_MSG_RENDER_CACHE_MAX / 2 + 1,
+            cache.len()
+        );
+        // Most recently inserted key must still be retained.
+        let hottest = MailMsgRenderKey {
+            msg_id_hash: MAIL_MSG_RENDER_CACHE_MAX as u64,
+            rev_hash: 1,
+            env_sig: 1,
+            width: 80,
+            flags: MSG_FLAG_EXPANDED,
+        };
+        let frame = cache.bump_frame();
+        assert!(cache.get(&hottest, frame).is_some());
     }
 }
