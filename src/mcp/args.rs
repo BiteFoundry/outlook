@@ -38,11 +38,8 @@ fn only(args: &Args<'_>, tool: &str, fields: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-pub fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
-    let args = Args::new(arguments).map_err(err_msg)?;
-
+fn validate_mail_read_args(name: &str, args: &Args<'_>) -> Result<(), String> {
     match name {
-        "whoami" => Ok(()),
         "list_mail_folders" => {
             args.bounded_usize("limit", 50, 1, 200).map_err(err_msg)?;
             let cursor = args.optional_str("cursor").map_err(err_msg)?;
@@ -58,7 +55,7 @@ pub fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
         }
         "list_messages" => {
             only(
-                &args,
+                args,
                 name,
                 &[
                     "folder", "limit", "cursor", "unread", "flagged", "focused", "compact",
@@ -77,7 +74,7 @@ pub fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
         }
         "get_message" => {
             only(
-                &args,
+                args,
                 name,
                 &["message_id", "mark_read", "compact", "fields", "offline"],
             )?;
@@ -88,6 +85,34 @@ pub fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
             args.optional_str_array("fields").map_err(err_msg)?;
             Ok(())
         }
+        "download_attachment" => {
+            args.required_str("message_id").map_err(err_msg)?;
+            args.optional_usize("attachment_index").map_err(err_msg)?;
+            args.optional_str("attachment").map_err(err_msg)?;
+            args.optional_str("output_dir").map_err(err_msg)?;
+            args.optional_bool("offline").map_err(err_msg)?;
+            Ok(())
+        }
+        "search_mail" => {
+            only(
+                args,
+                name,
+                &["query", "folder", "limit", "cursor", "compact", "offline"],
+            )?;
+            args.required_str("query").map_err(err_msg)?;
+            args.optional_str("folder").map_err(err_msg)?;
+            args.bounded_usize("limit", 25, 1, 200).map_err(err_msg)?;
+            args.optional_str("cursor").map_err(err_msg)?;
+            args.optional_bool("compact").map_err(err_msg)?;
+            args.optional_bool("offline").map_err(err_msg)?;
+            Ok(())
+        }
+        other => Err(format!("unknown tool: {other}")),
+    }
+}
+
+fn validate_mail_write_args(name: &str, args: &Args<'_>) -> Result<(), String> {
+    match name {
         "send_mail" => {
             let to = args.required_str_array("to").map_err(err_msg)?;
             cli::check_recipient_addresses(&to).map_err(format_error)?;
@@ -120,7 +145,7 @@ pub fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
             Ok(())
         }
         "update_draft" => {
-            only(&args, name, &["message_id", "subject", "body", "body_html"])?;
+            only(args, name, &["message_id", "subject", "body", "body_html"])?;
             args.required_str("message_id").map_err(err_msg)?;
             let subject = args.optional_text("subject").map_err(err_msg)?;
             let body = args.optional_text("body").map_err(err_msg)?;
@@ -133,52 +158,9 @@ pub fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
             }
             Ok(())
         }
-        "update_event" => {
-            only(&args, name, &["event_id", "subject", "start", "end"])?;
-            args.required_str("event_id").map_err(err_msg)?;
-            let subject = args.optional_text("subject").map_err(err_msg)?;
-            let start = args
-                .optional_text("start")
-                .map_err(err_msg)?
-                .as_deref()
-                .map(CalendarEditTime::parse)
-                .transpose()
-                .map_err(format_error)?;
-            let end = args
-                .optional_text("end")
-                .map_err(err_msg)?
-                .as_deref()
-                .map(CalendarEditTime::parse)
-                .transpose()
-                .map_err(format_error)?;
-            if subject.is_none() && start.is_none() && end.is_none() {
-                return Err("Provide an event subject, start, or end to update.".into());
-            }
-            Ok(())
-        }
-        "update_task" => {
-            only(&args, name, &["task_id", "list", "title", "due"])?;
-            args.required_str("task_id").map_err(err_msg)?;
-            args.optional_str("list").map_err(err_msg)?;
-            let title = args.optional_text("title").map_err(err_msg)?;
-            let due = args
-                .optional_text("due")
-                .map_err(err_msg)?
-                .as_deref()
-                .map(cli::normalize_todo_edit_due)
-                .transpose()
-                .map_err(format_error)?;
-            if title.as_deref().is_some_and(|t| t.trim().is_empty()) {
-                return Err("Task title must not be empty.".into());
-            }
-            if title.is_none() && due.is_none() {
-                return Err("Provide a task title or due date to update.".into());
-            }
-            Ok(())
-        }
         "update_message" => {
             only(
-                &args,
+                args,
                 name,
                 &[
                     "message_id",
@@ -214,31 +196,15 @@ pub fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
             args.required_true("confirm").map_err(err_msg)?;
             Ok(())
         }
-        "download_attachment" => {
-            args.required_str("message_id").map_err(err_msg)?;
-            args.optional_usize("attachment_index").map_err(err_msg)?;
-            args.optional_str("attachment").map_err(err_msg)?;
-            args.optional_str("output_dir").map_err(err_msg)?;
-            args.optional_bool("offline").map_err(err_msg)?;
-            Ok(())
-        }
-        "search_mail" => {
-            only(
-                &args,
-                name,
-                &["query", "folder", "limit", "cursor", "compact", "offline"],
-            )?;
-            args.required_str("query").map_err(err_msg)?;
-            args.optional_str("folder").map_err(err_msg)?;
-            args.bounded_usize("limit", 25, 1, 200).map_err(err_msg)?;
-            args.optional_str("cursor").map_err(err_msg)?;
-            args.optional_bool("compact").map_err(err_msg)?;
-            args.optional_bool("offline").map_err(err_msg)?;
-            Ok(())
-        }
+        other => Err(format!("unknown tool: {other}")),
+    }
+}
+
+fn validate_calendar_args(name: &str, args: &Args<'_>) -> Result<(), String> {
+    match name {
         "list_events" => {
             only(
-                &args,
+                args,
                 name,
                 &[
                     "from", "start", "to", "end", "days", "limit", "compact", "offline",
@@ -269,7 +235,7 @@ pub fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
             Ok(())
         }
         "get_event" => {
-            only(&args, name, &["event_id", "compact", "fields", "offline"])?;
+            only(args, name, &["event_id", "compact", "fields", "offline"])?;
             args.required_str("event_id").map_err(err_msg)?;
             args.optional_bool("compact").map_err(err_msg)?;
             args.optional_str_array("fields").map_err(err_msg)?;
@@ -292,6 +258,29 @@ pub fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
             args.optional_bool("is_online_meeting").map_err(err_msg)?;
             Ok(())
         }
+        "update_event" => {
+            only(args, name, &["event_id", "subject", "start", "end"])?;
+            args.required_str("event_id").map_err(err_msg)?;
+            let subject = args.optional_text("subject").map_err(err_msg)?;
+            let start = args
+                .optional_text("start")
+                .map_err(err_msg)?
+                .as_deref()
+                .map(CalendarEditTime::parse)
+                .transpose()
+                .map_err(format_error)?;
+            let end = args
+                .optional_text("end")
+                .map_err(err_msg)?
+                .as_deref()
+                .map(CalendarEditTime::parse)
+                .transpose()
+                .map_err(format_error)?;
+            if subject.is_none() && start.is_none() && end.is_none() {
+                return Err("Provide an event subject, start, or end to update.".into());
+            }
+            Ok(())
+        }
         "respond_event" => {
             args.required_str("event_id").map_err(err_msg)?;
             let resp = args.required_str("response").map_err(err_msg)?;
@@ -304,6 +293,13 @@ pub fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
             args.required_true("confirm").map_err(err_msg)?;
             Ok(())
         }
+        other => Err(format!("unknown tool: {other}")),
+    }
+}
+
+fn validate_workspace_args(name: &str, args: &Args<'_>) -> Result<(), String> {
+    match name {
+        "whoami" => Ok(()),
         "list_todo_lists" => {
             args.bounded_usize("limit", 50, 1, 200).map_err(err_msg)?;
             let cursor = args.optional_str("cursor").map_err(err_msg)?;
@@ -347,12 +343,51 @@ pub fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
             args.optional_bool("completed").map_err(err_msg)?;
             Ok(())
         }
+        "update_task" => {
+            only(args, name, &["task_id", "list", "title", "due"])?;
+            args.required_str("task_id").map_err(err_msg)?;
+            args.optional_str("list").map_err(err_msg)?;
+            let title = args.optional_text("title").map_err(err_msg)?;
+            let due = args
+                .optional_text("due")
+                .map_err(err_msg)?
+                .as_deref()
+                .map(cli::normalize_todo_edit_due)
+                .transpose()
+                .map_err(format_error)?;
+            if title.as_deref().is_some_and(|t| t.trim().is_empty()) {
+                return Err("Task title must not be empty.".into());
+            }
+            if title.is_none() && due.is_none() {
+                return Err("Provide a task title or due date to update.".into());
+            }
+            Ok(())
+        }
         "search_contacts" => {
             args.optional_str("query").map_err(err_msg)?;
             args.bounded_usize("limit", 25, 1, 200).map_err(err_msg)?;
             args.optional_bool("offline").map_err(err_msg)?;
             Ok(())
         }
+        other => Err(format!("unknown tool: {other}")),
+    }
+}
+
+pub fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
+    let args = Args::new(arguments).map_err(err_msg)?;
+
+    match name {
+        "list_mail_folders"
+        | "list_messages"
+        | "get_message"
+        | "download_attachment"
+        | "search_mail" => validate_mail_read_args(name, &args),
+        "send_mail" | "reply_mail" | "forward_mail" | "update_draft" | "update_message"
+        | "delete_message" => validate_mail_write_args(name, &args),
+        "list_events" | "get_event" | "create_event" | "update_event" | "respond_event"
+        | "delete_event" => validate_calendar_args(name, &args),
+        "whoami" | "list_todo_lists" | "list_tasks" | "create_task" | "complete_task"
+        | "update_task" | "search_contacts" => validate_workspace_args(name, &args),
         other => Err(format!("unknown tool: {other}")),
     }
 }

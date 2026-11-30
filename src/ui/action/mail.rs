@@ -20,6 +20,15 @@ pub(super) fn try_dispatch(
     app: &mut AppState,
     ui: &mut UiState,
 ) -> DispatchOutcome {
+    let action = match try_dispatch_compose_action(action, app, ui) {
+        DispatchOutcome::Handled(quit) => return DispatchOutcome::Handled(quit),
+        DispatchOutcome::Unhandled(action) => action,
+    };
+    let action = match try_dispatch_link_action(action, app, ui) {
+        DispatchOutcome::Handled(quit) => return DispatchOutcome::Handled(quit),
+        DispatchOutcome::Unhandled(action) => action,
+    };
+
     match action {
         Action::SelectMailFolder(folder_id) => {
             ui.active_nav_tab = TAB_MAIL;
@@ -27,6 +36,93 @@ pub(super) fn try_dispatch(
             ui.narrow_pane = NarrowPane::List;
             ui.set_focus(Focus::List);
         }
+        Action::MailArchive => {
+            if ui.active_nav_tab == TAB_MAIL {
+                app.archive_selected_mail(ui);
+            }
+        }
+        Action::DeleteItem => match ui.active_nav_tab {
+            TAB_MAIL => request_delete_selected_mail(app, ui),
+            TAB_CALENDAR => {
+                let _ = dispatch(Action::DeleteCalendarEvent, app, ui);
+            }
+            TAB_TASKS => {
+                let _ = dispatch(Action::DeleteTodoTask, app, ui);
+            }
+            _ => {}
+        },
+        Action::ConfirmDeleteMail => app.delete_selected_mail(ui),
+        Action::YankMessageBody => yank_selected_body(app, ui),
+        Action::YankWebLink => yank_selected_link(app, ui),
+        Action::YankMessageId => yank_selected_id(app, ui),
+        Action::YankSubject => yank_selected_subject(app, ui),
+        Action::MailToggleRead => {
+            if ui.active_nav_tab == TAB_MAIL {
+                app.toggle_mail_read(ui);
+            }
+        }
+        Action::MailToggleFlag => {
+            if ui.active_nav_tab == TAB_MAIL {
+                app.toggle_mail_flag(ui);
+            }
+        }
+        Action::OpenFolderPicker => {
+            if ui.active_nav_tab == TAB_MAIL {
+                if let Some(id) = app.active_mail_id.clone() {
+                    ui.close_overlays_of(OverlayKind::FolderPicker);
+                    ui.push_overlay(Overlay::folder_picker(vec![id]));
+                }
+            }
+        }
+        Action::MoveMailToFolder {
+            message_ids,
+            destination_folder_id,
+            destination_name,
+        } => {
+            app.move_mail_to_folder(ui, message_ids, destination_folder_id, destination_name);
+        }
+        Action::ToggleGroupThreads => toggle_group_threads(app, ui),
+        Action::ToggleThreadMessages => toggle_thread_messages(app, ui),
+        Action::ToggleFocusedOnly => toggle_focused_only(app, ui),
+        Action::ToggleUnreadFilter => toggle_unread_filter(app, ui),
+        Action::ToggleQuotedHistory => {
+            if let Some(id) = app.active_mail_id.clone() {
+                if !app.expanded_quoted_ids.remove(&id) {
+                    app.expanded_quoted_ids.insert(id);
+                }
+                app.bump_mail_gen();
+            }
+        }
+        Action::DownloadLatestAttachment => {
+            if let Some(msg) = app.active_mail().cloned() {
+                if !parser::effective_mail_attachments(&msg).is_empty() {
+                    app.download_mail_attachment(ui, msg.id, 0);
+                } else {
+                    ui.info("No attachments in selected email");
+                }
+            }
+        }
+        Action::DownloadMailAttachment {
+            msg_id,
+            attach_index,
+        } => {
+            app.download_mail_attachment(ui, msg_id, attach_index);
+        }
+        Action::LoadOlderMail => {
+            app.maybe_autoload_older_mail();
+        }
+        other => return DispatchOutcome::Unhandled(other),
+    }
+
+    DispatchOutcome::Handled(false)
+}
+
+fn try_dispatch_compose_action(
+    action: Action,
+    app: &mut AppState,
+    ui: &mut UiState,
+) -> DispatchOutcome {
+    match action {
         Action::OpenMailCompose => {
             let mode = MailComposeMode::New;
             let mut compose = match app.draft_store.get_mail(&mode.draft_key()) {
@@ -74,168 +170,6 @@ pub(super) fn try_dispatch(
                 ui.push_overlay(Overlay::mail_compose(compose));
             }
         }
-        Action::MailArchive => {
-            if ui.active_nav_tab == TAB_MAIL {
-                app.archive_selected_mail(ui);
-            }
-        }
-        Action::DeleteItem => match ui.active_nav_tab {
-            TAB_MAIL => request_delete_selected_mail(app, ui),
-            TAB_CALENDAR => {
-                let _ = dispatch(Action::DeleteCalendarEvent, app, ui);
-            }
-            TAB_TASKS => {
-                let _ = dispatch(Action::DeleteTodoTask, app, ui);
-            }
-            _ => {}
-        },
-        Action::ConfirmDeleteMail => {
-            app.delete_selected_mail(ui);
-        }
-        Action::YankMessageBody => yank_selected_body(app, ui),
-        Action::YankWebLink => yank_selected_link(app, ui),
-        Action::YankMessageId => yank_selected_id(app, ui),
-        Action::YankSubject => yank_selected_subject(app, ui),
-        Action::MailToggleRead => {
-            if ui.active_nav_tab == TAB_MAIL {
-                app.toggle_mail_read(ui);
-            }
-        }
-        Action::MailToggleFlag => {
-            if ui.active_nav_tab == TAB_MAIL {
-                app.toggle_mail_flag(ui);
-            }
-        }
-        Action::OpenFolderPicker => {
-            if ui.active_nav_tab == TAB_MAIL {
-                if let Some(id) = app.active_mail_id.clone() {
-                    ui.close_overlays_of(OverlayKind::FolderPicker);
-                    ui.push_overlay(Overlay::folder_picker(vec![id]));
-                }
-            }
-        }
-        Action::MoveMailToFolder {
-            message_ids,
-            destination_folder_id,
-            destination_name,
-        } => {
-            app.move_mail_to_folder(ui, message_ids, destination_folder_id, destination_name);
-        }
-        Action::ToggleGroupThreads => {
-            ui.group_threads = !ui.group_threads;
-            app.config.group_threads = ui.group_threads;
-            let _ = app.config.save();
-            app.sync_displayed_mail_details(ui.group_threads, true);
-            ui.info(if ui.group_threads {
-                "Thread grouping: On"
-            } else {
-                "Thread grouping: Off"
-            });
-        }
-        Action::ToggleThreadMessages => toggle_thread_messages(app, ui),
-        Action::ToggleFocusedOnly => {
-            ui.focused_only = !ui.focused_only;
-            app.config.focused_only = ui.focused_only;
-            let _ = app.config.save();
-            app.select_first_visible_mail(ui);
-            ui.info(if ui.focused_only {
-                "Filter: Focused Inbox"
-            } else {
-                "Filter: All Mail"
-            });
-        }
-        Action::ToggleUnreadFilter => {
-            ui.mail_unread_only = !ui.mail_unread_only;
-            app.select_first_visible_mail(ui);
-            ui.info(if ui.mail_unread_only {
-                "Filter: Unread only"
-            } else {
-                "Filter: All messages"
-            });
-        }
-        Action::ToggleQuotedHistory => {
-            if let Some(id) = app.active_mail_id.clone() {
-                if !app.expanded_quoted_ids.remove(&id) {
-                    app.expanded_quoted_ids.insert(id);
-                }
-                app.bump_mail_gen();
-            }
-        }
-        Action::DownloadLatestAttachment => {
-            if let Some(msg) = app.active_mail().cloned() {
-                if !parser::effective_mail_attachments(&msg).is_empty() {
-                    app.download_mail_attachment(ui, msg.id, 0);
-                } else {
-                    ui.info("No attachments in selected email");
-                }
-            }
-        }
-        Action::DownloadMailAttachment {
-            msg_id,
-            attach_index,
-        } => {
-            app.download_mail_attachment(ui, msg_id, attach_index);
-        }
-        Action::OpenActiveLink => {
-            let url = match ui.active_nav_tab {
-                TAB_MAIL => app.active_mail().and_then(|m| {
-                    m.meeting_request
-                        .as_ref()
-                        .and_then(|mr| mr.online_meeting_url.clone())
-                        .or_else(|| m.web_link.clone())
-                }),
-                TAB_CALENDAR => app
-                    .active_event()
-                    .and_then(|e| e.online_meeting_url.clone().or_else(|| e.web_link.clone())),
-                _ => None,
-            };
-            if let Some(link) = url {
-                match open::that(&link) {
-                    Ok(()) => ui.info(format!("Opened link: {link}")),
-                    Err(e) => ui.error(format!("Failed to open link: {e}")),
-                }
-            } else {
-                ui.info("No meeting or web link on selected item");
-            }
-        }
-        Action::OpenLinkExtractor => {
-            let overlay = match ui.active_nav_tab {
-                TAB_MAIL => app.active_mail().map(LinkExtractorOverlay::from_mail),
-                TAB_CALENDAR => app.active_event().map(LinkExtractorOverlay::from_event),
-                _ => None,
-            };
-            match overlay {
-                Some(ov) if !ov.links.is_empty() => {
-                    ui.close_overlays_of(OverlayKind::Links);
-                    ui.push_overlay(Overlay::links(ov));
-                }
-                Some(_) => ui.info("No URLs found in selected item"),
-                None => ui.info("Select an email or calendar event to extract links"),
-            }
-        }
-        Action::ToggleShowLinkUrls => {
-            ui.show_link_urls = !ui.show_link_urls;
-            ui.info(if ui.show_link_urls {
-                "Inline link URLs (href): Shown"
-            } else {
-                "Inline link URLs (href): Hidden"
-            });
-        }
-        Action::OpenUrl(url) => match open::that(&url) {
-            Ok(()) => ui.info(format!("Opened URL: {url}")),
-            Err(e) => ui.error(format!("Failed to open URL: {e}")),
-        },
-        Action::CopyUrlToClipboard(url) => {
-            match arboard::Clipboard::new().and_then(|mut cb| cb.set_text(url.clone())) {
-                Ok(()) => ui.success(format!("Copied URL: {url}")),
-                Err(e) => ui.error(format!("Clipboard copy failed: {e}")),
-            }
-        }
-        Action::LoadOlderMail => {
-            app.maybe_autoload_older_mail();
-        }
-
-        // Compose submission & draft stashing
         Action::SubmitMailCompose => {
             if let Some(Overlay::MailCompose(compose)) = ui.overlays.last() {
                 let compose = compose.clone();
@@ -257,22 +191,7 @@ pub(super) fn try_dispatch(
                 ui.push_overlay(Overlay::mail_compose(compose));
             }
         }
-        Action::AttachComposeFile(path) => {
-            let name = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("file")
-                .to_string();
-            if let Some(Overlay::MailCompose(ref mut compose)) = ui.overlays.last_mut() {
-                compose.attach_file(path);
-                ui.info(format!("Attached file: {name}"));
-            } else {
-                let mut compose = MailComposeOverlay::new();
-                compose.attach_file(path);
-                ui.push_overlay(Overlay::mail_compose(compose));
-                ui.info(format!("Attached file to new draft: {name}"));
-            }
-        }
+        Action::AttachComposeFile(path) => attach_compose_file(ui, path),
         Action::OpenFilePicker => {
             ui.close_overlays_of(OverlayKind::FilePicker);
             ui.push_overlay(Overlay::file_picker());
@@ -282,13 +201,133 @@ pub(super) fn try_dispatch(
                 ui.editor_requested = true;
             }
         }
-        Action::PasteClipboard => {
-            paste_clipboard(app, ui);
+        Action::PasteClipboard => paste_clipboard(app, ui),
+        other => return DispatchOutcome::Unhandled(other),
+    }
+
+    DispatchOutcome::Handled(false)
+}
+
+fn try_dispatch_link_action(
+    action: Action,
+    app: &mut AppState,
+    ui: &mut UiState,
+) -> DispatchOutcome {
+    match action {
+        Action::OpenActiveLink => open_active_link(app, ui),
+        Action::OpenLinkExtractor => open_link_extractor(app, ui),
+        Action::ToggleShowLinkUrls => {
+            ui.show_link_urls = !ui.show_link_urls;
+            ui.info(if ui.show_link_urls {
+                "Inline link URLs (href): Shown"
+            } else {
+                "Inline link URLs (href): Hidden"
+            });
+        }
+        Action::OpenUrl(url) => match open::that(&url) {
+            Ok(()) => ui.info(format!("Opened URL: {url}")),
+            Err(e) => ui.error(format!("Failed to open URL: {e}")),
+        },
+        Action::CopyUrlToClipboard(url) => {
+            match arboard::Clipboard::new().and_then(|mut cb| cb.set_text(url.clone())) {
+                Ok(()) => ui.success(format!("Copied URL: {url}")),
+                Err(e) => ui.error(format!("Clipboard copy failed: {e}")),
+            }
         }
         other => return DispatchOutcome::Unhandled(other),
     }
 
     DispatchOutcome::Handled(false)
+}
+
+fn toggle_group_threads(app: &mut AppState, ui: &mut UiState) {
+    ui.group_threads = !ui.group_threads;
+    app.config.group_threads = ui.group_threads;
+    let _ = app.config.save();
+    app.sync_displayed_mail_details(ui.group_threads, true);
+    ui.info(if ui.group_threads {
+        "Thread grouping: On"
+    } else {
+        "Thread grouping: Off"
+    });
+}
+
+fn toggle_focused_only(app: &mut AppState, ui: &mut UiState) {
+    ui.focused_only = !ui.focused_only;
+    app.config.focused_only = ui.focused_only;
+    let _ = app.config.save();
+    app.select_first_visible_mail(ui);
+    ui.info(if ui.focused_only {
+        "Filter: Focused Inbox"
+    } else {
+        "Filter: All Mail"
+    });
+}
+
+fn toggle_unread_filter(app: &mut AppState, ui: &mut UiState) {
+    ui.mail_unread_only = !ui.mail_unread_only;
+    app.select_first_visible_mail(ui);
+    ui.info(if ui.mail_unread_only {
+        "Filter: Unread only"
+    } else {
+        "Filter: All messages"
+    });
+}
+
+fn open_active_link(app: &AppState, ui: &mut UiState) {
+    let url = match ui.active_nav_tab {
+        TAB_MAIL => app.active_mail().and_then(|m| {
+            m.meeting_request
+                .as_ref()
+                .and_then(|mr| mr.online_meeting_url.clone())
+                .or_else(|| m.web_link.clone())
+        }),
+        TAB_CALENDAR => app
+            .active_event()
+            .and_then(|e| e.online_meeting_url.clone().or_else(|| e.web_link.clone())),
+        _ => None,
+    };
+    if let Some(link) = url {
+        match open::that(&link) {
+            Ok(()) => ui.info(format!("Opened link: {link}")),
+            Err(e) => ui.error(format!("Failed to open link: {e}")),
+        }
+    } else {
+        ui.info("No meeting or web link on selected item");
+    }
+}
+
+fn open_link_extractor(app: &AppState, ui: &mut UiState) {
+    let overlay = match ui.active_nav_tab {
+        TAB_MAIL => app.active_mail().map(LinkExtractorOverlay::from_mail),
+        TAB_CALENDAR => app.active_event().map(LinkExtractorOverlay::from_event),
+        _ => None,
+    };
+    match overlay {
+        Some(ov) if !ov.links.is_empty() => {
+            ui.close_overlays_of(OverlayKind::Links);
+            ui.push_overlay(Overlay::links(ov));
+        }
+        Some(_) => ui.info("No URLs found in selected item"),
+        None => ui.info("Select an email or calendar event to extract links"),
+    }
+}
+
+fn attach_compose_file(ui: &mut UiState, path: std::path::PathBuf) {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("file")
+        .to_string();
+    if let Some(Overlay::MailCompose(ref mut compose)) = ui.overlays.last_mut() {
+        compose.attach_file(path);
+        ui.info(format!("Attached file: {name}"));
+    } else {
+        let mut compose = MailComposeOverlay::new();
+        compose.attach_file(path);
+        ui.push_overlay(Overlay::mail_compose(compose));
+        ui.info(format!("Attached file to new draft: {name}"));
+    }
 }
 
 /// Ids of the messages above the newest one in the active grouped conversation, oldest first,

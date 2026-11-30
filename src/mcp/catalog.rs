@@ -48,19 +48,22 @@ fn destructive_tool(name: &str, title: &str, description: &str, input_schema: Va
     )
 }
 
-pub(super) fn tool_defs() -> Vec<McpToolDef> {
+fn account_tools() -> Vec<McpToolDef> {
+    vec![read_tool(
+        "whoami",
+        "Get Current User Info",
+        false,
+        "Display the signed-in Microsoft 365 user identity, token expiry, OAuth scopes, and auth source (outlook-cli vs shared teams-cli). Reads local token state only with no Microsoft Graph request. Returns { authenticated, auth_source, user_id, display_name, email, client_id, tenant_id, auth_mode, expires_at, expired, scopes, roles }.",
+        json!({
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+        }),
+    )]
+}
+
+fn mail_read_tools() -> Vec<McpToolDef> {
     vec![
-        read_tool(
-            "whoami",
-            "Get Current User Info",
-            false,
-            "Display the signed-in Microsoft 365 user identity, token expiry, OAuth scopes, and auth source (outlook-cli vs shared teams-cli). Reads local token state only with no Microsoft Graph request. Returns { authenticated, auth_source, user_id, display_name, email, client_id, tenant_id, auth_mode, expires_at, expired, scopes, roles }.",
-            json!({
-                "type": "object",
-                "properties": {},
-                "additionalProperties": false
-            }),
-        ),
         read_tool(
             "list_mail_folders",
             "List Mail Folders",
@@ -119,6 +122,11 @@ pub(super) fn tool_defs() -> Vec<McpToolDef> {
                 "required": ["message_id"]
             }),
         ),
+    ]
+}
+
+fn mail_action_tools() -> Vec<McpToolDef> {
+    vec![
         write_tool(
             "send_mail",
             "Send Mail",
@@ -243,6 +251,11 @@ pub(super) fn tool_defs() -> Vec<McpToolDef> {
                 "required": ["query"]
             }),
         ),
+    ]
+}
+
+fn calendar_tools() -> Vec<McpToolDef> {
+    vec![
         read_tool(
             "list_events",
             "List Calendar Events",
@@ -336,6 +349,11 @@ pub(super) fn tool_defs() -> Vec<McpToolDef> {
                 "additionalProperties": false
             }),
         ),
+    ]
+}
+
+fn task_tools() -> Vec<McpToolDef> {
+    vec![
         read_tool(
             "list_todo_lists",
             "List To Do Lists",
@@ -402,21 +420,29 @@ pub(super) fn tool_defs() -> Vec<McpToolDef> {
                 "additionalProperties": false
             }),
         ),
-        read_tool(
-            "search_contacts",
-            "Search Contacts",
-            true,
-            "List or search personal Outlook contacts and the Microsoft Entra organization directory to look up email addresses before send_mail, forward_mail, or create_event. An online query reads personal contacts and the organization directory (2-3 Graph requests) and caches results; offline: true searches the local SQLite cache with no Graph request. Returns { contacts, directory }.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "query": { "type": "string", "description": "Optional name or email search string; omit to list personal contacts." },
-                    "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum number of contacts to return (1-200, default 25)." },
-                    "offline": { "type": "boolean", "description": "Read the local cache only; no Graph request." }
-                },
-                "additionalProperties": false
-            }),
-        ),
+    ]
+}
+
+fn contact_tools() -> Vec<McpToolDef> {
+    vec![read_tool(
+        "search_contacts",
+        "Search Contacts",
+        true,
+        "List or search personal Outlook contacts and the Microsoft Entra organization directory to look up email addresses before send_mail, forward_mail, or create_event. An online query reads personal contacts and the organization directory (2-3 Graph requests) and caches results; offline: true searches the local SQLite cache with no Graph request. Returns { contacts, directory }.",
+        json!({
+            "type": "object",
+            "properties": {
+                "query": { "type": "string", "description": "Optional name or email search string; omit to list personal contacts." },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum number of contacts to return (1-200, default 25)." },
+                "offline": { "type": "boolean", "description": "Read the local cache only; no Graph request." }
+            },
+            "additionalProperties": false
+        }),
+    )]
+}
+
+fn update_tools() -> Vec<McpToolDef> {
+    vec![
         write_tool(
             "update_draft",
             "Update Mail Draft",
@@ -469,6 +495,18 @@ pub(super) fn tool_defs() -> Vec<McpToolDef> {
             }),
         ),
     ]
+}
+
+pub(super) fn tool_defs() -> Vec<McpToolDef> {
+    let mut defs = Vec::with_capacity(24);
+    defs.extend(account_tools());
+    defs.extend(mail_read_tools());
+    defs.extend(mail_action_tools());
+    defs.extend(calendar_tools());
+    defs.extend(task_tools());
+    defs.extend(contact_tools());
+    defs.extend(update_tools());
+    defs
 }
 
 pub fn tool_catalog() -> Vec<Value> {
