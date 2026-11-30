@@ -5,7 +5,7 @@
 # seconds and match the published release artifact.
 FROM debian:bookworm-slim
 
-ARG OUTLOOK_VERSION=0.5.1
+ARG OUTLOOK_VERSION=0.5.2
 ARG TARGETARCH
 
 LABEL org.opencontainers.image.title="outlook" \
