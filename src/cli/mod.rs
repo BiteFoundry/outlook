@@ -81,6 +81,7 @@ pub async fn run_from_env() -> Result<()> {
         persona,
         cli.command,
         theme_override,
+        cli.no_nerd_fonts,
     ))
     .await;
     if let Err(ref err) = res {
@@ -98,9 +99,10 @@ async fn dispatch_command(
     persona: Persona,
     command: Option<Command>,
     theme_override: Option<String>,
+    no_nerd_fonts: bool,
 ) -> Result<()> {
     match command {
-        None => Box::pin(cmd_tui(cfg, persona, theme_override)).await,
+        None => Box::pin(cmd_tui(cfg, persona, theme_override, no_nerd_fonts)).await,
         Some(Command::Login {
             client_id,
             tenant_id,
@@ -170,6 +172,8 @@ async fn dispatch_command(
             full,
             cursor,
             compact: _,
+            print,
+            pager,
         }) => {
             Box::pin(cmd_mail_list(
                 cfg,
@@ -184,6 +188,9 @@ async fn dispatch_command(
                 json,
                 !full,
                 cursor.as_deref(),
+                print || pager,
+                pager,
+                theme_override.as_deref(),
             ))
             .await
         }
@@ -197,6 +204,8 @@ async fn dispatch_command(
             json,
             full,
             compact: _,
+            print,
+            pager,
         }) => {
             Box::pin(cmd_mail_read(
                 cfg,
@@ -208,6 +217,9 @@ async fn dispatch_command(
                 cached,
                 json,
                 !full,
+                print || pager,
+                pager,
+                theme_override.as_deref(),
             ))
             .await
         }
@@ -572,7 +584,7 @@ async fn dispatch_command(
             repo,
             json,
         }) => Box::pin(cmd_update(cfg, check, force, repo.as_deref(), json)).await,
-        Some(Command::Tui) => Box::pin(cmd_tui(cfg, persona, theme_override)).await,
+        Some(Command::Tui) => Box::pin(cmd_tui(cfg, persona, theme_override, no_nerd_fonts)).await,
         Some(Command::Serve {
             bind,
             port,

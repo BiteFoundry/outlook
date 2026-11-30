@@ -20,6 +20,7 @@ where
                 let _ = iter.next();
                 continue;
             }
+            Some("--no-nerd-fonts") => continue,
             Some(s) if s.starts_with("--theme=") => continue,
             _ => break arg,
         }
@@ -85,6 +86,17 @@ mod tests {
             "outlook",
             "--theme=nord",
             "tui"
+        ]));
+        assert!(needs_multi_thread_runtime(["outlook", "--no-nerd-fonts"]));
+        assert!(needs_multi_thread_runtime([
+            "outlook",
+            "--no-nerd-fonts",
+            "tui"
+        ]));
+        assert!(!needs_multi_thread_runtime([
+            "outlook",
+            "--no-nerd-fonts",
+            "mail"
         ]));
         assert!(!needs_multi_thread_runtime([
             "outlook", "--theme", "nord", "mail"

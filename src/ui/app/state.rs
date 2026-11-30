@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{atomic::AtomicU64, Arc};
 
 use bitefoundry_theme::ThemePickerLayout;
+use bitefoundry_tui_chrome::{IconSet, LeaderState};
 use bitefoundry_tui_mouse::{
     ClickTracker, DragSelectionState, HoverState, PaneDividerDrag, ScrollbarDrag,
 };
@@ -351,6 +352,9 @@ pub struct UiState {
     pub todo_hide_completed: bool,
     pub inline_images: bool,
     pub show_link_urls: bool,
+    pub zoomed_pane: Option<Focus>,
+    pub leader: Option<LeaderState>,
+    pub icons: IconSet,
     pub medium_reader_fullscreen: bool,
     pub narrow_pane: NarrowPane,
     pub editor_requested: bool,
@@ -423,6 +427,9 @@ impl UiState {
             todo_hide_completed: false,
             inline_images: true,
             show_link_urls: false,
+            zoomed_pane: None,
+            leader: None,
+            icons: IconSet::unicode(),
             medium_reader_fullscreen: false,
             narrow_pane: NarrowPane::List,
             editor_requested: false,
@@ -463,7 +470,18 @@ impl UiState {
     }
 
     pub fn from_config_with_theme(config: &AppConfig, cli_theme: Option<&str>) -> Self {
+        let mut s = Self::from_config_with_options(config, cli_theme, false);
+        s.icons = IconSet::unicode();
+        s
+    }
+
+    pub fn from_config_with_options(
+        config: &AppConfig,
+        cli_theme: Option<&str>,
+        no_nerd_fonts: bool,
+    ) -> Self {
         let mut s = Self::new();
+        s.icons = IconSet::resolve(no_nerd_fonts);
         s.show_nav_rail = config.show_nav_rail;
         s.group_threads = config.group_threads;
         s.focused_only = config.focused_only;
@@ -493,6 +511,10 @@ impl UiState {
         s
     }
 
+    pub fn is_zoomed(&self) -> bool {
+        self.zoomed_pane.is_some()
+    }
+
     /// Returns the canonical theme ID currently active (used to pre-select the Theme Picker).
     pub fn current_theme_id(&self) -> String {
         if let Some(ref name) = self.active_theme_name {
@@ -520,6 +542,7 @@ impl UiState {
     }
 
     pub fn push_overlay(&mut self, overlay: Overlay) {
+        self.leader = None;
         self.clicks.reset();
         self.last_click_target = None;
         self.overlays.push(overlay);

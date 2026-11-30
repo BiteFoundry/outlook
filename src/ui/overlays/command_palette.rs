@@ -16,10 +16,10 @@ use ratatui::{
 };
 
 use crate::ui::{
-    action::Action,
+    action::{Action, OutlookActionId, OUTLOOK_ACTIONS},
     app::{AppState, UiState},
     hitmap::{HitMap, HitTarget},
-    overlays::{centered_rect, OverlayKind, OverlayOutcome},
+    overlays::{centered_rect, OverlayOutcome},
 };
 
 #[derive(Debug, Clone)]
@@ -32,94 +32,22 @@ pub struct PaletteItem {
 }
 
 fn palette_commands() -> Vec<PaletteItem> {
-    let cmds = [
-        ("Compose New Email", "c", Action::OpenMailCompose),
-        ("Sync / Refresh All", "Ctrl+R / F5", Action::RefreshAll),
-        (
-            "Theme: Switch Theme",
-            "Ctrl+T",
-            Action::OpenOverlay(OverlayKind::ThemePicker),
-        ),
-        ("Cycle Color Theme", "", Action::CycleTheme),
-        ("Switch to Mail Tab", "1 / Alt+1", Action::SelectNavTab(0)),
-        (
-            "Switch to Calendar Tab",
-            "2 / Alt+2",
-            Action::SelectNavTab(1),
-        ),
-        ("Switch to Tasks Tab", "3 / Alt+3", Action::SelectNavTab(2)),
-        ("New Calendar Event", "n", Action::OpenEventForm),
-        ("New To Do Task", "", Action::OpenNewTodoTask),
-        ("Search Mail", "/ / Ctrl+F", Action::OpenSearch),
-        ("Toggle Thread Grouping", "t", Action::ToggleGroupThreads),
-        (
-            "Expand / Collapse Older Thread Messages",
-            "E",
-            Action::ToggleThreadMessages,
-        ),
-        ("Toggle Focused / All Mail", "F", Action::ToggleFocusedOnly),
-        ("Toggle Unread Filter", "U", Action::ToggleUnreadFilter),
-        (
-            "Toggle Message Density (Cozy / Compact)",
-            "Ctrl+D",
-            Action::ToggleDensity,
-        ),
-        (
-            "Preview Image Attachment",
-            "v / Alt+v",
-            Action::OpenImagePreview,
-        ),
-        (
-            "Open Interactive HTML Preview",
-            "H",
-            Action::OpenHtmlPreview,
-        ),
-        ("Extract Links from Item", "u", Action::OpenLinkExtractor),
-        (
-            "Toggle Inline Link URLs (href)",
-            "h",
-            Action::ToggleShowLinkUrls,
-        ),
-        (
-            "Attach File (File Picker)",
-            "Ctrl+F",
-            Action::OpenFilePicker,
-        ),
-        (
-            "View Attachments",
-            "A",
-            Action::OpenOverlay(OverlayKind::Attachments),
-        ),
-        ("Move Email to Folder", "m", Action::OpenFolderPicker),
-        ("Toggle Left Sidebar", "Ctrl+B", Action::ToggleNavRail),
-        ("Toggle Notifications", "", Action::ToggleNotify),
-        (
-            "Toggle Inline Image Previews",
-            "",
-            Action::ToggleInlineImages,
-        ),
-        ("Load Older Mail", "o", Action::LoadOlderMail),
-        ("Check for Updates", "", Action::CheckForUpdates),
-        ("Install Self-Update", "", Action::ApplySelfUpdate),
-        (
-            "Settings",
-            "Ctrl+,",
-            Action::OpenOverlay(OverlayKind::Settings),
-        ),
-        (
-            "Keyboard Shortcuts Help",
-            "?",
-            Action::OpenOverlay(OverlayKind::Help),
-        ),
-        ("Quit Outlook", "Ctrl+Q", Action::QuitConfirm),
-    ];
-
-    cmds.into_iter()
-        .map(|(label, shortcut, action)| PaletteItem {
-            label: label.to_string(),
-            search_alias: String::new(),
-            shortcut: shortcut.to_string(),
-            action,
+    OUTLOOK_ACTIONS
+        .all()
+        .iter()
+        .filter(|desc| {
+            !matches!(
+                desc.id,
+                OutlookActionId::OpenCommandPalette
+                    | OutlookActionId::YankMessageQuick
+                    | OutlookActionId::NextFocus
+            )
+        })
+        .map(|desc| PaletteItem {
+            label: desc.label.to_string(),
+            search_alias: format!("{} {}", desc.group, desc.keys.concat()),
+            shortcut: desc.keys.join(" "),
+            action: desc.id.to_action(),
             base_priority: 0,
         })
         .collect()
@@ -493,6 +421,7 @@ fn fuzzy_matches(haystack: &str, needle: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::overlays::OverlayKind;
     use crate::{
         auth::AuthManager,
         config::AppConfig,

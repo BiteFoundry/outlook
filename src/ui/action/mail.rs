@@ -2,6 +2,8 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use bitefoundry_tui_chrome::ConfirmSpec;
+
 use crate::img_preview;
 use crate::parser;
 use crate::ui::app::{AppState, Focus, NarrowPane, UiMsg, UiState};
@@ -78,11 +80,22 @@ pub(super) fn try_dispatch(
             }
         }
         Action::DeleteItem => match ui.active_nav_tab {
-            TAB_MAIL => app.delete_selected_mail(ui),
-            TAB_CALENDAR => app.delete_selected_calendar_event(ui),
-            TAB_TASKS => app.delete_selected_todo_task(ui),
+            TAB_MAIL => request_delete_selected_mail(app, ui),
+            TAB_CALENDAR => {
+                let _ = dispatch(Action::DeleteCalendarEvent, app, ui);
+            }
+            TAB_TASKS => {
+                let _ = dispatch(Action::DeleteTodoTask, app, ui);
+            }
             _ => {}
         },
+        Action::ConfirmDeleteMail => {
+            app.delete_selected_mail(ui);
+        }
+        Action::YankMessageBody => yank_selected_body(app, ui),
+        Action::YankWebLink => yank_selected_link(app, ui),
+        Action::YankMessageId => yank_selected_id(app, ui),
+        Action::YankSubject => yank_selected_subject(app, ui),
         Action::MailToggleRead => {
             if ui.active_nav_tab == TAB_MAIL {
                 app.toggle_mail_read(ui);
@@ -379,5 +392,151 @@ fn paste_clipboard(app: &mut AppState, ui: &mut UiState) {
 
     if let Ok(text) = clipboard.get_text() {
         let _ = dispatch(Action::Paste(text), app, ui);
+    }
+}
+
+fn is_active_folder_trash(app: &AppState) -> bool {
+    let trash_id = app
+        .find_trash_folder_id()
+        .unwrap_or_else(|| "deleteditems".to_string());
+    app.active_folder_id == trash_id || app.active_folder_id.eq_ignore_ascii_case("deleteditems")
+}
+
+fn request_delete_selected_mail(app: &mut AppState, ui: &mut UiState) {
+    if !is_active_folder_trash(app) {
+        // Soft-delete (move to Trash) is recoverable; execute immediately.
+        app.delete_selected_mail(ui);
+        return;
+    }
+    let Some(msg) = app.active_mail().cloned() else {
+        return;
+    };
+    let folder = app.active_folder_display_name();
+    let subject: String = msg.effective_subject().chars().take(60).collect();
+    let from: String = msg.from_display().chars().take(60).collect();
+    let spec = ConfirmSpec::destructive(
+        "Delete Mail Permanently",
+        "Permanently delete this message from Trash. This cannot be undone.",
+    )
+    .with_blast_radius("Folder", folder)
+    .with_blast_radius("Subject", subject)
+    .with_blast_radius("From", from)
+    .with_blast_radius("Action", "Delete message permanently");
+    ui.close_overlays_of(OverlayKind::Confirm);
+    ui.push_overlay(Overlay::confirm_spec(spec, Some(Action::ConfirmDeleteMail)));
+}
+
+fn copy_text_to_clipboard(text: &str, label: &str, ui: &mut UiState) {
+    let seq = if std::env::var_os("TMUX").is_some() {
+        bitefoundry_tui_mouse::encode_osc52_tmux(text)
+    } else {
+        bitefoundry_tui_mouse::encode_osc52(text)
+    };
+    ui.osc52_pending = Some(seq);
+    match arboard::Clipboard::new().and_then(|mut cb| cb.set_text(text.to_string())) {
+        Ok(()) => ui.success(format!("Copied {label}")),
+        Err(_) => ui.info(format!("Copied {label} (OSC 52)")),
+    }
+}
+
+fn yank_selected_body(app: &AppState, ui: &mut UiState) {
+    let body = match ui.active_nav_tab {
+        TAB_CALENDAR => app.active_event().map(|e| {
+            if !e.body_plain.trim().is_empty() {
+                e.body_plain.trim().to_string()
+            } else if !e.body_html.trim().is_empty() {
+                let blocks = parser::parse_message_blocks(&e.body_html, &[]);
+                parser::blocks_to_plain(&blocks)
+            } else {
+                e.subject.clone()
+            }
+        }),
+        TAB_TASKS => app.active_todo_task().map(|t| {
+            t.body_plain
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| t.title.clone())
+        }),
+        _ => app.active_mail().map(|m| {
+            if !m.body_plain.trim().is_empty() {
+                m.body_plain.trim().to_string()
+            } else if !m.body_html.trim().is_empty() {
+                let blocks = parser::parse_message_blocks(&m.body_html, &m.attachments);
+                parser::blocks_to_plain(&blocks)
+            } else {
+                m.preview.clone()
+            }
+        }),
+    };
+    match body.filter(|s| !s.trim().is_empty()) {
+        Some(text) => copy_text_to_clipboard(&text, "message body", ui),
+        None => ui.info("No message body to copy"),
+    }
+}
+
+fn yank_selected_link(app: &AppState, ui: &mut UiState) {
+    let url = match ui.active_nav_tab {
+        TAB_CALENDAR => app.active_event().and_then(|e| {
+            e.online_meeting_url
+                .clone()
+                .filter(|u| !u.trim().is_empty())
+                .or_else(|| e.web_link.clone().filter(|u| !u.trim().is_empty()))
+                .or_else(|| {
+                    LinkExtractorOverlay::from_event(e)
+                        .links
+                        .into_iter()
+                        .next()
+                        .map(|l| l.url)
+                })
+        }),
+        TAB_TASKS => None,
+        _ => app.active_mail().and_then(|m| {
+            m.web_link
+                .clone()
+                .filter(|u| !u.trim().is_empty())
+                .or_else(|| {
+                    m.meeting_request
+                        .as_ref()
+                        .and_then(|mr| mr.online_meeting_url.clone())
+                        .filter(|u| !u.trim().is_empty())
+                })
+                .or_else(|| {
+                    LinkExtractorOverlay::from_mail(m)
+                        .links
+                        .into_iter()
+                        .next()
+                        .map(|l| l.url)
+                })
+        }),
+    };
+    match url {
+        Some(link) => copy_text_to_clipboard(&link, "link", ui),
+        None => ui.info("No web or meeting link on selected item"),
+    }
+}
+
+fn yank_selected_id(app: &AppState, ui: &mut UiState) {
+    let id = match ui.active_nav_tab {
+        TAB_CALENDAR => app.active_event_id.clone(),
+        TAB_TASKS => app.active_todo_task_id.clone(),
+        _ => app.active_mail_id.clone(),
+    };
+    match id.filter(|s| !s.trim().is_empty()) {
+        Some(val) => copy_text_to_clipboard(&val, "ID", ui),
+        None => ui.info("No item ID selected"),
+    }
+}
+
+fn yank_selected_subject(app: &AppState, ui: &mut UiState) {
+    let subject = match ui.active_nav_tab {
+        TAB_CALENDAR => app.active_event().map(|e| e.subject.clone()),
+        TAB_TASKS => app.active_todo_task().map(|t| t.title.clone()),
+        _ => app.active_mail().map(|m| m.effective_subject().to_string()),
+    };
+    match subject.filter(|s| !s.trim().is_empty()) {
+        Some(val) => copy_text_to_clipboard(&val, "subject", ui),
+        None => ui.info("No subject selected"),
     }
 }

@@ -192,6 +192,27 @@ impl Overlay {
         Overlay::Confirm(ConfirmDialog::new(message, on_confirm))
     }
 
+    pub fn confirm_spec(
+        spec: bitefoundry_tui_chrome::ConfirmSpec,
+        on_confirm: Option<Action>,
+    ) -> Self {
+        Overlay::Confirm(ConfirmDialog::from_spec(spec, on_confirm))
+    }
+
+    pub fn confirm_destructive(
+        title: impl Into<String>,
+        summary: impl Into<String>,
+        blast_radius: Vec<(String, String)>,
+        on_confirm: Option<Action>,
+    ) -> Self {
+        Overlay::Confirm(ConfirmDialog::destructive(
+            title,
+            summary,
+            blast_radius,
+            on_confirm,
+        ))
+    }
+
     pub fn handle(&mut self, action: &Action, app: &AppState, ui: &UiState) -> OverlayOutcome {
         let wheel_step = match action {
             Action::MouseScroll { delta, .. } if *delta < 0 => Some(Action::MoveUp),
@@ -412,74 +433,6 @@ pub struct HelpOverlay {
     pub max_scroll: usize,
 }
 
-const HELP_SECTIONS: [(&str, &[(&str, &str)]); 4] = [
-    (
-        "Navigation & Tabs",
-        &[
-            ("1 / 2 / 3 · Alt+1..3", "Switch Mail / Calendar / Tasks"),
-            ("Ctrl+K", "Omni-Switcher (>cmd #folder @contact /search)"),
-            ("/ / Ctrl+F", "Search mail (FTS5 local + Graph remote)"),
-            (
-                "Tab / Enter / Esc",
-                "Move focus Folders <-> List <-> Reader",
-            ),
-            ("j / k · ↑ / ↓", "Move selection / scroll reading pane"),
-            ("← / → / Space (Folders)", "Collapse / expand folder tree"),
-            ("Space / PgDn / PgUp", "Page-scroll reading pane from list"),
-            ("Ctrl+B", "Toggle left sidebar"),
-            ("Ctrl+R / F5", "Manual sync / refresh"),
-        ],
-    ),
-    (
-        "Mail Triage & Reader",
-        &[
-            ("c", "Compose new email"),
-            ("r / R / f", "Reply / Reply All / Forward"),
-            ("e / Del / #", "Archive / Delete email"),
-            (
-                "u (List / Read) / g",
-                "Toggle Read/Unread (List) / Links (Read) / Flag",
-            ),
-            ("H / h", "Interactive HTML preview / toggle inline hrefs"),
-            ("m", "Move email to folder"),
-            ("t / F / U", "Thread grouping / Focused / Unread filter"),
-            ("E (Reader)", "Expand / collapse older thread messages"),
-            ("z / v / Alt+v", "Toggle quoted reply / HD image preview"),
-            ("d / A / o", "Download attachment / picker / open link"),
-        ],
-    ),
-    (
-        "Mail Compose",
-        &[
-            ("c / C", "Resume composition / start a separate draft"),
-            ("Ctrl+Enter / Alt+Enter", "Send email"),
-            (
-                "Tab / Enter (To/Cc/Bcc)",
-                "Insert autocomplete contact chip",
-            ),
-            ("Ctrl+V", "Paste text or clipboard image as PNG"),
-            (
-                "Ctrl+F / Ctrl+A",
-                "Browse & attach file (z for zoxide jump)",
-            ),
-            ("Ctrl+E", "Edit body in external $EDITOR"),
-            ("Ctrl+S", "Save draft (Esc auto-stashes locally)"),
-        ],
-    ),
-    (
-        "Calendar, Tasks & Prefs",
-        &[
-            ("n (Cal / Tasks)", "New event / new task or To Do list"),
-            ("a / y / x", "RSVP Accept / Tentative / Decline"),
-            ("o (Cal / Invite)", "Join online meeting URL"),
-            ("Space / Enter (Tasks)", "Toggle task completion"),
-            ("Ctrl+D", "Toggle Cozy / Compact list density"),
-            ("Ctrl+,", "Open settings (theme, protocol, etc.)"),
-            ("? / Ctrl+Q", "Help / quit Outlook"),
-        ],
-    ),
-];
-
 fn draw_help(
     help: &mut HelpOverlay,
     frame: &mut Frame,
@@ -491,7 +444,7 @@ fn draw_help(
     let rect = centered_rect(
         area,
         area.width.saturating_sub(4).min(100),
-        area.height.saturating_sub(3).min(24),
+        area.height.saturating_sub(3).min(26),
     );
     bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
     hitmap.add(rect, HitTarget::OverlayBody);
@@ -513,16 +466,37 @@ fn draw_help(
         return;
     }
 
-    let build_section = |title: &str, entries: &[(&str, &str)]| -> Vec<Line<'static>> {
+    let groups = crate::ui::action::OUTLOOK_ACTIONS.help_groups();
+
+    let build_group_lines = |title: &str,
+                             entries: &[&bitefoundry_tui_chrome::ActionDescriptor<
+        crate::ui::action::OutlookActionId,
+        crate::ui::action::OutlookActionScope,
+    >],
+                             col_w: usize|
+     -> Vec<Line<'static>> {
         let mut lines = Vec::with_capacity(entries.len() + 1);
         lines.push(Line::from(Span::styled(
             format!(" {title}"),
             theme.title(true),
         )));
-        for (key, desc) in entries {
+        let key_cap = 14usize;
+        let desc_budget = col_w.saturating_sub(key_cap + 4).max(8);
+        for action in entries {
+            if action.keys.is_empty() {
+                continue;
+            }
+            let key_str = action.keys.join(" ");
+            let key_col = crate::ui::chrome::truncate_width(&key_str, key_cap);
+            let pad = (key_cap + 1)
+                .saturating_sub(unicode_width::UnicodeWidthStr::width(key_col.as_str()));
+            let desc = crate::ui::chrome::truncate_width(action.label, desc_budget);
             lines.push(Line::from(vec![
-                Span::styled(format!("  {key:<23}"), theme.accent_style()),
-                Span::raw((*desc).to_string()),
+                Span::styled(
+                    format!("  {key_col}{}", " ".repeat(pad)),
+                    theme.accent_style(),
+                ),
+                Span::raw(desc),
             ]));
         }
         lines
@@ -530,11 +504,11 @@ fn draw_help(
 
     if inner.width < 60 {
         let mut all_lines = Vec::new();
-        for (idx, (title, entries)) in HELP_SECTIONS.iter().enumerate() {
+        for (idx, (title, entries)) in groups.iter().enumerate() {
             if idx > 0 {
                 all_lines.push(Line::raw(""));
             }
-            all_lines.extend(build_section(title, entries));
+            all_lines.extend(build_group_lines(title, entries, inner.width as usize));
         }
         help.max_scroll = all_lines.len().saturating_sub(inner.height as usize);
         help.scroll = help.scroll.min(help.max_scroll);
@@ -552,13 +526,21 @@ fn draw_help(
         .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
         .split(inner);
 
-    let mut left_lines = build_section(HELP_SECTIONS[0].0, HELP_SECTIONS[0].1);
-    left_lines.push(Line::raw(""));
-    left_lines.extend(build_section(HELP_SECTIONS[2].0, HELP_SECTIONS[2].1));
-
-    let mut right_lines = build_section(HELP_SECTIONS[1].0, HELP_SECTIONS[1].1);
-    right_lines.push(Line::raw(""));
-    right_lines.extend(build_section(HELP_SECTIONS[3].0, HELP_SECTIONS[3].1));
+    let mid = groups.len().div_ceil(2);
+    let mut left_lines = Vec::new();
+    for (idx, (title, entries)) in groups[..mid.min(groups.len())].iter().enumerate() {
+        if idx > 0 {
+            left_lines.push(Line::raw(""));
+        }
+        left_lines.extend(build_group_lines(title, entries, columns[0].width as usize));
+    }
+    let mut right_lines = Vec::new();
+    for (idx, (title, entries)) in groups[mid.min(groups.len())..].iter().enumerate() {
+        if idx > 0 {
+            right_lines.push(Line::raw(""));
+        }
+        right_lines.extend(build_group_lines(title, entries, columns[1].width as usize));
+    }
 
     let total_rows = left_lines.len().max(right_lines.len());
     help.max_scroll = total_rows.saturating_sub(inner.height as usize);

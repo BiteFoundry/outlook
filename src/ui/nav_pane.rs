@@ -550,12 +550,13 @@ fn draw_tab_strip(
     };
     let labels = [mail_label, "2 Cal".to_string(), "3 Tasks".to_string()];
 
+    let sep = if ui.icons.is_ascii() { "|" } else { "·" };
     let mut x = area.x;
     for (idx, label) in labels.iter().enumerate() {
         let pill = if idx == 0 {
             format!(" {label} ")
         } else {
-            format!("· {label} ")
+            format!("{sep} {label} ")
         };
         let avail = area.right().saturating_sub(x) as usize;
         if avail == 0 {
@@ -585,6 +586,27 @@ fn draw_tab_strip(
         );
         hitmap.add_line(x, area.y, w, HitTarget::NavTab(idx));
         x = x.saturating_add(w);
+    }
+
+    if ui.zoomed_pane == Some(Focus::Nav) {
+        let uz = format!("[{} ZOOM] [z] Unzoom", ui.icons.zoom);
+        let uz_w = UnicodeWidthStr::width(uz.as_str()) as u16;
+        if area.right().saturating_sub(x) > uz_w {
+            let ux = area.right().saturating_sub(uz_w + 1);
+            let st = if theme.no_color {
+                Style::default().add_modifier(Modifier::BOLD)
+            } else {
+                Style::default()
+                    .fg(theme.accent)
+                    .bg(theme.bg_header)
+                    .add_modifier(Modifier::BOLD)
+            };
+            frame.render_widget(
+                Paragraph::new(Span::styled(uz, st)),
+                Rect::new(ux, area.y, uz_w, 1),
+            );
+            hitmap.add_line(ux, area.y, uz_w, HitTarget::Button(ButtonId::ZoomToggle));
+        }
     }
 }
 
@@ -862,13 +884,28 @@ fn render_nav_row(
             } else {
                 String::new()
             };
-            let icon = mail_folder_icon(folder_id, display_name, *depth, *has_children, *expanded);
+            let icon = mail_folder_icon(
+                folder_id,
+                display_name,
+                *depth,
+                *has_children,
+                *expanded,
+                &ui.icons,
+            );
             let badge = if *unread > 0 {
                 format!(" {unread}")
             } else {
                 String::new()
             };
-            let prefix = if is_active { "▎" } else { " " };
+            let prefix = if is_active {
+                if ui.icons.is_ascii() {
+                    ">"
+                } else {
+                    "▎"
+                }
+            } else {
+                " "
+            };
             let badge_w = UnicodeWidthStr::width(badge.as_str());
             let indent_w = UnicodeWidthStr::width(indent.as_str());
             let icon_w = UnicodeWidthStr::width(icon);
@@ -909,7 +946,15 @@ fn render_nav_row(
             ])
         }
         NavRow::CalendarRange { label, .. } => {
-            let prefix = if is_active { "▎ " } else { "  " };
+            let prefix = if is_active {
+                if ui.icons.is_ascii() {
+                    "> "
+                } else {
+                    "▎ "
+                }
+            } else {
+                "  "
+            };
             let text = truncate(&format!("{prefix}{label}"), width);
             let pad = width.saturating_sub(UnicodeWidthStr::width(text.as_str()));
             let style = if is_selected {
@@ -929,12 +974,28 @@ fn render_nav_row(
             wellknown,
             ..
         } => {
-            let icon = match wellknown.as_deref() {
-                Some("defaultList") => "☑ ",
-                Some("flaggedEmails") => "⚑ ",
-                _ => "☰ ",
+            let icon = if ui.icons.is_ascii() {
+                match wellknown.as_deref() {
+                    Some("defaultList") => "[x] ",
+                    Some("flaggedEmails") => "! ",
+                    _ => "- ",
+                }
+            } else {
+                match wellknown.as_deref() {
+                    Some("defaultList") => "☑ ",
+                    Some("flaggedEmails") => "⚑ ",
+                    _ => "☰ ",
+                }
             };
-            let prefix = if is_active { "▎" } else { " " };
+            let prefix = if is_active {
+                if ui.icons.is_ascii() {
+                    ">"
+                } else {
+                    "▎"
+                }
+            } else {
+                " "
+            };
             let text = truncate(&format!("{prefix}{icon}{display_name}"), width);
             let pad = width.saturating_sub(UnicodeWidthStr::width(text.as_str()));
             let style = if is_selected {
@@ -969,7 +1030,34 @@ fn mail_folder_icon(
     depth: u8,
     has_children: bool,
     expanded: bool,
+    icons: &bitefoundry_tui_chrome::IconSet,
 ) -> &'static str {
+    if icons.is_ascii() {
+        if has_children {
+            return if expanded { "v " } else { "> " };
+        }
+        return if depth > 0 {
+            "> "
+        } else if folder_id.eq_ignore_ascii_case("inbox")
+            || display_name.eq_ignore_ascii_case("Inbox")
+        {
+            "I "
+        } else if folder_id == VIRTUAL_UNREAD_FOLDER {
+            "* "
+        } else if folder_id == VIRTUAL_FLAGGED_FOLDER {
+            "! "
+        } else if display_name.eq_ignore_ascii_case("Drafts") {
+            "D "
+        } else if display_name.eq_ignore_ascii_case("Sent") {
+            "^ "
+        } else if display_name.eq_ignore_ascii_case("Archive") {
+            "A "
+        } else if display_name.eq_ignore_ascii_case("Trash") {
+            "X "
+        } else {
+            "- "
+        };
+    }
     if has_children {
         return if expanded { "▾ " } else { "▸ " };
     }

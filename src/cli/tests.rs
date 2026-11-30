@@ -1435,3 +1435,145 @@ fn format_graph_error_appends_hint_only_for_invalid_recipients() {
     assert_eq!(format!("{formatted_404:#}"), raw_404);
     assert_eq!(error_code(&formatted_404), "not_found");
 }
+
+#[test]
+fn parses_no_nerd_fonts_and_mail_print_and_pager_flags() {
+    let cli = Cli::try_parse_from(["outlook", "--no-nerd-fonts"]).unwrap();
+    assert!(cli.no_nerd_fonts);
+    assert!(cli.command.is_none());
+
+    let cli_tui = Cli::try_parse_from(["outlook", "tui", "--no-nerd-fonts"]).unwrap();
+    assert!(cli_tui.no_nerd_fonts);
+    assert!(matches!(cli_tui.command, Some(Command::Tui)));
+
+    let cli_read_p = Cli::try_parse_from(["outlook", "read", "msg-1", "-p"]).unwrap();
+    match cli_read_p.command.unwrap() {
+        Command::Read {
+            message_id,
+            print,
+            pager,
+            json,
+            ..
+        } => {
+            assert_eq!(message_id, "msg-1");
+            assert!(print);
+            assert!(!pager);
+            assert!(!json);
+        }
+        other => panic!("unexpected command: {other:?}"),
+    }
+
+    let cli_read_pager =
+        Cli::try_parse_from(["outlook", "cat", "msg-2", "--print", "--pager"]).unwrap();
+    match cli_read_pager.command.unwrap() {
+        Command::Read {
+            message_id,
+            print,
+            pager,
+            ..
+        } => {
+            assert_eq!(message_id, "msg-2");
+            assert!(print);
+            assert!(pager);
+        }
+        other => panic!("unexpected command: {other:?}"),
+    }
+
+    let cli_mail_p = Cli::try_parse_from(["outlook", "mail", "-p", "--pager"]).unwrap();
+    match cli_mail_p.command.unwrap() {
+        Command::Mail { print, pager, .. } => {
+            assert!(print);
+            assert!(pager);
+        }
+        other => panic!("unexpected command: {other:?}"),
+    }
+
+    // -p / --print and --pager conflict cleanly with --json
+    assert!(Cli::try_parse_from(["outlook", "read", "msg-1", "-p", "--json"]).is_err());
+    assert!(Cli::try_parse_from(["outlook", "read", "msg-1", "--pager", "--json"]).is_err());
+    assert!(Cli::try_parse_from(["outlook", "mail", "-p", "--json"]).is_err());
+    assert!(Cli::try_parse_from(["outlook", "mail", "--pager", "--json"]).is_err());
+}
+
+#[test]
+fn ansi_print_mail_read_and_list_respects_all_color_tiers_and_no_color_zero_esc() {
+    use crate::models::{EmailRecipient, MailMessage};
+    use crate::ui::theme::Theme;
+    use bitefoundry_theme::TerminalColorTier;
+    use bitefoundry_tui_chrome::lines_to_ansi_string;
+
+    let msg = MailMessage {
+        id: "msg-s2".into(),
+        subject: "Wave S2 Release Notes".into(),
+        from: Some(EmailRecipient {
+            name: Some("Elena Park".into()),
+            address: "elena@acme.dev".into(),
+        }),
+        received_at: "2026-11-30T09:15:00".into(),
+        is_read: false,
+        flagged: true,
+        body_loaded: true,
+        body_html: "<h2>Summary</h2><p>All <b>canary</b> checks passed.</p>".into(),
+        body_plain: "Summary: All canary checks passed.".into(),
+        ..Default::default()
+    };
+
+    // Styled TrueColor read output emits 24-bit ANSI SGR escapes.
+    let dark_theme = Theme::midnight_dark();
+    let read_lines = render_mail_read_print_lines(&msg, false, &dark_theme, 90);
+    let tc = lines_to_ansi_string(&read_lines, TerminalColorTier::TrueColor);
+    assert!(
+        tc.contains("\x1b["),
+        "TrueColor must emit SGR escapes: {tc:?}"
+    );
+    assert!(tc.contains("Wave S2 Release Notes"));
+    assert!(tc.contains("canary"));
+
+    // Ansi256 quantizes cleanly with zero RGB (38;2;) leaks.
+    let a256 = lines_to_ansi_string(&read_lines, TerminalColorTier::Ansi256);
+    assert!(a256.contains("\x1b["));
+    assert!(
+        !a256.contains("38;2;"),
+        "Ansi256 must not leak RGB: {a256:?}"
+    );
+
+    // Ansi16 emits only 16-color SGR codes with zero 256/RGB leaks.
+    let a16 = lines_to_ansi_string(&read_lines, TerminalColorTier::Ansi16);
+    assert!(!a16.contains("38;2;"));
+    assert!(!a16.contains("38;5;"));
+
+    // NoColor emits strictly ZERO ESC (0x1b) bytes!
+    let nc_theme = Theme::no_color();
+    let nc_read = lines_to_ansi_string(
+        &render_mail_read_print_lines(&msg, false, &nc_theme, 90),
+        TerminalColorTier::NoColor,
+    );
+    assert!(
+        !nc_read.as_bytes().contains(&0x1b),
+        "NoColor read output must contain zero ESC bytes: {nc_read:?}"
+    );
+    assert!(nc_read.contains("Wave S2 Release Notes"));
+
+    // Raw HTML print mode also honors TrueColor vs NoColor zero-ESC contract.
+    let raw_nc = lines_to_ansi_string(
+        &render_mail_read_print_lines(&msg, true, &nc_theme, 90),
+        TerminalColorTier::NoColor,
+    );
+    assert!(!raw_nc.as_bytes().contains(&0x1b));
+    assert!(raw_nc.contains("<h2>Summary</h2>"));
+
+    // Mail list `-p` print mode honors TrueColor vs NoColor zero-ESC contract.
+    let list_tc = lines_to_ansi_string(
+        &render_mail_list_print_lines("Inbox", std::slice::from_ref(&msg), &dark_theme),
+        TerminalColorTier::TrueColor,
+    );
+    assert!(list_tc.contains("\x1b["));
+    assert!(list_tc.contains("Wave S2 Release Notes"));
+
+    let list_nc = lines_to_ansi_string(
+        &render_mail_list_print_lines("Inbox", std::slice::from_ref(&msg), &nc_theme),
+        TerminalColorTier::NoColor,
+    );
+    assert!(!list_nc.as_bytes().contains(&0x1b));
+    assert!(list_nc.contains("Wave S2 Release Notes"));
+}

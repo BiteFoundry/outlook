@@ -212,12 +212,31 @@ impl Theme {
 
     /// Maps Microsoft Graph presence availability to a colorblind-safe glyph and color.
     pub fn presence_indicator(&self, availability: Option<&str>) -> (&'static str, Color) {
-        match availability {
-            Some("Available" | "AvailableIdle") => ("●", self.success),
-            Some("Busy" | "BusyIdle") => ("●", self.error),
-            Some("DoNotDisturb") => ("⊘", self.error),
-            Some("Away" | "BeRightBack") => ("◐", self.warning),
-            _ => ("○", self.fg_muted),
+        self.presence_indicator_for_icons(availability, &bitefoundry_tui_chrome::UNICODE_ICONS)
+    }
+
+    /// Maps Microsoft Graph presence availability using the active [`bitefoundry_tui_chrome::IconSet`].
+    pub fn presence_indicator_for_icons(
+        &self,
+        availability: Option<&str>,
+        icons: &bitefoundry_tui_chrome::IconSet,
+    ) -> (&'static str, Color) {
+        if icons.is_ascii() {
+            match availability {
+                Some("Available" | "AvailableIdle") => ("@", self.success),
+                Some("Busy" | "BusyIdle") => ("#", self.error),
+                Some("DoNotDisturb") => ("x", self.error),
+                Some("Away" | "BeRightBack") => ("~", self.warning),
+                _ => ("o", self.fg_muted),
+            }
+        } else {
+            match availability {
+                Some("Available" | "AvailableIdle") => ("●", self.success),
+                Some("Busy" | "BusyIdle") => ("●", self.error),
+                Some("DoNotDisturb") => ("⊘", self.error),
+                Some("Away" | "BeRightBack") => ("◐", self.warning),
+                _ => ("○", self.fg_muted),
+            }
         }
     }
 }

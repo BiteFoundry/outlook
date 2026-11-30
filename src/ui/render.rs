@@ -47,8 +47,6 @@ pub struct LayoutPlan {
     pub status: Rect,
 }
 
-const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-
 pub fn compute_layout(
     area: Rect,
     show_nav_rail: bool,
@@ -206,6 +204,69 @@ pub fn compute_layout_with_widths(
     }
 }
 
+pub fn compute_layout_with_zoom(
+    area: Rect,
+    show_nav_rail: bool,
+    medium_reader_fullscreen: bool,
+    narrow_pane: NarrowPane,
+    nav_width_override: Option<u16>,
+    list_width_override: Option<u16>,
+    zoomed_pane: Option<Focus>,
+) -> LayoutPlan {
+    let Some(target) = zoomed_pane else {
+        return compute_layout_with_widths(
+            area,
+            show_nav_rail,
+            medium_reader_fullscreen,
+            narrow_pane,
+            nav_width_override,
+            list_width_override,
+        );
+    };
+
+    if area.width < 10 || area.height < 4 {
+        return LayoutPlan {
+            status: Rect::new(area.x, area.bottom().saturating_sub(1), area.width, 1),
+            ..Default::default()
+        };
+    }
+
+    let mode = layout_mode(area.width);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(3), Constraint::Length(1)])
+        .split(area);
+    let body = rows[0];
+    let status = rows[1];
+
+    match target {
+        Focus::Nav => LayoutPlan {
+            mode: Some(mode),
+            compact_bar: None,
+            nav: Some(body),
+            list: None,
+            reader: None,
+            status,
+        },
+        Focus::List => LayoutPlan {
+            mode: Some(mode),
+            compact_bar: None,
+            nav: None,
+            list: Some(body),
+            reader: None,
+            status,
+        },
+        Focus::Reader | Focus::Overlay => LayoutPlan {
+            mode: Some(mode),
+            compact_bar: None,
+            nav: None,
+            list: None,
+            reader: Some(body),
+            status,
+        },
+    }
+}
+
 pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(u16, u16)> {
     let area = frame.area();
     ui.term_width = area.width;
@@ -219,13 +280,14 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     };
     frame.render_widget(Paragraph::new("").style(base_bg), area);
 
-    let plan = compute_layout_with_widths(
+    let plan = compute_layout_with_zoom(
         area,
         ui.show_nav_rail,
         ui.medium_reader_fullscreen,
         ui.narrow_pane,
         ui.nav_width_override,
         ui.list_width_override,
+        ui.zoomed_pane,
     );
     ui.nav_area = plan.nav.unwrap_or_default();
     ui.mail_list_scroll.area = Rect::default();
@@ -307,6 +369,8 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     }
 
     // 1-cell vertical hairline separators between adjacent panes (+ exact 1-cell divider target)
+    let v_glyph = if ui.icons.is_ascii() { "|" } else { "│" };
+    let h_glyph = if ui.icons.is_ascii() { "-" } else { "─" };
     let focus = ui.focus();
     if let Some(nav_r) = plan.nav {
         if let Some(right_r) = plan.list.or(plan.reader) {
@@ -326,7 +390,7 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
                 } else {
                     ui.theme.subtle_style()
                 };
-                draw_vertical_hairline(frame, sep_x, nav_r.y, nav_r.height, sep_style);
+                draw_vertical_hairline(frame, sep_x, nav_r.y, nav_r.height, sep_style, v_glyph);
             }
         }
     }
@@ -348,7 +412,7 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
                 } else {
                     ui.theme.subtle_style()
                 };
-                draw_vertical_hairline(frame, sep_x, list_r.y, list_r.height, sep_style);
+                draw_vertical_hairline(frame, sep_x, list_r.y, list_r.height, sep_style, v_glyph);
             }
         } else if plan.mode == Some(LayoutMode::Medium) {
             let sep_y = list_r.bottom();
@@ -359,7 +423,7 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
                 } else {
                     ui.theme.subtle_style()
                 };
-                draw_horizontal_hairline(frame, list_r.x, sep_y, list_r.width, sep_style);
+                draw_horizontal_hairline(frame, list_r.x, sep_y, list_r.width, sep_style, h_glyph);
             }
         }
     }
@@ -368,6 +432,48 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
 
     draw_status_bar(frame, plan.status, app, ui, &mut hitmap);
     draw_toasts(frame, area, ui);
+
+    // Docked bottom-right `which-key` leader popup when a leader prefix (`g` / `y`) is active
+    if ui.overlays.is_empty() {
+        if let Some(leader) = ui.leader {
+            if leader.is_expired(
+                std::time::Instant::now(),
+                bitefoundry_tui_chrome::WHICH_KEY_TIMEOUT,
+            ) {
+                ui.leader = None;
+            } else {
+                let title = match leader.leader {
+                    'g' => {
+                        if ui.icons.is_ascii() {
+                            "g - Go"
+                        } else {
+                            "g · Go"
+                        }
+                    }
+                    'y' => {
+                        if ui.icons.is_ascii() {
+                            "y - Yank"
+                        } else {
+                            "y · Yank"
+                        }
+                    }
+                    _ => "Leader",
+                };
+                let scope = super::action::OutlookActionScope::from_focus(ui.focus());
+                let popup_area =
+                    Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
+                let _ = bitefoundry_tui_chrome::render_which_key_for_leader(
+                    frame.buffer_mut(),
+                    popup_area,
+                    &super::action::OUTLOOK_ACTIONS,
+                    leader.leader,
+                    scope,
+                    title,
+                    &ui.theme.styles,
+                );
+            }
+        }
+    }
 
     ui.pending_pixel_graphics.clear();
     let mut overlays = std::mem::take(&mut ui.overlays);
@@ -493,23 +599,38 @@ fn register_pane_scrollbars(frame: &mut Frame, ui: &UiState, hitmap: &mut HitMap
     }
 }
 
-fn draw_vertical_hairline(frame: &mut Frame, x: u16, y: u16, height: u16, style: Style) {
+fn draw_vertical_hairline(
+    frame: &mut Frame,
+    x: u16,
+    y: u16,
+    height: u16,
+    style: Style,
+    glyph: &str,
+) {
     if height == 0 {
         return;
     }
     let rect = Rect::new(x, y, 1, height);
+    let glyph = glyph.to_string();
     let lines: Vec<Line<'static>> = (0..height)
-        .map(|_| Line::from(Span::styled("│", style)))
+        .map(|_| Line::from(Span::styled(glyph.clone(), style)))
         .collect();
     frame.render_widget(Paragraph::new(lines), rect);
 }
 
-fn draw_horizontal_hairline(frame: &mut Frame, x: u16, y: u16, width: u16, style: Style) {
+fn draw_horizontal_hairline(
+    frame: &mut Frame,
+    x: u16,
+    y: u16,
+    width: u16,
+    style: Style,
+    glyph: &str,
+) {
     if width == 0 {
         return;
     }
     let rect = Rect::new(x, y, width, 1);
-    let rule = "─".repeat(width as usize);
+    let rule = glyph.repeat(width as usize);
     frame.render_widget(Paragraph::new(Line::from(Span::styled(rule, style))), rect);
 }
 
@@ -659,7 +780,7 @@ fn draw_status_bar(
     };
     frame.render_widget(Paragraph::new("").style(bar_style), area);
 
-    let spinner_glyph = SPINNER_FRAMES[(ui.spinner_tick as usize) % SPINNER_FRAMES.len()];
+    let spinner_glyph = ui.icons.spinner_frame(ui.spinner_tick as usize);
     let (sync_glyph, sync_glyph_color, sync_tail) = if app.syncing {
         (
             spinner_glyph,
@@ -671,22 +792,40 @@ fn draw_status_bar(
         (spinner_glyph, Some(ui.theme.warning), String::new())
     } else {
         (
-            "✓",
+            ui.icons.success,
             Some(ui.theme.success),
             format!(" {}", app.sync_summary),
         )
     };
 
     let focus = ui.focus();
-    let mode_badge = match focus {
-        Focus::Nav => " [NAV] ",
-        Focus::List => " [LIST] ",
-        Focus::Reader => " [READ] ",
-        Focus::Overlay => " [MODAL] ",
+    let zoomed = ui.zoomed_pane.is_some() && focus != Focus::Overlay;
+    let mode_badge = if zoomed {
+        if ui.icons.is_ascii() {
+            match ui.zoomed_pane.unwrap_or(focus) {
+                Focus::Nav => " [NAV|ZOOM] ",
+                Focus::List => " [LIST|ZOOM] ",
+                Focus::Reader | Focus::Overlay => " [READ|ZOOM] ",
+            }
+        } else {
+            match ui.zoomed_pane.unwrap_or(focus) {
+                Focus::Nav => " [NAV·ZOOM] ",
+                Focus::List => " [LIST·ZOOM] ",
+                Focus::Reader | Focus::Overlay => " [READ·ZOOM] ",
+            }
+        }
+    } else {
+        match focus {
+            Focus::Nav => " [NAV] ",
+            Focus::List => " [LIST] ",
+            Focus::Reader => " [READ] ",
+            Focus::Overlay => " [MODAL] ",
+        }
     };
 
+    let sep = if ui.icons.is_ascii() { " | " } else { " · " };
     let context_label = match ui.active_nav_tab {
-        TAB_CALENDAR => format!("Cal · {}", ui.cal_range.label()),
+        TAB_CALENDAR => format!("Cal{sep}{}", ui.cal_range.label()),
         TAB_TASKS => {
             let list_name = app
                 .active_todo_list_id
@@ -694,10 +833,10 @@ fn draw_status_bar(
                 .and_then(|id| app.todo_lists.iter().find(|l| l.id == id))
                 .map(|l| l.display_name.as_str())
                 .unwrap_or("Tasks");
-            format!("Tasks · {list_name}")
+            format!("Tasks{sep}{list_name}")
         }
         _ => {
-            let mut label = format!("Mail · {}", app.active_folder_display_name());
+            let mut label = format!("Mail{sep}{}", app.active_folder_display_name());
             if ui.mail_unread_only {
                 label.push_str(" (Unread)");
             } else if ui.focused_only {
@@ -708,7 +847,7 @@ fn draw_status_bar(
     };
 
     let account_label = if !app.my_email.is_empty() {
-        format!("{} · ", app.my_email)
+        format!("{}{sep}", app.my_email)
     } else {
         String::new()
     };
@@ -716,11 +855,17 @@ fn draw_status_bar(
     let task_note = ui
         .tasks
         .first_running()
-        .map(|t| format!(" · ⏳ {}", t.display()))
+        .map(|t| {
+            if ui.icons.is_ascii() {
+                format!("{sep}{} {}", spinner_glyph, t.display())
+            } else {
+                format!(" · ⏳ {}", t.display())
+            }
+        })
         .unwrap_or_default();
 
     let density_hint = format!("Ctrl+D {}", ui.density.label());
-    let full_segments: Vec<(&str, Option<ButtonId>)> = match (focus, ui.active_nav_tab) {
+    let mut full_segments: Vec<(&str, Option<ButtonId>)> = match (focus, ui.active_nav_tab) {
         (Focus::Overlay, _) => vec![("↑↓ Select · Enter Confirm · Esc Close ", None)],
         (_, TAB_CALENDAR) => vec![
             ("1-3 Tab · n New · a/y/x RSVP · ", None),
@@ -767,7 +912,7 @@ fn draw_status_bar(
         ],
     };
 
-    let compact_segments: Vec<(&str, Option<ButtonId>)> = match focus {
+    let mut compact_segments: Vec<(&str, Option<ButtonId>)> = match focus {
         Focus::Overlay => vec![("Esc Close ", None)],
         _ => vec![
             ("/ Search", Some(ButtonId::Search)),
@@ -783,7 +928,7 @@ fn draw_status_bar(
         ],
     };
 
-    let mini_segments: Vec<(&str, Option<ButtonId>)> = match focus {
+    let mut mini_segments: Vec<(&str, Option<ButtonId>)> = match focus {
         Focus::Overlay => vec![("Esc Close ", None)],
         _ => vec![
             ("Ctrl+K", Some(ButtonId::CommandPalette)),
@@ -793,9 +938,18 @@ fn draw_status_bar(
         ],
     };
 
+    if zoomed {
+        full_segments.insert(0, ("[z] Unzoom", Some(ButtonId::ZoomToggle)));
+        full_segments.insert(1, (sep, None));
+        compact_segments.insert(0, ("[z] Unzoom", Some(ButtonId::ZoomToggle)));
+        compact_segments.insert(1, (sep, None));
+        mini_segments.insert(0, ("[z] Unzoom", Some(ButtonId::ZoomToggle)));
+        mini_segments.insert(1, (sep, None));
+    }
+
     let badge_w = mode_badge.width() as u16;
     let sync_tag = format!("{sync_glyph}{sync_tail}");
-    let left_rest = format!(" {account_label}{context_label} · {sync_tag}{task_note}");
+    let left_rest = format!(" {account_label}{context_label}{sep}{sync_tag}{task_note}");
     let full_left_w = badge_w + left_rest.width() as u16;
 
     let seg_width = |segs: &[(&str, Option<ButtonId>)]| -> u16 {
@@ -840,7 +994,7 @@ fn draw_status_bar(
     };
 
     let mut spans = vec![Span::styled(mode_badge, badge_style)];
-    let prefix = format!(" {account_label}{context_label} · ");
+    let prefix = format!(" {account_label}{context_label}{sep}");
     let prefix_w = prefix.width();
     let glyph_w = sync_glyph.width();
     let sync_hit_w = sync_tag.width().min(left_budget.saturating_sub(prefix_w)) as u16;

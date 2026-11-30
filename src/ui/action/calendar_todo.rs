@@ -1,5 +1,7 @@
 //! Calendar event and Microsoft To Do action handlers.
 
+use bitefoundry_tui_chrome::ConfirmSpec;
+
 use crate::ui::app::{AppState, CalendarRangeFilter, Focus, UiState};
 use crate::ui::mail_view::retain_latest_reader_layout;
 use crate::ui::nav_pane::{TAB_CALENDAR, TAB_MAIL};
@@ -31,6 +33,24 @@ pub(super) fn try_dispatch(
             app.create_calendar_event(ui, ev);
         }
         Action::DeleteCalendarEvent => {
+            if let Some(ev) = app.active_event().cloned() {
+                let subject: String = ev.subject.chars().take(60).collect();
+                let when = format!("{} – {}", ev.start_iso, ev.end_iso);
+                let spec = ConfirmSpec::destructive(
+                    "Delete Calendar Event",
+                    "Permanently delete this calendar event from Outlook. This cannot be undone.",
+                )
+                .with_blast_radius("Event", subject)
+                .with_blast_radius("When", when)
+                .with_blast_radius("Action", "Delete event permanently");
+                ui.close_overlays_of(OverlayKind::Confirm);
+                ui.push_overlay(Overlay::confirm_spec(
+                    spec,
+                    Some(Action::ConfirmDeleteCalendarEvent),
+                ));
+            }
+        }
+        Action::ConfirmDeleteCalendarEvent => {
             app.delete_selected_calendar_event(ui);
         }
         Action::CalendarRsvp(rsvp) => {
@@ -97,6 +117,29 @@ pub(super) fn try_dispatch(
             app.toggle_todo_completed(ui);
         }
         Action::DeleteTodoTask => {
+            if let Some(task) = app.active_todo_task().cloned() {
+                let title: String = task.title.chars().take(60).collect();
+                let list_name = app
+                    .active_todo_list_id
+                    .as_deref()
+                    .and_then(|id| app.todo_lists.iter().find(|l| l.id == id))
+                    .map(|l| l.display_name.clone())
+                    .unwrap_or_else(|| "Tasks".to_string());
+                let spec = ConfirmSpec::destructive(
+                    "Delete To Do Task",
+                    "Permanently delete this task from Microsoft To Do. This cannot be undone.",
+                )
+                .with_blast_radius("Task", title)
+                .with_blast_radius("List", list_name)
+                .with_blast_radius("Action", "Delete task permanently");
+                ui.close_overlays_of(OverlayKind::Confirm);
+                ui.push_overlay(Overlay::confirm_spec(
+                    spec,
+                    Some(Action::ConfirmDeleteTodoTask),
+                ));
+            }
+        }
+        Action::ConfirmDeleteTodoTask => {
             app.delete_selected_todo_task(ui);
         }
         other => return DispatchOutcome::Unhandled(other),

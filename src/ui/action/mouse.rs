@@ -364,6 +364,7 @@ fn handle_scrollbar_click(
 }
 
 pub(super) fn handle_click(column: u16, row: u16, app: &mut AppState, ui: &mut UiState) -> bool {
+    ui.leader = None;
     let pos = Position::new(column, row);
     let hit = ui.hitmap.hit(row, column);
 
@@ -835,8 +836,9 @@ fn handle_button(btn: ButtonId, app: &mut AppState, ui: &mut UiState) -> bool {
             false
         }
         ButtonId::ImgProtocol => dispatch(Action::CycleImageProtocol, app, ui),
-        ButtonId::ConfirmOk => dispatch(Action::Activate, app, ui),
+        ButtonId::ConfirmOk => dispatch(Action::Input('Y'), app, ui),
         ButtonId::ConfirmCancel => dispatch(Action::CloseOverlay, app, ui),
+        ButtonId::ZoomToggle => dispatch(Action::ToggleZoom, app, ui),
     }
 }
 
