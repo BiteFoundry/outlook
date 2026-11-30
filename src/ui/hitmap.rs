@@ -91,6 +91,8 @@ pub enum ButtonId {
     // Confirm dialog
     ConfirmOk,
     ConfirmCancel,
+    // Pane zoom toggle
+    ZoomToggle,
 }
 
 /// Clickable targets on the screen.

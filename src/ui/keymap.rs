@@ -119,6 +119,31 @@ impl Keymap {
             map.bind(Some(focus), Char('1'), M::NONE, Action::SelectNavTab(0));
             map.bind(Some(focus), Char('2'), M::NONE, Action::SelectNavTab(1));
             map.bind(Some(focus), Char('3'), M::NONE, Action::SelectNavTab(2));
+            // Single-key pane zoom (S2.1)
+            map.bind(Some(focus), Char('z'), M::NONE, Action::ToggleZoom);
+            map.bind(Some(focus), Char('Z'), M::NONE, Action::ToggleZoom);
+            // which-key leader chords (S2.4): g (Go) and y (Yank), plus G (bottom)
+            map.bind(Some(focus), Char('g'), M::NONE, Action::BeginLeader('g'));
+            map.bind(Some(focus), Char('G'), M::NONE, Action::ScrollBottom);
+            map.bind(Some(focus), Char('y'), M::NONE, Action::BeginLeader('y'));
+        }
+
+        // List-focus preview scroll (S2.2): scroll right-hand reader/detail without leaving Nav/List
+        for focus in [Focus::Nav, Focus::List] {
+            map.bind(Some(focus), Char('J'), M::NONE, Action::PreviewScrollDown);
+            map.bind(Some(focus), Char('K'), M::NONE, Action::PreviewScrollUp);
+            map.bind(
+                Some(focus),
+                Char('d'),
+                M::CONTROL,
+                Action::PreviewScrollHalfPageDown,
+            );
+            map.bind(
+                Some(focus),
+                Char('u'),
+                M::CONTROL,
+                Action::PreviewScrollHalfPageUp,
+            );
         }
 
         // Mail & shared triage bindings in List & Reader
@@ -155,7 +180,7 @@ impl Keymap {
             }
             map.bind(Some(focus), Char('h'), M::NONE, Action::ToggleShowLinkUrls);
             map.bind(Some(focus), Char('H'), M::SHIFT, Action::OpenHtmlPreview);
-            map.bind(Some(focus), Char('g'), M::NONE, Action::MailToggleFlag);
+            map.bind(Some(focus), Char('s'), M::NONE, Action::MailToggleFlag);
             map.bind(Some(focus), Char('m'), M::NONE, Action::OpenFolderPicker);
             map.bind(
                 Some(focus),
@@ -169,7 +194,6 @@ impl Keymap {
                 M::SHIFT,
                 Action::OpenOverlay(OverlayKind::Attachments),
             );
-            map.bind(Some(focus), Char('z'), M::NONE, Action::ToggleQuotedHistory);
             map.bind(Some(focus), Char('t'), M::NONE, Action::ToggleGroupThreads);
             map.bind(Some(focus), Char('F'), M::SHIFT, Action::ToggleFocusedOnly);
             map.bind(Some(focus), Char('U'), M::SHIFT, Action::ToggleUnreadFilter);
@@ -182,8 +206,8 @@ impl Keymap {
             );
             map.bind(
                 Some(focus),
-                Char('y'),
-                M::NONE,
+                Char('M'),
+                M::SHIFT,
                 Action::CalendarRsvp(EventRsvpAction::TentativelyAccept),
             );
             map.bind(
@@ -231,12 +255,18 @@ impl Keymap {
             Action::NavToggleFolder,
         );
 
-        // Reader: expand / collapse every older message of a grouped thread
+        // Reader: expand / collapse older thread messages and quoted history
         map.bind(
             Some(Focus::Reader),
             Char('E'),
             M::SHIFT,
             Action::ToggleThreadMessages,
+        );
+        map.bind(
+            Some(Focus::Reader),
+            Char('q'),
+            M::NONE,
+            Action::ToggleQuotedHistory,
         );
 
         // --- Global shortcuts ---
@@ -430,8 +460,16 @@ mod tests {
             Some(Action::MailToggleRead)
         );
         assert_eq!(
-            map.resolve(Focus::List, key(KeyCode::Char('g'), KeyModifiers::NONE)),
+            map.resolve(Focus::List, key(KeyCode::Char('s'), KeyModifiers::NONE)),
             Some(Action::MailToggleFlag)
+        );
+        assert_eq!(
+            map.resolve(Focus::List, key(KeyCode::Char('g'), KeyModifiers::NONE)),
+            Some(Action::BeginLeader('g'))
+        );
+        assert_eq!(
+            map.resolve(Focus::List, key(KeyCode::Char('y'), KeyModifiers::NONE)),
+            Some(Action::BeginLeader('y'))
         );
         assert_eq!(
             map.resolve(Focus::List, key(KeyCode::Char('m'), KeyModifiers::NONE)),
@@ -439,7 +477,27 @@ mod tests {
         );
         assert_eq!(
             map.resolve(Focus::Reader, key(KeyCode::Char('z'), KeyModifiers::NONE)),
+            Some(Action::ToggleZoom)
+        );
+        assert_eq!(
+            map.resolve(Focus::Reader, key(KeyCode::Char('q'), KeyModifiers::NONE)),
             Some(Action::ToggleQuotedHistory)
+        );
+        assert_eq!(
+            map.resolve(Focus::List, key(KeyCode::Char('J'), KeyModifiers::SHIFT)),
+            Some(Action::PreviewScrollDown)
+        );
+        assert_eq!(
+            map.resolve(Focus::List, key(KeyCode::Char('K'), KeyModifiers::SHIFT)),
+            Some(Action::PreviewScrollUp)
+        );
+        assert_eq!(
+            map.resolve(Focus::List, key(KeyCode::Char('d'), KeyModifiers::CONTROL)),
+            Some(Action::PreviewScrollHalfPageDown)
+        );
+        assert_eq!(
+            map.resolve(Focus::List, key(KeyCode::Char('u'), KeyModifiers::CONTROL)),
+            Some(Action::PreviewScrollHalfPageUp)
         );
         assert_eq!(
             map.resolve(Focus::Overlay, key(KeyCode::Enter, KeyModifiers::ALT)),

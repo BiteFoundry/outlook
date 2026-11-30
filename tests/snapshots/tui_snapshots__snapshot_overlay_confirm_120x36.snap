@@ -15,15 +15,15 @@ expression: rendered
  FOLDERS                │                                          │  Hi team — all regional canary checks are green
  • Releases            1│                                          │  across US-East and EU-West.
                         │                                          │  • P99 Gateway Latency: 19ms (down from 48ms)
-                        │       ╭ Confirm ─────────────────────────────────────────────╮ch: 3.2ms cold median
-                        │       │                                                      │t burn across 24h soak
-                        │       │Delete 'Q4 Platform v2.4 Release Sign-Off &           │ the Release Dashboard and
-                        │       │Benchmarks'?                                          │ore 14:00 UTC.
-                        │       │                                                      │
-                        │       │                                                      │
-                        │       │                                                      │ks.pdf]
-                        │       │  [Enter] Confirm     [Esc] Cancel                    │
-                        │       ╰──────────────────────────────────────────────────────╯
+                        │                                          │  • SQLite FTS5 Search: 3.2ms cold median
+                        │                                          │  • Zero error-budget burn across 24h soak
+                        │     ╭─ Confirm ────────────────────────────────────────────────╮he Release Dashboard and
+                        │     │                                                          │e 14:00 UTC.
+                        │     │ Delete 'Q4 Platform v2.4 Release Sign-Off & Benchmarks'? │
+                        │     │──────────────────────────────────────────────────────────│
+                        │     │ [Enter/y] Confirm   [Esc/n] Cancel                       │.pdf]
+                        │     ╰──────────────────────────────────────────────────────────╯
+                        │                                          │
                         │                                          │
                         │                                          │
                         │                                          │

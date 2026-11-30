@@ -153,6 +153,17 @@ fn draw_agenda_header(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut 
         Rect::new(area.x, area.y, area.width, 1),
     );
 
+    let zoomed = ui.zoomed_pane == Some(Focus::List);
+    let zoom_prefix = if zoomed {
+        format!("[{} ZOOM] ", ui.icons.zoom)
+    } else {
+        String::new()
+    };
+    let btn = if zoomed {
+        "[z] Unzoom [+ New Event]"
+    } else {
+        "[+ New Event]"
+    };
     let range_label = match ui.cal_range {
         CalendarRangeFilter::Today => "Agenda · Today",
         CalendarRangeFilter::Tomorrow => "Agenda · Tomorrow",
@@ -161,8 +172,7 @@ fn draw_agenda_header(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut 
         CalendarRangeFilter::AllUpcoming => "Agenda · Upcoming",
         CalendarRangeFilter::SpecificDate(d) => {
             let s = d.format("%b %d").to_string();
-            let full = format!(" Agenda · {s}");
-            let btn = "[+ New Event]";
+            let full = format!(" {zoom_prefix}Agenda · {s}");
             let bw = UnicodeWidthStr::width(btn) as u16;
             frame.render_widget(
                 Paragraph::new(Span::styled(
@@ -177,18 +187,29 @@ fn draw_agenda_header(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut 
                     Paragraph::new(Span::styled(btn, bar_style.fg(theme.accent))),
                     r,
                 );
-                hitmap.add(r, HitTarget::Button(ButtonId::NewEvent));
+                if zoomed {
+                    let uz_w = "[z] Unzoom".len() as u16;
+                    hitmap.add_line(r.x, r.y, uz_w, HitTarget::Button(ButtonId::ZoomToggle));
+                    let new_x = r.x.saturating_add(uz_w + 1);
+                    hitmap.add_line(
+                        new_x,
+                        r.y,
+                        r.right().saturating_sub(new_x),
+                        HitTarget::Button(ButtonId::NewEvent),
+                    );
+                } else {
+                    hitmap.add(r, HitTarget::Button(ButtonId::NewEvent));
+                }
             }
             return;
         }
     };
 
-    let btn = "[+ New Event]";
     let bw = UnicodeWidthStr::width(btn) as u16;
     frame.render_widget(
         Paragraph::new(Span::styled(
             truncate(
-                &format!(" {range_label}"),
+                &format!(" {zoom_prefix}{range_label}"),
                 area.width.saturating_sub(bw + 2) as usize,
             ),
             bar_style.add_modifier(Modifier::BOLD),
@@ -201,7 +222,19 @@ fn draw_agenda_header(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut 
             Paragraph::new(Span::styled(btn, bar_style.fg(theme.accent))),
             r,
         );
-        hitmap.add(r, HitTarget::Button(ButtonId::NewEvent));
+        if zoomed {
+            let uz_w = "[z] Unzoom".len() as u16;
+            hitmap.add_line(r.x, r.y, uz_w, HitTarget::Button(ButtonId::ZoomToggle));
+            let new_x = r.x.saturating_add(uz_w + 1);
+            hitmap.add_line(
+                new_x,
+                r.y,
+                r.right().saturating_sub(new_x),
+                HitTarget::Button(ButtonId::NewEvent),
+            );
+        } else {
+            hitmap.add(r, HitTarget::Button(ButtonId::NewEvent));
+        }
     }
 }
 
@@ -285,12 +318,19 @@ fn draw_detail_toolbar(
         .active_event()
         .and_then(|e| e.online_meeting_url.as_ref())
         .is_some();
-    let mut buttons = vec![
+    let zoomed = ui.zoomed_pane == Some(Focus::Reader);
+    let zoom_badge = format!("[{} ZOOM]", ui.icons.zoom);
+    let mut buttons: Vec<(&str, ButtonId)> = Vec::with_capacity(8);
+    if zoomed {
+        buttons.push((zoom_badge.as_str(), ButtonId::ZoomToggle));
+        buttons.push(("[z] Unzoom", ButtonId::ZoomToggle));
+    }
+    buttons.extend([
         ("[n New]", ButtonId::NewEvent),
         ("[a Accept]", ButtonId::RsvpAccept),
         ("[y Tentative]", ButtonId::RsvpTentative),
         ("[x Decline]", ButtonId::RsvpDecline),
-    ];
+    ]);
     if has_join {
         buttons.push(("[o Join Online]", ButtonId::JoinMeeting));
     }

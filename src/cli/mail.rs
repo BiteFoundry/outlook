@@ -1,21 +1,27 @@
 //! Mail folder, listing, reading, composing, mutation, attachment download, and search commands.
 
 use std::{
+    collections::HashSet,
     io::{self, Read},
     path::{Path, PathBuf},
 };
 
 use anyhow::{bail, Context, Result};
+use bitefoundry_theme::TerminalColorTier;
+use bitefoundry_tui_chrome::print_lines_with_pager;
+use ratatui::style::Modifier;
+use ratatui::text::{Line, Span};
 use serde_json::json;
 
 use crate::{
-    config::AppConfig,
+    config::{self, AppConfig},
     graph::GraphClient,
     img_preview,
     models::{InlineImageUpload, MailFolder, MailMessage, OutgoingMail},
     resolver,
     safe_text::{sanitize_terminal_inline, sanitize_terminal_text},
     storage::Storage,
+    ui::{mail_view, theme::Theme},
 };
 
 use super::{
@@ -361,12 +367,160 @@ pub(crate) fn mail_read_json(
     json!({ "message": message_obj })
 }
 
+fn resolve_print_theme_and_tier(
+    cfg: &AppConfig,
+    theme_override: Option<&str>,
+) -> (Theme, TerminalColorTier) {
+    let cfg_dir = config::config_dir();
+    let theme = Theme::resolve_theme(
+        cfg.theme,
+        cfg.theme_name.as_deref(),
+        theme_override,
+        &cfg_dir,
+    );
+    let tier = if theme.no_color {
+        TerminalColorTier::NoColor
+    } else {
+        bitefoundry_theme::detect_terminal_tier()
+    };
+    (theme, tier)
+}
+
+fn detect_print_width() -> usize {
+    ratatui::crossterm::terminal::size()
+        .map(|(w, _)| usize::from(w))
+        .unwrap_or(100)
+        .clamp(40, 140)
+}
+
+/// Renders a mail listing as styled Ratatui [`Line`]s for `-p` / `--print` output.
+pub(crate) fn render_mail_list_print_lines(
+    folder: &str,
+    messages: &[MailMessage],
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    let header_folder = sanitize_terminal_inline(folder).into_owned();
+    lines.push(Line::from(vec![
+        Span::styled(
+            format!("# Mail · {header_folder}"),
+            theme.accent_style().add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!(" ({} messages)", messages.len()),
+            theme.muted_style(),
+        ),
+    ]));
+    if messages.is_empty() {
+        lines.push(Line::from(Span::styled(
+            format!("No messages found in '{header_folder}'."),
+            theme.muted_style(),
+        )));
+        return lines;
+    }
+    lines.push(Line::default());
+    for m in messages {
+        let unread_mark = if m.is_read { " " } else { "*" };
+        let flag_mark = if m.flagged { "!" } else { " " };
+        let att_mark = if m.has_attachments { "@" } else { " " };
+        let subj_style = if m.is_read {
+            theme.muted_style()
+        } else {
+            theme.subject_style().add_modifier(Modifier::BOLD)
+        };
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("{unread_mark}{flag_mark}{att_mark} "),
+                if !m.is_read || m.flagged {
+                    theme.accent_style().add_modifier(Modifier::BOLD)
+                } else {
+                    theme.muted_style()
+                },
+            ),
+            Span::styled(
+                format!("[{}] ", sanitize_terminal_inline(&m.received_at)),
+                theme.muted_style(),
+            ),
+            Span::styled(
+                format!("{} ", sanitize_terminal_inline(&m.from_display())),
+                theme.author(&m.from_display()),
+            ),
+            Span::styled("| ", theme.subtle_style()),
+            Span::styled(truncate_single_line(m.effective_subject(), 60), subj_style),
+            Span::styled(
+                format!(" ({})", sanitize_terminal_inline(&m.id)),
+                theme.muted_style(),
+            ),
+        ]));
+    }
+    lines
+}
+
+/// Renders a mail message as styled Ratatui [`Line`]s using the TUI mail reader renderer
+/// for `-p` / `--print` and `--pager` output.
+pub(crate) fn render_mail_read_print_lines(
+    msg: &MailMessage,
+    raw_html: bool,
+    theme: &Theme,
+    width: usize,
+) -> Vec<Line<'static>> {
+    if !raw_html {
+        let expanded = HashSet::new();
+        let rendered = mail_view::build_reader_lines_with_opts(
+            std::slice::from_ref(msg),
+            &expanded,
+            &expanded,
+            theme,
+            width.max(40),
+            None,
+            (0, 0),
+            false,
+        );
+        return rendered.into_iter().map(|rl| rl.line).collect();
+    }
+
+    let mut lines = Vec::new();
+    lines.push(Line::from(vec![
+        Span::styled(
+            "Subject: ",
+            theme.accent_style().add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            sanitize_terminal_inline(msg.effective_subject()).into_owned(),
+            theme.subject_style().add_modifier(Modifier::BOLD),
+        ),
+    ]));
+    lines.push(Line::from(vec![
+        Span::styled("From: ", theme.muted_style()),
+        Span::styled(
+            sanitize_terminal_inline(&msg.from_display()).into_owned(),
+            theme.author(&msg.from_display()),
+        ),
+    ]));
+    lines.push(Line::from(Span::styled(
+        "─".repeat(width.clamp(16, 80)),
+        theme.subtle_style(),
+    )));
+    for raw_line in sanitize_terminal_text(&msg.body_html).lines() {
+        lines.push(Line::from(Span::styled(
+            raw_line.to_string(),
+            theme.code_style(),
+        )));
+    }
+    lines
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn print_mail_list_output(
+    cfg: &AppConfig,
     folder: &str,
     folder_id: &str,
     page: MailListPage,
     json_out: bool,
     compact: bool,
+    print_ansi: bool,
+    use_pager: bool,
+    theme_override: Option<&str>,
 ) -> Result<()> {
     if json_out {
         println!(
@@ -382,6 +536,10 @@ pub(super) fn print_mail_list_output(
                 page.sync_complete,
             ))?
         );
+    } else if print_ansi {
+        let (theme, tier) = resolve_print_theme_and_tier(cfg, theme_override);
+        let lines = render_mail_list_print_lines(folder, &page.messages, &theme);
+        print_lines_with_pager(&lines, tier, use_pager)?;
     } else if page.messages.is_empty() {
         println!(
             "No messages found in '{}'.",
@@ -418,6 +576,9 @@ pub(super) async fn cmd_mail_list(
     json_out: bool,
     compact: bool,
     cursor: Option<&str>,
+    print_ansi: bool,
+    use_pager: bool,
+    theme_override: Option<&str>,
 ) -> Result<()> {
     let limit = clamp_limit(limit);
     let has_filter = unread_only || flagged_only || focused_only;
@@ -445,7 +606,17 @@ pub(super) async fn cmd_mail_list(
                     Some((&received_at, &id)),
                     &scope,
                 )?;
-                return print_mail_list_output(folder, &resolved.id, page, json_out, compact);
+                return print_mail_list_output(
+                    cfg,
+                    folder,
+                    &resolved.id,
+                    page,
+                    json_out,
+                    compact,
+                    print_ansi,
+                    use_pager,
+                    theme_override,
+                );
             }
             CursorPos::Graph { skip, url } => {
                 if offline {
@@ -489,7 +660,17 @@ pub(super) async fn cmd_mail_list(
                     next_cursor: filtered.next_cursor,
                     sync_complete: true,
                 };
-                return print_mail_list_output(folder, &resolved.id, page, json_out, compact);
+                return print_mail_list_output(
+                    cfg,
+                    folder,
+                    &resolved.id,
+                    page,
+                    json_out,
+                    compact,
+                    print_ansi,
+                    use_pager,
+                    theme_override,
+                );
             }
             CursorPos::Offset(_) => bail!("invalid cursor: not valid for this command"),
         }
@@ -510,7 +691,17 @@ pub(super) async fn cmd_mail_list(
             None,
             &scope,
         )?;
-        return print_mail_list_output(folder, &resolved.id, page, json_out, compact);
+        return print_mail_list_output(
+            cfg,
+            folder,
+            &resolved.id,
+            page,
+            json_out,
+            compact,
+            print_ansi,
+            use_pager,
+            theme_override,
+        );
     }
 
     let ttl = cli_cache_ttl_secs(cfg);
@@ -546,11 +737,15 @@ pub(super) async fn cmd_mail_list(
                             &scope,
                         )?;
                         return print_mail_list_output(
+                            cfg,
                             folder,
                             &resolved.id,
                             page,
                             json_out,
                             compact,
+                            print_ansi,
+                            use_pager,
+                            theme_override,
                         );
                     }
                 }
@@ -731,7 +926,17 @@ pub(super) async fn cmd_mail_list(
         )?
     };
 
-    print_mail_list_output(folder, &resolved.id, page, json_out, compact)
+    print_mail_list_output(
+        cfg,
+        folder,
+        &resolved.id,
+        page,
+        json_out,
+        compact,
+        print_ansi,
+        use_pager,
+        theme_override,
+    )
 }
 
 pub(super) fn print_mail_read_text(msg: &MailMessage, raw_html: bool) {
@@ -824,6 +1029,26 @@ pub(super) async fn load_mail_message(
     Ok(msg)
 }
 
+fn print_mail_read_ansi(
+    cfg: &AppConfig,
+    msg: &MailMessage,
+    raw_html: bool,
+    use_pager: bool,
+    theme_override: Option<&str>,
+) -> Result<()> {
+    let (theme, tier) = resolve_print_theme_and_tier(cfg, theme_override);
+    let width = detect_print_width();
+    let lines = render_mail_read_print_lines(msg, raw_html, &theme, width);
+    print_lines_with_pager(&lines, tier, use_pager)?;
+    if !msg.body_loaded {
+        eprintln!(
+            "note: body not loaded; showing preview only. Run 'outlook read {} --json --full' online to fetch it.",
+            sanitize_terminal_inline(&msg.id)
+        );
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn cmd_mail_read(
     cfg: &AppConfig,
@@ -835,6 +1060,9 @@ pub(super) async fn cmd_mail_read(
     cached: bool,
     json_out: bool,
     compact: bool,
+    print_ansi: bool,
+    use_pager: bool,
+    theme_override: Option<&str>,
 ) -> Result<()> {
     if offline && !preview_images {
         let storage = open_storage_only(cfg)?;
@@ -849,6 +1077,8 @@ pub(super) async fn cmd_mail_read(
                 "{}",
                 serde_json::to_string_pretty(&mail_read_json(&msg, compact, Surface::Cli))?
             );
+        } else if print_ansi {
+            print_mail_read_ansi(cfg, &msg, raw_html, use_pager, theme_override)?;
         } else {
             print_mail_read_text(&msg, raw_html);
         }
@@ -868,6 +1098,8 @@ pub(super) async fn cmd_mail_read(
                                 Surface::Cli
                             ))?
                         );
+                    } else if print_ansi {
+                        print_mail_read_ansi(cfg, &msg, raw_html, use_pager, theme_override)?;
                     } else {
                         print_mail_read_text(&msg, raw_html);
                     }
@@ -896,7 +1128,11 @@ pub(super) async fn cmd_mail_read(
         return Ok(());
     }
 
-    print_mail_read_text(&msg, raw_html);
+    if print_ansi {
+        print_mail_read_ansi(cfg, &msg, raw_html, use_pager, theme_override)?;
+    } else {
+        print_mail_read_text(&msg, raw_html);
+    }
 
     if preview_images {
         let (cols, rows) = default_preview_dimensions(None, None);

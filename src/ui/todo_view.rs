@@ -183,9 +183,19 @@ fn draw_list_header(
         .map(|l| l.display_name.as_str())
         .unwrap_or("Tasks");
     let open_count = app.todo_tasks.iter().filter(|t| !t.is_completed()).count();
-    let title = format!(" {list_name} ({open_count} open)");
+    let zoomed = ui.zoomed_pane == Some(Focus::List);
+    let zoom_prefix = if zoomed {
+        format!("[{} ZOOM] ", ui.icons.zoom)
+    } else {
+        String::new()
+    };
+    let title = format!(" {zoom_prefix}{list_name} ({open_count} open)");
 
-    let btn = "[+ New Task]";
+    let btn = if zoomed {
+        "[z] Unzoom [+ New Task]"
+    } else {
+        "[+ New Task]"
+    };
     let bw = UnicodeWidthStr::width(btn) as u16;
     frame.render_widget(
         Paragraph::new(Span::styled(
@@ -200,7 +210,19 @@ fn draw_list_header(
             Paragraph::new(Span::styled(btn, bar_style.fg(theme.accent))),
             r,
         );
-        hitmap.add(r, HitTarget::Button(ButtonId::NewTodoTask));
+        if zoomed {
+            let uz_w = "[z] Unzoom".len() as u16;
+            hitmap.add_line(r.x, r.y, uz_w, HitTarget::Button(ButtonId::ZoomToggle));
+            let new_x = r.x.saturating_add(uz_w + 1);
+            hitmap.add_line(
+                new_x,
+                r.y,
+                r.right().saturating_sub(new_x),
+                HitTarget::Button(ButtonId::NewTodoTask),
+            );
+        } else {
+            hitmap.add(r, HitTarget::Button(ButtonId::NewTodoTask));
+        }
     }
 }
 
@@ -274,11 +296,18 @@ fn draw_detail_toolbar(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut
         Rect::new(area.x, area.y, area.width, 1),
     );
 
-    let toolbar = [
+    let zoomed = ui.zoomed_pane == Some(Focus::Reader);
+    let zoom_badge = format!("[{} ZOOM]", ui.icons.zoom);
+    let mut toolbar: Vec<(&str, ButtonId)> = Vec::with_capacity(5);
+    if zoomed {
+        toolbar.push((zoom_badge.as_str(), ButtonId::ZoomToggle));
+        toolbar.push(("[z] Unzoom", ButtonId::ZoomToggle));
+    }
+    toolbar.extend([
         ("[n New Task]", ButtonId::NewTodoTask),
         ("[N New List]", ButtonId::NewTodoList),
         ("[Del Delete]", ButtonId::DeleteTodoTask),
-    ];
+    ]);
     let mut x = area.x + 1;
     for (label, btn_id) in toolbar {
         let w = UnicodeWidthStr::width(label) as u16;

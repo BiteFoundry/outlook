@@ -5,9 +5,11 @@ mod mail;
 mod mouse;
 mod navigation;
 mod overlays;
+pub mod registry;
 
 pub use mouse::handle_mouse_move;
 pub use overlays::load_current_preview_image;
+pub use registry::{OutlookActionId, OutlookActionScope, OUTLOOK_ACTIONS};
 
 use std::path::PathBuf;
 
@@ -29,12 +31,27 @@ pub enum Action {
     Focus(Focus),
     NextFocus,
     PrevFocus,
+    ToggleZoom,
     ToggleNavRail,
     SelectNarrowPane(NarrowPane),
     ToggleNotify,
     ToggleDensity,
     CycleTheme,
     ShowDownloadDir,
+
+    // which-key leader chords (`g` Go, `y` Yank)
+    BeginLeader(char),
+    LeaderChord(char),
+    CancelLeader,
+    GoFolders,
+    GoMailList,
+    GoReader,
+    GoCalendar,
+    GoTasks,
+    YankMessageBody,
+    YankWebLink,
+    YankMessageId,
+    YankSubject,
 
     // Navigation & tabs
     SelectNavTab(usize),
@@ -50,6 +67,10 @@ pub enum Action {
     // Movement, scrolling & context
     MoveUp,
     MoveDown,
+    PreviewScrollDown,
+    PreviewScrollUp,
+    PreviewScrollHalfPageDown,
+    PreviewScrollHalfPageUp,
     ScrollPageUp,
     ScrollPageDown,
     ScrollTop,
@@ -74,6 +95,7 @@ pub enum Action {
     MailForward,
     MailArchive,
     DeleteItem,
+    ConfirmDeleteMail,
     MailToggleRead,
     MailToggleFlag,
     OpenFolderPicker,
@@ -133,6 +155,7 @@ pub enum Action {
     SelectCalendarToday,
     CreateCalendarEvent(OutgoingEvent),
     DeleteCalendarEvent,
+    ConfirmDeleteCalendarEvent,
     CalendarRsvp(EventRsvpAction),
     JumpToCalendarEvent(String),
 
@@ -149,6 +172,7 @@ pub enum Action {
     },
     ToggleTodoCompleted,
     DeleteTodoTask,
+    ConfirmDeleteTodoTask,
 
     // Search & sync
     OpenSearch,

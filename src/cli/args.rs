@@ -41,6 +41,10 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "NAME")]
     pub theme: Option<String>,
 
+    /// Use pure 7-bit ASCII glyphs instead of Unicode icons (also enabled by BITEFOUNDRY_ASCII=1 or TERM=dumb)
+    #[arg(long, global = true)]
+    pub no_nerd_fonts: bool,
+
     #[command(subcommand)]
     pub command: Option<Command>,
 }
@@ -147,6 +151,12 @@ pub enum Command {
         /// With --json, same as the default list output (kept for compatibility)
         #[arg(long, requires = "json")]
         compact: bool,
+        /// Render styled ANSI terminal output using the TUI theme (respects NO_COLOR=1)
+        #[arg(short = 'p', long = "print", conflicts_with = "json")]
+        print: bool,
+        /// Pipe styled ANSI output through $PAGER (implies --print)
+        #[arg(long, conflicts_with = "json")]
+        pager: bool,
     },
     /// Read a mail message with full headers, body, and attachments
     #[command(visible_alias = "cat")]
@@ -174,6 +184,12 @@ pub enum Command {
         /// With --json, same as the default compact output (kept for compatibility)
         #[arg(long, requires = "json", conflicts_with_all = ["raw_html", "preview_images"])]
         compact: bool,
+        /// Render styled ANSI terminal output using the TUI mail renderer (respects NO_COLOR=1)
+        #[arg(short = 'p', long = "print", conflicts_with = "json")]
+        print: bool,
+        /// Pipe styled ANSI output through $PAGER (implies --print)
+        #[arg(long, conflicts_with = "json")]
+        pager: bool,
     },
     /// Compose and send a new email (supports Markdown, attachments, and inline images)
     #[command(visible_alias = "compose")]

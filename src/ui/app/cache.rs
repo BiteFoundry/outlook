@@ -453,7 +453,7 @@ impl AppState {
             .map(|f| f.id.clone())
     }
 
-    pub(super) fn find_trash_folder_id(&self) -> Option<String> {
+    pub(crate) fn find_trash_folder_id(&self) -> Option<String> {
         find_folder_by_wellknown(
             &self.mail_folders,
             "deleteditems",

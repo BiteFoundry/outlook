@@ -124,6 +124,12 @@ pub(super) fn try_dispatch(
             }
         }
         Action::CloseOverlay => {
+            if ui.leader.take().is_some() {
+                return DispatchOutcome::Handled(false);
+            }
+            if ui.zoomed_pane.take().is_some() {
+                return DispatchOutcome::Handled(false);
+            }
             if ui.medium_reader_fullscreen {
                 ui.medium_reader_fullscreen = false;
                 ui.set_focus(Focus::List);

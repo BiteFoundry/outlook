@@ -692,6 +692,7 @@ fn draw_list_header(
     );
 
     let folder_title = app.active_folder_display_name();
+    let zoomed = ui.zoomed_pane == Some(Focus::List);
     let focused_tag = if ui.focused_only {
         "[Focused]"
     } else {
@@ -704,17 +705,24 @@ fn draw_list_header(
     };
     let compose_tag = "[+Compose]";
 
-    let right_pills = [
-        (focused_tag, ButtonId::FocusedToggle, ui.focused_only),
-        (thread_tag, ButtonId::ThreadGroupToggle, ui.group_threads),
-        (compose_tag, ButtonId::NewMail, false),
-    ];
+    let mut right_pills: Vec<(&str, ButtonId, bool)> = Vec::with_capacity(4);
+    if zoomed {
+        right_pills.push(("[z] Unzoom", ButtonId::ZoomToggle, true));
+    }
+    right_pills.push((focused_tag, ButtonId::FocusedToggle, ui.focused_only));
+    right_pills.push((thread_tag, ButtonId::ThreadGroupToggle, ui.group_threads));
+    right_pills.push((compose_tag, ButtonId::NewMail, false));
     let right_w: u16 = right_pills
         .iter()
         .map(|(l, _, _)| UnicodeWidthStr::width(*l) as u16 + 1)
         .sum();
     let title_budget = area.width.saturating_sub(right_w + 2) as usize;
-    let title_text = truncate(&format!(" {folder_title}"), title_budget);
+    let raw_title = if zoomed {
+        format!(" [{} ZOOM] {folder_title}", ui.icons.zoom)
+    } else {
+        format!(" {folder_title}")
+    };
+    let title_text = truncate(&raw_title, title_budget);
     frame.render_widget(
         Paragraph::new(Span::styled(
             title_text,
@@ -1133,12 +1141,23 @@ fn draw_reader_toolbar(
     );
 
     let mail_opt = app.active_mail();
+    let zoomed = ui.zoomed_pane == Some(Focus::Reader);
     let content = ui.mail_reader_content.as_ref();
     let has_attachments = mail_opt.is_some_and(|m| m.has_attachments)
         || content.is_some_and(|parsed| parsed.has_attachments);
     let has_img = content.is_some_and(|parsed| parsed.has_images);
     let has_quoted = content.is_some_and(|parsed| parsed.has_quoted);
-    let mut buttons: Vec<(&str, &str, ButtonId)> = vec![
+    let zoom_badge = format!("[{} ZOOM]", ui.icons.zoom);
+    let mut buttons: Vec<(&str, &str, ButtonId)> = Vec::with_capacity(14);
+    if zoomed {
+        buttons.push((
+            zoom_badge.as_str(),
+            zoom_badge.as_str(),
+            ButtonId::ZoomToggle,
+        ));
+        buttons.push(("[z] Unzoom", "[z]", ButtonId::ZoomToggle));
+    }
+    buttons.extend([
         ("[r Reply]", "[r]", ButtonId::MailReply),
         ("[R All]", "[R]", ButtonId::MailReplyAll),
         ("[f Fwd]", "[f]", ButtonId::MailForward),
@@ -1147,7 +1166,7 @@ fn draw_reader_toolbar(
         ("[g Flag]", "[g]", ButtonId::MailToggleFlag),
         ("[m Move]", "[m]", ButtonId::MailMove),
         ("[Del]", "[Del]", ButtonId::MailDelete),
-    ];
+    ]);
     if mail_opt.is_some() {
         buttons.push(("[H: HTML]", "[H: HTML]", ButtonId::HtmlPreview));
     }
@@ -1158,7 +1177,7 @@ fn draw_reader_toolbar(
         buttons.push(("[v Image]", "[v]", ButtonId::ImagePreview));
     }
     if has_quoted {
-        buttons.push(("[z Quote]", "[z]", ButtonId::ExpandQuoted));
+        buttons.push(("[q Quote]", "[q]", ButtonId::ExpandQuoted));
     }
 
     let full_w: u16 = buttons

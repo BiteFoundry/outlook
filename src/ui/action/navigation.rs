@@ -1,5 +1,9 @@
 //! Focus, navigation rail/tabs/rows, folder expand/collapse, scrolling, and workspace preferences.
 
+use std::time::Instant;
+
+use bitefoundry_tui_chrome::LeaderState;
+
 use crate::sync::SyncCommand;
 use crate::ui::app::{AppState, CalendarRangeFilter, Focus, NarrowPane, ScrollState, UiState};
 use crate::ui::hitmap::ButtonId;
@@ -10,7 +14,10 @@ use crate::ui::nav_pane::{
 use crate::ui::overlays::Overlay;
 use crate::ui::theme::Theme;
 
-use super::{dispatch, overlays::load_current_preview_image, Action, DispatchOutcome};
+use super::{
+    dispatch, overlays::load_current_preview_image, Action, DispatchOutcome, OutlookActionScope,
+    OUTLOOK_ACTIONS,
+};
 
 pub(super) fn try_dispatch(
     action: Action,
@@ -24,7 +31,77 @@ pub(super) fn try_dispatch(
         }
         Action::NextFocus => cycle_focus(ui, true),
         Action::PrevFocus => cycle_focus(ui, false),
+        Action::ToggleZoom => {
+            ui.leader = None;
+            if ui.zoomed_pane.is_some() {
+                ui.zoomed_pane = None;
+            } else {
+                let target = match ui.focus() {
+                    Focus::Nav => Focus::Nav,
+                    Focus::List => Focus::List,
+                    Focus::Reader | Focus::Overlay => Focus::Reader,
+                };
+                ui.zoomed_pane = Some(target);
+            }
+        }
+        Action::BeginLeader(ch) => {
+            let scope = OutlookActionScope::from_focus(ui.focus());
+            if OUTLOOK_ACTIONS.is_leader(ch, scope) {
+                ui.leader = Some(LeaderState::new(ch, Instant::now()));
+            } else {
+                ui.leader = None;
+            }
+        }
+        Action::LeaderChord(ch) => {
+            let pending = ui.leader.take();
+            if let Some(leader) = pending {
+                let scope = OutlookActionScope::from_focus(ui.focus());
+                if let Some(action_id) =
+                    OUTLOOK_ACTIONS.resolve_leader_chord(leader.leader, ch, scope)
+                {
+                    let quit = dispatch(action_id.to_action(), app, ui);
+                    return DispatchOutcome::Handled(quit);
+                }
+            }
+        }
+        Action::CancelLeader => {
+            ui.leader = None;
+        }
+        Action::GoFolders => {
+            ui.leader = None;
+            ui.zoomed_pane = None;
+            ui.show_nav_rail = true;
+            ui.narrow_pane = NarrowPane::Folders;
+            ui.set_focus(Focus::Nav);
+        }
+        Action::GoMailList => {
+            ui.leader = None;
+            ui.zoomed_pane = None;
+            if ui.active_nav_tab != TAB_MAIL {
+                let _ = dispatch(Action::SelectNavTab(TAB_MAIL), app, ui);
+            }
+            ui.medium_reader_fullscreen = false;
+            ui.narrow_pane = NarrowPane::List;
+            ui.set_focus(Focus::List);
+        }
+        Action::GoReader => {
+            ui.leader = None;
+            ui.zoomed_pane = None;
+            ui.narrow_pane = NarrowPane::Read;
+            ui.set_focus(Focus::Reader);
+        }
+        Action::GoCalendar => {
+            ui.leader = None;
+            ui.zoomed_pane = None;
+            let _ = dispatch(Action::SelectNavTab(TAB_CALENDAR), app, ui);
+        }
+        Action::GoTasks => {
+            ui.leader = None;
+            ui.zoomed_pane = None;
+            let _ = dispatch(Action::SelectNavTab(TAB_TASKS), app, ui);
+        }
         Action::ToggleNavRail => {
+            ui.zoomed_pane = None;
             ui.show_nav_rail = !ui.show_nav_rail;
             app.config.show_nav_rail = ui.show_nav_rail;
             let _ = app.config.save();
@@ -116,6 +193,10 @@ pub(super) fn try_dispatch(
         // Movement & scrolling
         Action::MoveUp => move_selection(app, ui, -1),
         Action::MoveDown => move_selection(app, ui, 1),
+        Action::PreviewScrollDown => scroll_reader(ui, 3),
+        Action::PreviewScrollUp => scroll_reader(ui, -3),
+        Action::PreviewScrollHalfPageDown => scroll_reader(ui, reader_half_page(ui) as isize),
+        Action::PreviewScrollHalfPageUp => scroll_reader(ui, -(reader_half_page(ui) as isize)),
         Action::ScrollPageUp => scroll_reader(ui, -(reader_half_page(ui) as isize)),
         Action::ScrollPageDown => scroll_reader(ui, reader_half_page(ui) as isize),
         Action::ScrollTop => match ui.focus() {
