@@ -6,6 +6,8 @@ pub(super) use doctor::cmd_doctor;
 #[cfg(test)]
 pub(super) use doctor::missing_configured_scopes;
 
+use std::io::IsTerminal;
+
 use anyhow::{bail, Result};
 use serde_json::json;
 
@@ -24,6 +26,39 @@ use super::{
     runtime::{error_with_info, open_runtime},
 };
 
+pub(super) fn can_auto_launch_browser_login(
+    stdin_is_tty: bool,
+    stdout_is_tty: bool,
+    json_out: bool,
+) -> bool {
+    stdin_is_tty && stdout_is_tty && !json_out
+}
+
+fn has_non_interactive_login_credentials(opts: &LoginOptions) -> bool {
+    opts.access_token
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty())
+        || opts
+            .client_secret
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+        || opts.device_code
+        || ["OUTLOOK_CLIENT_SECRET", "AZURE_CLIENT_SECRET"]
+            .iter()
+            .any(|k| std::env::var(k).ok().is_some_and(|v| !v.trim().is_empty()))
+}
+
+fn not_authenticated_non_tty_error(persona: Persona) -> anyhow::Error {
+    error_with_info(
+        "not_authenticated",
+        format!(
+            "Sign-in required. Run `{} login` in an interactive terminal, or set `OUTLOOK_TOKEN_FILE` / `OUTLOOK_ACCESS_TOKEN`.",
+            persona.bin_name()
+        ),
+        None,
+    )
+}
+
 pub(super) async fn cmd_tui(
     cfg: &mut AppConfig,
     persona: Persona,
@@ -32,6 +67,13 @@ pub(super) async fn cmd_tui(
 ) -> Result<()> {
     let auth = AuthManager::new(cfg.clone())?;
     if auth.current_tokens().await.is_none() {
+        if !can_auto_launch_browser_login(
+            std::io::stdin().is_terminal(),
+            std::io::stdout().is_terminal(),
+            false,
+        ) {
+            return Err(not_authenticated_non_tty_error(persona));
+        }
         println!("No stored sign-in credentials found. Starting Microsoft account sign-in.");
         println!(
             "(To use a custom Azure App: {} login --client-id <APP_ID> --tenant-id <TENANT_ID>)",
@@ -58,6 +100,15 @@ pub(super) async fn cmd_login(
     opts: LoginOptions,
     json_out: bool,
 ) -> Result<()> {
+    if !has_non_interactive_login_credentials(&opts)
+        && !can_auto_launch_browser_login(
+            std::io::stdin().is_terminal(),
+            std::io::stdout().is_terminal(),
+            json_out,
+        )
+    {
+        return Err(not_authenticated_non_tty_error(Persona::detect()));
+    }
     let mut config_changed = false;
     if let Some(ref cid) = opts.client_id {
         let trimmed = cid.trim();

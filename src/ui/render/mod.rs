@@ -6,7 +6,12 @@ mod panes;
 #[cfg(test)]
 mod tests;
 
-use ratatui::{layout::Rect, style::Style, widgets::Paragraph, Frame};
+use ratatui::{
+    layout::Rect,
+    style::{Modifier, Style},
+    widgets::Paragraph,
+    Frame,
+};
 
 use crate::ui::{
     action::{OutlookActionScope, OUTLOOK_ACTIONS},
@@ -76,6 +81,7 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     bars::draw_status_bar(frame, plan.status, app, ui, &mut hitmap);
     bars::draw_toasts(frame, area, ui);
     draw_leader_popup(frame, area, ui);
+    draw_item_drag_overlay(frame, ui);
 
     let cursor_pos = draw_overlays(frame, area, app, ui, &mut hitmap);
 
@@ -135,6 +141,42 @@ fn draw_leader_popup(frame: &mut Frame, area: Rect, ui: &mut UiState) {
         scope,
         title,
         &ui.theme.styles,
+    );
+}
+
+fn draw_item_drag_overlay(frame: &mut Frame, ui: &UiState) {
+    if !ui.item_drag.is_active() {
+        return;
+    }
+    let theme = &ui.theme;
+    let (accent_style, ghost_style, invalid_style) = if theme.no_color {
+        (
+            Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD),
+            Style::default().add_modifier(Modifier::REVERSED),
+            Style::default().add_modifier(Modifier::DIM),
+        )
+    } else {
+        (
+            Style::default()
+                .fg(theme.accent)
+                .bg(theme.bg_selected)
+                .add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(theme.fg_primary)
+                .bg(theme.bg_elevated)
+                .add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(theme.error)
+                .bg(theme.bg_elevated)
+                .add_modifier(Modifier::BOLD),
+        )
+    };
+    bitefoundry_tui_mouse::render_drag_drop_overlay(
+        frame.buffer_mut(),
+        &ui.item_drag,
+        accent_style,
+        ghost_style,
+        invalid_style,
     );
 }
 

@@ -1706,3 +1706,434 @@ fn alt_m_toggles_mouse_capture_and_clears_active_state() {
     assert!(ui.hover.capture_enabled);
     assert!(ui.mouse_capture_sync_needed);
 }
+
+fn setup_mail_drag_harness() -> (
+    AppState,
+    UiState,
+    ratatui::Terminal<ratatui::backend::TestBackend>,
+) {
+    use crate::models::MailFolder;
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui) = make_ui_test_harness();
+    ui.group_threads = false;
+    let folders = vec![
+        MailFolder {
+            id: "f-inbox".into(),
+            display_name: "Inbox".into(),
+            well_known_name: Some("inbox".into()),
+            parent_folder_id: None,
+            child_folder_count: 0,
+            unread_item_count: 2,
+            total_item_count: 2,
+        },
+        MailFolder {
+            id: "f-archive".into(),
+            display_name: "Archive".into(),
+            well_known_name: Some("archive".into()),
+            parent_folder_id: None,
+            child_folder_count: 0,
+            unread_item_count: 0,
+            total_item_count: 0,
+        },
+        MailFolder {
+            id: "f-trash".into(),
+            display_name: "Deleted Items".into(),
+            well_known_name: Some("deleteditems".into()),
+            parent_folder_id: None,
+            child_folder_count: 0,
+            unread_item_count: 0,
+            total_item_count: 0,
+        },
+        MailFolder {
+            id: "f-projects".into(),
+            display_name: "Projects".into(),
+            well_known_name: None,
+            parent_folder_id: None,
+            child_folder_count: 0,
+            unread_item_count: 0,
+            total_item_count: 0,
+        },
+    ];
+    app.storage.upsert_mail_folders(&folders).unwrap();
+    app.mail_folders = folders;
+    app.active_folder_id = "f-inbox".into();
+
+    let mut m1 = sample_mail_msg("m-drag-1", "Q4 Roadmap", "2026-11-25T10:00:00Z");
+    m1.folder_id = Some("f-inbox".into());
+    let mut m2 = sample_mail_msg("m-drag-2", "Design Review", "2026-11-25T09:00:00Z");
+    m2.folder_id = Some("f-inbox".into());
+    app.storage
+        .upsert_mail_messages(&[m1.clone(), m2.clone()])
+        .unwrap();
+    app.mail_messages = vec![m1, m2];
+    app.active_mail_id = Some("m-drag-1".into());
+    ui.mail_list_scroll.selected_idx = Some(0);
+
+    let mut term = Terminal::new(TestBackend::new(140, 32)).unwrap();
+    term.draw(|f| {
+        let _ = draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    (app, ui, term)
+}
+
+fn find_mail_folder_nav_rect(app: &AppState, ui: &UiState, target_folder_id: &str) -> Rect {
+    let rows = crate::ui::nav_pane::build_nav_rows_cached(app, ui);
+    let nav_idx = rows
+        .iter()
+        .position(|r| {
+            matches!(
+                r,
+                crate::ui::nav_pane::NavRow::MailFolder { folder_id, .. }
+                    if folder_id == target_folder_id
+            )
+        })
+        .unwrap_or_else(|| panic!("expected NavRow for folder {target_folder_id}"));
+    ui.hitmap
+        .region_of(HitTarget::NavRow(nav_idx))
+        .unwrap_or_else(|| panic!("expected HitTarget::NavRow({nav_idx}) for {target_folder_id}"))
+}
+
+#[test]
+fn mail_drag_and_drop_moves_to_real_folders_and_renders_overlay() {
+    use crate::ui::action::Action;
+
+    let (mut app, mut ui, mut term) = setup_mail_drag_harness();
+
+    // 1. Drag first mail item from Inbox onto custom folder "Projects"
+    let mail_rect = ui
+        .hitmap
+        .region_of(HitTarget::ListItem(0))
+        .expect("mail row 0");
+    let projects_rect = find_mail_folder_nav_rect(&app, &ui, "f-projects");
+
+    action::dispatch(
+        Action::Click {
+            column: mail_rect.x + 2,
+            row: mail_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_pending());
+    assert!(!ui.drag_selection.is_pending());
+
+    action::dispatch(
+        Action::MouseDrag {
+            column: projects_rect.x + 2,
+            row: projects_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_active());
+    let fb = ui
+        .item_drag
+        .active_feedback()
+        .expect("valid drop feedback over Projects");
+    assert!(fb.valid);
+    assert_eq!(fb.label, "Projects");
+
+    // Rendering during active drag paints ghost & drop indicator cleanly without panicking
+    term.draw(|f| {
+        let _ = draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    let frame_text: String = term
+        .backend()
+        .buffer()
+        .content()
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(
+        frame_text.contains("Q4 Roadmap"),
+        "expected drag ghost to include mail subject"
+    );
+
+    action::dispatch(
+        Action::MouseUp {
+            column: projects_rect.x + 2,
+            row: projects_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert!(
+        !app.mail_messages.iter().any(|m| m.id == "m-drag-1"),
+        "moved message must be removed from Inbox list"
+    );
+    let stored = app
+        .storage
+        .get_mail_message("m-drag-1")
+        .unwrap()
+        .expect("moved message still in SQLite");
+    assert_eq!(stored.folder_id.as_deref(), Some("f-projects"));
+    assert_eq!(
+        ui.toasts.current().map(|t| t.message.as_str()),
+        Some("Moved to Projects")
+    );
+
+    // 2. Redraw and drag remaining mail item onto recoverable Trash ("Deleted Items")
+    term.draw(|f| {
+        let _ = draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    let next_mail_rect = ui
+        .hitmap
+        .region_of(HitTarget::ListItem(0))
+        .expect("remaining mail row");
+    let trash_rect = find_mail_folder_nav_rect(&app, &ui, "f-trash");
+    action::dispatch(
+        Action::Click {
+            column: next_mail_rect.x + 2,
+            row: next_mail_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    action::dispatch(
+        Action::MouseDrag {
+            column: trash_rect.x + 2,
+            row: trash_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.active_feedback().is_some_and(|fb| fb.valid));
+    action::dispatch(
+        Action::MouseUp {
+            column: trash_rect.x + 2,
+            row: trash_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    let stored_trash = app
+        .storage
+        .get_mail_message("m-drag-2")
+        .unwrap()
+        .expect("trashed message still in SQLite");
+    assert_eq!(stored_trash.folder_id.as_deref(), Some("f-trash"));
+}
+
+#[test]
+fn mail_drag_and_drop_rejects_virtual_and_same_folders() {
+    use crate::ui::action::Action;
+    use crate::ui::nav_pane::{VIRTUAL_FLAGGED_FOLDER, VIRTUAL_UNREAD_FOLDER};
+
+    let (mut app, mut ui, _term) = setup_mail_drag_harness();
+    let mail_rect = ui
+        .hitmap
+        .region_of(HitTarget::ListItem(0))
+        .expect("mail row 0");
+
+    for (target_id, expected_label) in [
+        (VIRTUAL_UNREAD_FOLDER, "Virtual folder"),
+        (VIRTUAL_FLAGGED_FOLDER, "Virtual folder"),
+        ("f-inbox", "Already in folder"),
+    ] {
+        let target_rect = find_mail_folder_nav_rect(&app, &ui, target_id);
+        ui.clicks.reset();
+        action::dispatch(
+            Action::Click {
+                column: mail_rect.x + 2,
+                row: mail_rect.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        action::dispatch(
+            Action::MouseDrag {
+                column: target_rect.x + 2,
+                row: target_rect.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        let fb = ui
+            .item_drag
+            .active_feedback()
+            .unwrap_or_else(|| panic!("expected invalid feedback over {target_id}"));
+        assert!(!fb.valid, "{target_id} must be rejected");
+        assert_eq!(fb.label, expected_label);
+
+        action::dispatch(
+            Action::MouseUp {
+                column: target_rect.x + 2,
+                row: target_rect.y,
+            },
+            &mut app,
+            &mut ui,
+        );
+        assert!(ui.item_drag.is_idle());
+        assert!(
+            app.mail_messages.iter().any(|m| m.id == "m-drag-1"),
+            "dropping on {target_id} must not move message"
+        );
+        let stored = app.storage.get_mail_message("m-drag-1").unwrap().unwrap();
+        assert_eq!(stored.folder_id.as_deref(), Some("f-inbox"));
+    }
+}
+
+#[test]
+fn mail_drag_and_drop_cancels_on_esc_right_click_and_overlay() {
+    use crate::ui::action::Action;
+    use crate::ui::overlays::Overlay;
+
+    let (mut app, mut ui, _term) = setup_mail_drag_harness();
+    let mail_rect = ui
+        .hitmap
+        .region_of(HitTarget::ListItem(0))
+        .expect("mail row 0");
+    let archive_rect = find_mail_folder_nav_rect(&app, &ui, "f-archive");
+
+    // 1. Esc (Action::CloseOverlay) cancels active drag without moving
+    action::dispatch(
+        Action::Click {
+            column: mail_rect.x + 2,
+            row: mail_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    action::dispatch(
+        Action::MouseDrag {
+            column: archive_rect.x + 2,
+            row: archive_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_active());
+    action::dispatch(Action::CloseOverlay, &mut app, &mut ui);
+    assert!(ui.item_drag.is_idle());
+    action::dispatch(
+        Action::MouseUp {
+            column: archive_rect.x + 2,
+            row: archive_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(app.mail_messages.iter().any(|m| m.id == "m-drag-1"));
+
+    // 2. Right-click during active drag cancels drag without opening context menu
+    ui.clicks.reset();
+    action::dispatch(
+        Action::Click {
+            column: mail_rect.x + 2,
+            row: mail_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    action::dispatch(
+        Action::MouseDrag {
+            column: archive_rect.x + 2,
+            row: archive_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_active());
+    action::dispatch(
+        Action::OpenContextMenuAt {
+            column: archive_rect.x + 2,
+            row: archive_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert!(ui.overlays.is_empty());
+
+    // 3. Opening any overlay cancels active drag
+    ui.clicks.reset();
+    action::dispatch(
+        Action::Click {
+            column: mail_rect.x + 2,
+            row: mail_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    action::dispatch(
+        Action::MouseDrag {
+            column: archive_rect.x + 2,
+            row: archive_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_active());
+    ui.push_overlay(Overlay::settings());
+    assert!(ui.item_drag.is_idle());
+    assert!(app.mail_messages.iter().any(|m| m.id == "m-drag-1"));
+}
+
+#[test]
+fn mail_drag_preserves_reader_text_selection_and_alt_drag_selection() {
+    use crate::ui::action::Action;
+
+    let (mut app, mut ui, _term) = setup_mail_drag_harness();
+
+    // 1. Mail reading pane text selection is completely unaffected
+    let reader = ui.mail_read_scroll.area;
+    action::dispatch(
+        Action::Click {
+            column: reader.x + 2,
+            row: reader.y + 1,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert!(ui.drag_selection.is_pending());
+    action::dispatch(
+        Action::MouseDrag {
+            column: reader.x + 10,
+            row: reader.y + 1,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.drag_selection.is_active());
+    assert!(ui.item_drag.is_idle());
+    action::dispatch(
+        Action::MouseUp {
+            column: reader.x + 10,
+            row: reader.y + 1,
+        },
+        &mut app,
+        &mut ui,
+    );
+
+    // 2. Alt+Drag on a mail list row uses DragSelectionState instead of item drag
+    let mail_rect = ui
+        .hitmap
+        .region_of(HitTarget::ListItem(0))
+        .expect("mail row 0");
+    action::dispatch(
+        Action::AltClick {
+            column: mail_rect.x + 2,
+            row: mail_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.item_drag.is_idle());
+    assert!(ui.drag_selection.is_pending());
+    action::dispatch(
+        Action::MouseDrag {
+            column: mail_rect.x + 8,
+            row: mail_rect.y,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.drag_selection.is_active());
+    assert!(ui.item_drag.is_idle());
+}

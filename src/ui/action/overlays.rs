@@ -124,6 +124,9 @@ pub(super) fn try_dispatch(
             }
         }
         Action::CloseOverlay => {
+            if ui.item_drag.cancel() {
+                return DispatchOutcome::Handled(false);
+            }
             if ui.leader.take().is_some() {
                 return DispatchOutcome::Handled(false);
             }

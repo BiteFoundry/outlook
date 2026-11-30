@@ -7,8 +7,8 @@ mod ui_state;
 
 pub use app_state::AppState;
 pub use types::{
-    CalendarRangeFilter, Focus, MailListRow, NarrowPane, PendingPixelGraphic, ScrollState,
-    MAX_RAW_IMAGE_CACHE_BYTES, MAX_RAW_IMAGE_CACHE_ENTRIES,
+    CalendarRangeFilter, Focus, MailListRow, NarrowPane, OutlookDragPayload, OutlookDropTarget,
+    PendingPixelGraphic, ScrollState, MAX_RAW_IMAGE_CACHE_BYTES, MAX_RAW_IMAGE_CACHE_ENTRIES,
 };
 pub(crate) use types::{
     MailNavRowsCache, MailNavRowsKey, VisibleMailRowsCache, VisibleMailRowsKey,

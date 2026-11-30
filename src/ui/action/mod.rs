@@ -194,6 +194,10 @@ pub enum Action {
         column: u16,
         row: u16,
     },
+    AltClick {
+        column: u16,
+        row: u16,
+    },
     MouseDrag {
         column: u16,
         row: u16,
@@ -242,7 +246,11 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
     }
 
     if let Action::Click { column, row } = action {
-        return mouse::handle_click(column, row, app, ui);
+        return mouse::handle_click(column, row, false, app, ui);
+    }
+
+    if let Action::AltClick { column, row } = action {
+        return mouse::handle_click(column, row, true, app, ui);
     }
 
     if let Action::MouseDrag { column, row } = action {
@@ -251,7 +259,7 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
     }
 
     if let Action::MouseUp { column, row } = action {
-        let _ = mouse::handle_up(column, row, ui);
+        let _ = mouse::handle_up(column, row, app, ui);
         return false;
     }
 
@@ -261,6 +269,11 @@ pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
     }
 
     if let Action::OpenContextMenuAt { column, row } = action {
+        if ui.item_drag.is_active() {
+            ui.item_drag.cancel();
+            return false;
+        }
+        ui.item_drag.cancel();
         if ui.overlays.is_empty() {
             mouse::open_context_menu_at(column, row, app, ui);
         } else if ui.overlays.len() == 1

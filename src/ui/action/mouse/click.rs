@@ -5,7 +5,7 @@ use ratatui::layout::{Position, Rect};
 
 use crate::img_preview;
 use crate::parser;
-use crate::ui::app::{AppState, Focus, UiState};
+use crate::ui::app::{AppState, Focus, OutlookDragPayload, UiState};
 use crate::ui::hitmap::{DividerId, HitTarget};
 use crate::ui::nav_pane::{TAB_CALENDAR, TAB_MAIL, TAB_TASKS};
 use crate::ui::overlays::html_preview;
@@ -23,10 +23,12 @@ use super::scroll_drag::{
 pub(in crate::ui::action) fn handle_click(
     column: u16,
     row: u16,
+    alt_held: bool,
     app: &mut AppState,
     ui: &mut UiState,
 ) -> bool {
     ui.leader = None;
+    ui.item_drag.cancel();
     let pos = Position::new(column, row);
     let hit = ui.hitmap.hit(row, column);
 
@@ -57,9 +59,22 @@ pub(in crate::ui::action) fn handle_click(
     let double_click = click_kind.is_double() && hit.is_some() && hit == ui.last_click_target;
     ui.last_click_target = hit;
 
-    // 4. Arm universal buffer drag text selection when pressing inside a readable content pane
-    //    (requires >= 2 cell drag to activate, so clicks & double-clicks are unaffected).
-    if !matches!(hit, Some(HitTarget::Button(_))) {
+    // 4. Arm mail item drag-and-drop on Mail list rows (unless Alt is held for text selection
+    //    or this click is a double-click activating the reader), otherwise arm universal buffer
+    //    drag text selection inside readable content panes.
+    let armed_item_drag = if !alt_held && !double_click && ui.active_nav_tab == TAB_MAIL {
+        if let Some(HitTarget::ListItem(idx)) = hit {
+            arm_mail_item_drag(idx, pos, app, ui)
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+
+    if armed_item_drag {
+        ui.drag_selection.clear();
+    } else if !matches!(hit, Some(HitTarget::Button(_))) {
         if let Some(pane) = content_pane_at(pos, ui) {
             ui.drag_selection.on_down(pane, pos);
         } else {
@@ -83,6 +98,29 @@ pub(in crate::ui::action) fn handle_click(
     };
 
     handle_main_hit(target, double_click, app, ui)
+}
+
+fn arm_mail_item_drag(idx: usize, pos: Position, app: &AppState, ui: &mut UiState) -> bool {
+    let rows = app.visible_mail_rows_cached(ui);
+    let Some(row) = rows.get(idx) else {
+        return false;
+    };
+    let Some(msg) = app.mail_messages.get(row.primary_msg_idx) else {
+        return false;
+    };
+    let subject = msg.effective_subject().to_string();
+    let source_folder_id = msg
+        .folder_id
+        .clone()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| app.active_folder_id.clone());
+    let payload = OutlookDragPayload {
+        message_ids: vec![msg.id.clone()],
+        label: subject.clone(),
+        source_folder_id,
+    };
+    ui.item_drag.begin_pending(payload, subject, pos);
+    true
 }
 
 fn handle_overlay_click(

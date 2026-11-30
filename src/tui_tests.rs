@@ -453,3 +453,129 @@ fn layout_snapshot_is_copy_and_tracks_active_mail_epoch_and_overlays() {
     let snap_leader = LayoutSnapshot::capture(&app, &ui);
     assert_ne!(snap_base, snap_leader);
 }
+
+#[test]
+fn terminal_event_loop_forwards_item_drag_and_executes_drop() {
+    use crate::models::{MailFolder, MailMessage};
+    use crate::ui::hitmap::HitTarget;
+    use crate::ui::nav_pane::{build_nav_rows_cached, NavRow};
+    use ratatui::backend::TestBackend;
+
+    let (mut app, mut ui) = make_tui_test_app();
+    ui.group_threads = false;
+    let folders = vec![
+        MailFolder {
+            id: "f-inbox".into(),
+            display_name: "Inbox".into(),
+            well_known_name: Some("inbox".into()),
+            parent_folder_id: None,
+            child_folder_count: 0,
+            unread_item_count: 1,
+            total_item_count: 1,
+        },
+        MailFolder {
+            id: "f-archive".into(),
+            display_name: "Archive".into(),
+            well_known_name: Some("archive".into()),
+            parent_folder_id: None,
+            child_folder_count: 0,
+            unread_item_count: 0,
+            total_item_count: 0,
+        },
+    ];
+    app.storage.upsert_mail_folders(&folders).unwrap();
+    app.mail_folders = folders;
+    app.active_folder_id = "f-inbox".into();
+    let msg = MailMessage {
+        id: "m-ev-1".into(),
+        folder_id: Some("f-inbox".into()),
+        subject: "Event Loop Drag".into(),
+        received_at: "2026-11-25T10:00:00Z".into(),
+        body_loaded: true,
+        body_plain: "Body".into(),
+        ..Default::default()
+    };
+    app.storage
+        .upsert_mail_messages(std::slice::from_ref(&msg))
+        .unwrap();
+    app.mail_messages = vec![msg];
+    app.active_mail_id = Some("m-ev-1".into());
+    ui.mail_list_scroll.selected_idx = Some(0);
+
+    let mut term = Terminal::new(TestBackend::new(140, 32)).unwrap();
+    term.draw(|f| {
+        let _ = ui::draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+
+    let mail_rect = ui
+        .hitmap
+        .region_of(HitTarget::ListItem(0))
+        .expect("mail row 0");
+    let rows = build_nav_rows_cached(&app, &ui);
+    let archive_idx = rows
+        .iter()
+        .position(|r| matches!(r, NavRow::MailFolder { folder_id, .. } if folder_id == "f-archive"))
+        .expect("Archive nav row");
+    let archive_rect = ui
+        .hitmap
+        .region_of(HitTarget::NavRow(archive_idx))
+        .expect("Archive hit rect");
+
+    let mut dirty = false;
+    let mut last_activity = None;
+    let mut last_focus = None;
+
+    // 1. MouseDown on mail row arms item_drag in Pending
+    handle_terminal_event(
+        CrosstermEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: mail_rect.x + 2,
+            row: mail_rect.y,
+            modifiers: KeyModifiers::NONE,
+        }),
+        &mut app,
+        &mut ui,
+        &mut dirty,
+        &mut last_activity,
+        &mut last_focus,
+    );
+    assert!(ui.item_drag.is_pending());
+
+    // 2. MouseDrag must NOT be dropped by tui_runtime.rs active gate!
+    dirty = false;
+    handle_terminal_event(
+        CrosstermEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::Drag(MouseButton::Left),
+            column: archive_rect.x + 2,
+            row: archive_rect.y,
+            modifiers: KeyModifiers::NONE,
+        }),
+        &mut app,
+        &mut ui,
+        &mut dirty,
+        &mut last_activity,
+        &mut last_focus,
+    );
+    assert!(dirty);
+    assert!(ui.item_drag.is_active());
+    assert!(ui.item_drag.active_feedback().is_some_and(|fb| fb.valid));
+
+    // 3. MouseUp executes MoveMailToFolder
+    handle_terminal_event(
+        CrosstermEvent::Mouse(MouseEvent {
+            kind: MouseEventKind::Up(MouseButton::Left),
+            column: archive_rect.x + 2,
+            row: archive_rect.y,
+            modifiers: KeyModifiers::NONE,
+        }),
+        &mut app,
+        &mut ui,
+        &mut dirty,
+        &mut last_activity,
+        &mut last_focus,
+    );
+    assert!(ui.item_drag.is_idle());
+    let stored = app.storage.get_mail_message("m-ev-1").unwrap().unwrap();
+    assert_eq!(stored.folder_id.as_deref(), Some("f-archive"));
+}

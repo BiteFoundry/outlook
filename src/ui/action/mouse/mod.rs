@@ -25,20 +25,28 @@ pub(super) fn try_dispatch(
             DispatchOutcome::Handled(false)
         }
         Action::OpenContextMenuAt { column, row } => {
+            if ui.item_drag.is_active() {
+                ui.item_drag.cancel();
+                return DispatchOutcome::Handled(false);
+            }
+            ui.item_drag.cancel();
             if ui.overlays.is_empty() {
                 open_context_menu_at(column, row, app, ui);
             }
             DispatchOutcome::Handled(false)
         }
         Action::Click { column, row } => {
-            DispatchOutcome::Handled(handle_click(column, row, app, ui))
+            DispatchOutcome::Handled(handle_click(column, row, false, app, ui))
+        }
+        Action::AltClick { column, row } => {
+            DispatchOutcome::Handled(handle_click(column, row, true, app, ui))
         }
         Action::MouseDrag { column, row } => {
             let _ = handle_drag(column, row, app, ui);
             DispatchOutcome::Handled(false)
         }
         Action::MouseUp { column, row } => {
-            let _ = handle_up(column, row, ui);
+            let _ = handle_up(column, row, app, ui);
             DispatchOutcome::Handled(false)
         }
         Action::MouseMove { column, row } => {
