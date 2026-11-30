@@ -85,7 +85,7 @@ args = ["mcp"]
 - **Error codes**: `-32700` parse error, `-32600` invalid JSON-RPC envelope (or oversized line > `8 MiB`), `-32601` method not found.
 - **`tools/call`**: returns `{ "content": [{ "type": "text", "text": "<pretty JSON>" }], "isError": false }` on success, or `"isError": true` with an error message (including JWT `scp`/`roles` permission diagnostics on `403`) on validation/Graph failures.
 
-## Microsoft Outlook Tools (23)
+## Microsoft Outlook Tools (24)
 
 Mail `folder` arguments accept a canonical folder ID, display name/prefix, or well-known alias (`inbox`, `sent`, `drafts`, `archive`, `trash`, `junk`). To Do `list` arguments accept a list ID, display name, or `'tasks'` / `'defaultList'`.
 
@@ -94,7 +94,7 @@ Mail `folder` arguments accept a canonical folder ID, display name/prefix, or we
 | 1 | `whoami` | Auth | *(none)* | `{ "authenticated": bool, "user_id": ..., "email": ..., "auth_mode": ..., "auth_source": ..., "scopes": [...] }` |
 | 2 | `list_mail_folders` | Mail | `limit?` (1..200, default 50), `cursor?`, `refresh?` (bool), `offline?` (bool) | `{ "folders": [...], "returned": n, "has_more": bool, "next_cursor": string\|null }` |
 | 3 | `list_messages` | Mail | `folder?` (default `'inbox'`), `limit?` (1..200), `cursor?`, `unread?`, `flagged?`, `focused?`, `offline?`, `compact?` (default `true`) | `{ "folder": {...}, "messages": [...], "returned": n, "has_more": bool\|null, "next_cursor": string\|null }`, plus `"sync_complete": false` while a large folder's first sync is still in progress |
-| 4 | `get_message` | Mail | `message_id` (exact ID, req), `mark_read?`, `offline?`, `compact?` (default `true`) | `{ "message": {...} }` (compact includes `omitted`, `hint`) |
+| 4 | `get_message` | Mail | `message_id` (exact ID, req), `mark_read?`, `compact?` (default `true`), `fields?`, `offline?` | `{ "message": {...} }` (compact includes `omitted`, `hint`; `fields` returns selective field projection) |
 | 5 | `send_mail` | Mail | `to` (`string[]`, req), `subject` (req), `body` (Markdown, req), `cc?`, `bcc?`, `importance?` (`low\|normal\|high`), `attachments?`, `save_to_sent_items?` | `{ "ok": true, "to": [...], "subject": "..." }` |
 | 6 | `reply_mail` | Mail | `message_id` (req), `body` (req), `reply_all?` | `{ "ok": true, "message_id": "...", "reply_all": bool }` |
 | 7 | `forward_mail` | Mail | `message_id` (req), `to` (`string[]`, req), `comment?` | `{ "ok": true, "message_id": "...", "to": [...] }` |
@@ -102,18 +102,19 @@ Mail `folder` arguments accept a canonical folder ID, display name/prefix, or we
 | 9 | `delete_message` | Mail | `message_id` (req), `confirm` (must be literal `true`) | `{ "ok": true, "message_id": "..." }` |
 | 10 | `download_attachment` | Mail | `message_id` (req), `attachment_index?` (>=0), `attachment?` (ID/name/index), `output_dir?`, `offline?` | `{ "ok": true, "message_id": "...", "attachment_id": "...", "path": "...", "file_name": "...", "mime_type": "...", "size_bytes": n, "is_image": bool }` |
 | 11 | `search_mail` | Mail | `query` (req), `folder?`, `limit?` (1..200), `cursor?`, `compact?` (default `true`), `offline?` | `{ "query": "...", "hits": [...] }` (offline) or `{ "query": "...", "messages": [...], "returned": n, "has_more": bool, "next_cursor": string\|null }` (online, compact by default, no 100-item cap) |
-| 12 | `list_events` | Calendar | `from?` (`ISO-8601\|YYYY-MM-DD`), `to?`, `days?` (1..365), `limit?` (1..200), `compact?` (default `true`), `offline?` | `{ "start": "...", "end": "...", "events": [...], "returned": n, "has_more": bool }` (compact omits `body_html`) |
-| 13 | `create_event` | Calendar | `subject` (req), `start` (req), `end` (req), `time_zone?`, `is_all_day?`, `location?`, `body?`, `attendees?`, `is_online_meeting?`. RFC3339 `start`/`end` are exact instants; wall-clock values are read in `time_zone` (machine zone when omitted). With `is_all_day`, both must be `YYYY-MM-DD` and `end` is exclusive. | `{ "ok": true, "event": {...} }` |
-| 14 | `respond_event` | Calendar | `event_id` (req), `response` (`accept\|tentative\|decline`, req), `comment?` | `{ "ok": true, "event_id": "...", "response": "..." }` |
-| 15 | `delete_event` | Calendar | `event_id` (req), `confirm` (must be literal `true`) | `{ "ok": true, "event_id": "..." }` |
-| 16 | `list_todo_lists` | To Do | `limit?` (1..200, default 50), `cursor?`, `refresh?`, `offline?` | `{ "lists": [...], "returned": n, "has_more": bool, "next_cursor": string\|null }` |
-| 17 | `list_tasks` | To Do | `list?`, `include_completed?`, `limit?` (1..200), `offline?` | `{ "list": {...}, "list_id": "...", "tasks": [...], "returned": n, "has_more": bool }` |
-| 18 | `create_task` | To Do | `title` (req), `list?`, `notes?`, `due?` (`YYYY-MM-DD\|ISO-8601`), `importance?` (`low\|normal\|high`) | `{ "ok": true, "task": {...} }` |
-| 19 | `complete_task` | To Do | `task_id` (req), `list?`, `completed?` (default `true`) | `{ "ok": true, "task": {...} }` |
-| 20 | `search_contacts` | Contacts | `query?`, `limit?` (1..200), `offline?` | `{ "contacts": [...], "directory": { "status": "ok\|forbidden\|error\|not_queried", "error": string\|null } }` |
-| 21 | `update_draft` | Mail | `message_id` (req), `subject?`, `body?` (Markdown), `body_html?` (HTML) | `{ "ok": true, "message_id": "..." }` |
-| 22 | `update_event` | Calendar | `event_id` (req), `subject?`, `start?`, `end?` | `{ "ok": true, "event": {...} }` |
-| 23 | `update_task` | To Do | `task_id` (req), `list?` (default `'tasks'`), `title?`, `due?` | `{ "ok": true, "task": {...} }` |
+| 12 | `list_events` | Calendar | `from?` (`ISO-8601\|YYYY-MM-DD`), `to?`, `days?` (1..365), `limit?` (1..200), `compact?` (default `true`), `offline?` | `{ "start": "...", "end": "...", "events": [...], "returned": n, "has_more": bool }` (compact omits `body_html` and `recurrence`) |
+| 13 | `get_event` | Calendar | `event_id` (req), `compact?` (default `true`), `fields?`, `offline?` | `{ "event": {...} }` (compact omits `body_html`; `fields` returns selective field projection) |
+| 14 | `create_event` | Calendar | `subject` (req), `start` (req), `end` (req), `time_zone?`, `is_all_day?`, `location?`, `body?`, `attendees?`, `is_online_meeting?`. RFC3339 `start`/`end` are exact instants; wall-clock values are read in `time_zone` (machine zone when omitted). With `is_all_day`, both must be `YYYY-MM-DD` and `end` is exclusive. | `{ "ok": true, "event": {...} }` |
+| 15 | `respond_event` | Calendar | `event_id` (req), `response` (`accept\|tentative\|decline`, req), `comment?` | `{ "ok": true, "event_id": "...", "response": "..." }` |
+| 16 | `delete_event` | Calendar | `event_id` (req), `confirm` (must be literal `true`) | `{ "ok": true, "event_id": "..." }` |
+| 17 | `list_todo_lists` | To Do | `limit?` (1..200, default 50), `cursor?`, `refresh?`, `offline?` | `{ "lists": [...], "returned": n, "has_more": bool, "next_cursor": string\|null }` |
+| 18 | `list_tasks` | To Do | `list?`, `include_completed?`, `limit?` (1..200), `offline?` | `{ "list": {...}, "list_id": "...", "tasks": [...], "returned": n, "has_more": bool }` |
+| 19 | `create_task` | To Do | `title` (req), `list?`, `notes?`, `due?` (`YYYY-MM-DD\|ISO-8601`), `importance?` (`low\|normal\|high`) | `{ "ok": true, "task": {...} }` |
+| 20 | `complete_task` | To Do | `task_id` (req), `list?`, `completed?` (default `true`) | `{ "ok": true, "task": {...} }` |
+| 21 | `search_contacts` | Contacts | `query?`, `limit?` (1..200), `offline?` | `{ "contacts": [...], "directory": { "status": "ok\|forbidden\|error\|not_queried", "error": string\|null } }` |
+| 22 | `update_draft` | Mail | `message_id` (req), `subject?`, `body?` (Markdown), `body_html?` (HTML) | `{ "ok": true, "message_id": "..." }` |
+| 23 | `update_event` | Calendar | `event_id` (req), `subject?`, `start?`, `end?` | `{ "ok": true, "event": {...} }` |
+| 24 | `update_task` | To Do | `task_id` (req), `list?` (default `'tasks'`), `title?`, `due?` | `{ "ok": true, "task": {...} }` |
 
 ### Graph request cost
 
@@ -127,6 +128,7 @@ Tool descriptions state what a call costs, so an agent can prefer the cache:
 - `download_attachment`: fetches the full attachment bytes unless `offline` reads them from the cache; time grows with file size.
 - `search_mail`: remote search is 1 request per page and is rate-limited by Exchange; prefer `offline: true` (local FTS, no request) for mail that is already synced.
 - `list_events`: 1 request per 100 events in the window.
+- `get_event`: 1 request unless `offline` reads the local cache.
 - `list_todo_lists`: 1 request per page of lists, skipped while the cache is younger than `OUTLOOK_CLI_CACHE_SECS`. `refresh`: force a refetch even when the cache is fresh.
 - `list_tasks`: 1 request per 100 tasks unless `offline`.
 - `search_contacts`: a query reads personal contacts and the organization directory: 2-3 requests.
