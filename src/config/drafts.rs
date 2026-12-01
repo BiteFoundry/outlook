@@ -5,9 +5,10 @@ use std::{
 };
 
 use anyhow::Result;
+use bitefoundry_auth::write_atomic_0600;
 use serde::{Deserialize, Serialize};
 
-use super::paths::{drafts_path, write_atomic_0600};
+use super::paths::drafts_path;
 
 /// Structured draft entry for composing, replying to, or forwarding an email.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

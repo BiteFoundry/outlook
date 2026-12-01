@@ -4,6 +4,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use bitefoundry_auth::write_atomic_0600;
+
 use super::*;
 
 pub(crate) static TEST_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -211,10 +213,10 @@ fn test_parse_env_bool_values() {
 fn test_write_atomic_and_draft_store_roundtrip() {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("sub/settings.toml");
-    write_atomic(&target, b"first = 1\n").unwrap();
+    write_atomic_config(&target, b"first = 1\n").unwrap();
     assert_eq!(fs::read(&target).unwrap(), b"first = 1\n");
 
-    write_atomic(&target, b"second = 2\n").unwrap();
+    write_atomic_config(&target, b"second = 2\n").unwrap();
     assert_eq!(fs::read(&target).unwrap(), b"second = 2\n");
 
     let drafts_file = dir.path().join("sub/drafts.json");
@@ -258,7 +260,7 @@ fn test_write_atomic_and_draft_store_roundtrip() {
         .filter(|e| {
             let n = e.file_name();
             let s = n.to_string_lossy();
-            s.ends_with(".tmp") || s.ends_with(".bak")
+            s.ends_with(".tmp") || s.contains(".tmp.") || s.ends_with(".bak")
         })
         .collect();
     assert!(leftovers.is_empty());
@@ -424,16 +426,23 @@ fn test_write_atomic_symlink_hardening() {
     create_dir_symlink(&target_dir, &dir_link).unwrap();
 
     // 1. Non-secret write through symlink resolves target and preserves the symlink itself.
-    write_atomic(&cfg_link, b"new = true\n").unwrap();
+    write_atomic_config(&cfg_link, b"new = true\n").unwrap();
     assert!(fs::symlink_metadata(&cfg_link)
         .unwrap()
         .file_type()
         .is_symlink());
     assert_eq!(fs::read(&real_cfg).unwrap(), b"new = true\n");
 
-    // 2. Secret write (mode_0600 == true) refuses symlink without touching target.
-    let err = write_atomic(&cred_link, b"{\"new\":true}").unwrap_err();
+    // 2. Secret write (0600) refuses symlink without touching target.
+    let err = write_atomic_0600(&cred_link, b"{\"new\":true}").unwrap_err();
     assert!(err.to_string().contains("symlink"), "unexpected err: {err}");
+    assert_eq!(fs::read(&real_cred).unwrap(), b"{\"old\":true}");
+
+    let err_draft = DraftStore::default().save_to(&cred_link).unwrap_err();
+    assert!(
+        err_draft.to_string().contains("symlink"),
+        "unexpected err: {err_draft}"
+    );
     assert_eq!(fs::read(&real_cred).unwrap(), b"{\"old\":true}");
 
     let err2 = write_atomic_0600(&cfg_link, b"secret").unwrap_err();
@@ -443,14 +452,14 @@ fn test_write_atomic_symlink_hardening() {
     );
 
     // 3. Dangling symlink is rejected.
-    let dangling_err = write_atomic(&dangling_link, b"x").unwrap_err();
+    let dangling_err = write_atomic_config(&dangling_link, b"x").unwrap_err();
     assert!(
-        dangling_err.to_string().contains("dangling"),
+        dangling_err.to_string().contains("broken symlink"),
         "unexpected err: {dangling_err}"
     );
 
     // 4. Symlink pointing to directory is rejected.
-    let dir_err = write_atomic(&dir_link, b"x").unwrap_err();
+    let dir_err = write_atomic_config(&dir_link, b"x").unwrap_err();
     assert!(
         dir_err.to_string().contains("directory"),
         "unexpected err: {dir_err}"
