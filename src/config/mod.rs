@@ -13,6 +13,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
+use bitefoundry_runtime::write_atomic_config;
 use serde::{Deserialize, Serialize};
 
 pub use bitefoundry_media::ImageProtocolPreference;
@@ -26,7 +27,7 @@ pub(crate) use paths::user_bucket;
 pub use paths::{
     adopt_legacy_drafts, canonicalize_existing_ancestor, config_dir, config_file_path,
     credential_fallback_path, data_dir, db_path, default_download_dir, drafts_path,
-    drafts_path_for, ensure_parent, legacy_teams_config_dir, write_atomic, write_atomic_0600,
+    drafts_path_for, ensure_parent, legacy_teams_config_dir,
 };
 #[cfg(test)]
 pub(crate) use tests::{EnvVarGuard, TEST_ENV_LOCK};
@@ -342,9 +343,9 @@ impl AppConfig {
     }
 
     pub fn save_to(&self, path: &Path) -> Result<()> {
-        ensure_parent(path)?;
         let raw = toml::to_string_pretty(self).context("Failed to serialize config")?;
-        write_atomic(path, raw.as_bytes())
+        write_atomic_config(path, raw.as_bytes())
+            .with_context(|| format!("Failed to save config: {}", path.display()))
     }
 
     pub fn effective_scopes(&self) -> Vec<String> {
