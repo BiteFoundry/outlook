@@ -52,15 +52,17 @@ struct OutlookMcpHandler {
     config: AppConfig,
     graph: GraphClient,
     storage: Storage,
+    read_only: bool,
     tools: Vec<McpToolDef>,
 }
 
 impl OutlookMcpHandler {
-    fn new(config: AppConfig, graph: GraphClient, storage: Storage) -> Self {
+    fn new(config: AppConfig, graph: GraphClient, storage: Storage, read_only: bool) -> Self {
         Self {
             config,
             graph,
             storage,
+            read_only,
             tools: tool_defs(),
         }
     }
@@ -78,7 +80,17 @@ impl McpHandler for OutlookMcpHandler {
     ) -> BoxFuture<'a, Result<ToolCallOutput, McpError>> {
         Box::pin(async move {
             let outcome = match validate_tool_args(name, &args) {
-                Ok(()) => call_tool(&self.config, &self.graph, &self.storage, name, &args).await,
+                Ok(()) => {
+                    call_tool(
+                        &self.config,
+                        &self.graph,
+                        &self.storage,
+                        self.read_only,
+                        name,
+                        &args,
+                    )
+                    .await
+                }
                 Err(error) => Err(error),
             };
             Ok(to_tool_output(outcome))
@@ -129,7 +141,7 @@ pub(crate) async fn run_with_config(
         graph.my_user_id().unwrap_or("unknown")
     );
 
-    let handler = OutlookMcpHandler::new(config, graph, storage);
+    let handler = OutlookMcpHandler::new(config, graph, storage, options.read_only);
     run_stdio(options, handler).await?;
 
     eprintln!("{SERVER_NAME} MCP server: stdin closed, shutting down");
@@ -143,13 +155,14 @@ pub async fn handle_rpc_line(
     storage: &Storage,
     line: &str,
 ) -> Option<Value> {
-    let handler = OutlookMcpHandler::new(config.clone(), graph.clone(), storage.clone());
-    let resp = handle_json_line(
-        line,
-        &server_config(false, DEFAULT_MAX_OUTPUT_CHARS),
-        &handler,
-    )
-    .await?;
+    let options = server_config(false, DEFAULT_MAX_OUTPUT_CHARS);
+    let handler = OutlookMcpHandler::new(
+        config.clone(),
+        graph.clone(),
+        storage.clone(),
+        options.read_only,
+    );
+    let resp = handle_json_line(line, &options, &handler).await?;
     serde_json::from_str(&resp).ok()
 }
 
@@ -157,6 +170,7 @@ async fn call_tool(
     config: &AppConfig,
     graph: &GraphClient,
     storage: &Storage,
+    read_only: bool,
     name: &str,
     arguments: &Value,
 ) -> Result<Value, String> {
@@ -166,7 +180,7 @@ async fn call_tool(
         "whoami" => workspace::handle_whoami(config, graph).await,
         "list_mail_folders" => mail::handle_list_mail_folders(config, graph, storage, args).await,
         "list_messages" => mail::handle_list_messages(graph, storage, args).await,
-        "get_message" => mail::handle_get_message(graph, storage, args).await,
+        "get_message" => mail::handle_get_message(graph, storage, args, read_only).await,
         "send_mail" => mail::handle_send_mail(graph, args).await,
         "reply_mail" => mail::handle_reply_mail(graph, args).await,
         "forward_mail" => mail::handle_forward_mail(graph, args).await,

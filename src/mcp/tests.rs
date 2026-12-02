@@ -508,6 +508,7 @@ async fn offline_list_messages_get_message_and_search_mail_work_against_sqlite()
         &cfg,
         &graph,
         &storage,
+        false,
         "list_messages",
         &json!({
             "folder": "inbox", "unread": true, "flagged": true,
@@ -546,6 +547,7 @@ async fn offline_list_messages_get_message_and_search_mail_work_against_sqlite()
         &cfg,
         &graph,
         &storage,
+        false,
         "get_message",
         &json!({
             "message_id": "msg-1", "offline": true, "compact": true,
@@ -971,6 +973,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
         &cfg,
         &graph,
         &storage,
+        false,
         "list_messages",
         &json!({ "folder": "inbox", "offline": true }),
     )
@@ -1005,6 +1008,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
         &cfg,
         &graph,
         &storage,
+        false,
         "list_messages",
         &json!({ "folder": "inbox", "offline": true, "compact": false }),
     )
@@ -1026,6 +1030,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
         &cfg,
         &graph,
         &storage,
+        false,
         "list_events",
         &json!({ "from": "2026-11-19", "to": "2026-11-22", "offline": true }),
     )
@@ -1056,6 +1061,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
         &cfg,
         &graph,
         &storage,
+        false,
         "list_events",
         &json!({ "from": "2026-11-19", "to": "2026-11-22", "offline": true, "compact": false }),
     )
@@ -1076,6 +1082,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
         &cfg,
         &graph,
         &storage,
+        false,
         "get_message",
         &json!({
             "message_id": "msg-rich",
@@ -1116,6 +1123,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
             &cfg,
             &graph,
             &storage,
+            false,
             "get_event",
             &json!({
                 "event_id": "ev-series",
@@ -1142,6 +1150,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
         &cfg,
         &graph,
         &storage,
+        false,
         "get_event",
         &json!({ "event_id": "ev-series", "offline": true }),
     )
@@ -1205,6 +1214,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
         &online_cfg,
         &online_graph,
         &storage,
+        false,
         "search_mail",
         &json!({ "query": "Budget", "offline": false }),
     )
@@ -1225,6 +1235,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
         &online_cfg,
         &online_graph,
         &storage,
+        false,
         "search_mail",
         &json!({ "query": "Budget", "offline": false, "compact": false }),
     )
