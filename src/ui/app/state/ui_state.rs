@@ -8,7 +8,6 @@ use bitefoundry_tui_mouse::{
     ClickTracker, DragDropState, DragSelectionState, HoverState, PaneDividerDrag, ScrollbarDrag,
 };
 use chrono::{Local, NaiveDate};
-use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use crate::config::{AppConfig, DensityMode, ThemePreset};
@@ -16,7 +15,7 @@ use crate::img_preview::{self, TerminalGraphicsCaps, TerminalImageProtocol};
 use crate::ui::hitmap::{DividerId, HitMap, HitTarget, ScrollbarId};
 use crate::ui::keymap::Keymap;
 use crate::ui::mail_view::ReaderMailContent;
-use crate::ui::nav_pane::TAB_MAIL;
+use crate::ui::nav_pane::{TAB_CALENDAR, TAB_MAIL, TAB_TASKS};
 use crate::ui::overlays::{Overlay, OverlayKind};
 use crate::ui::theme::Theme;
 use crate::ui::toast::{TaskBoard, ToastQueue};
@@ -81,7 +80,6 @@ pub struct UiState {
     pub scrollbar_drag: ScrollbarDrag<ScrollbarId>,
     pub item_drag: DragDropState<OutlookDragPayload, OutlookDropTarget>,
     pub hover: HoverState,
-    pub last_frame_buf: Option<Buffer>,
     pub osc52_pending: Option<String>,
     pub mouse_capture_sync_needed: bool,
     pub nav_width_override: Option<u16>,
@@ -155,7 +153,6 @@ impl UiState {
             scrollbar_drag: ScrollbarDrag::new(),
             item_drag: DragDropState::new(),
             hover: HoverState::new(),
-            last_frame_buf: None,
             osc52_pending: None,
             mouse_capture_sync_needed: false,
             nav_width_override: None,
@@ -217,6 +214,31 @@ impl UiState {
 
     pub fn is_zoomed(&self) -> bool {
         self.zoomed_pane.is_some()
+    }
+
+    /// Rendered-row scroll offset of `pane` when it is the active tab's list or detail pane
+    /// (0 for overlays and the folder rail), so drag selections stay anchored to document rows.
+    pub fn pane_scroll_offset(&self, pane: Rect) -> usize {
+        let (list, detail) = match self.active_nav_tab {
+            TAB_CALENDAR => (&self.cal_list_scroll, &self.cal_detail_scroll),
+            TAB_TASKS => (&self.todo_list_scroll, &self.todo_detail_scroll),
+            _ => (&self.mail_list_scroll, &self.mail_read_scroll),
+        };
+        let cozy_mail = self.active_nav_tab == TAB_MAIL && self.density == DensityMode::Cozy;
+        if pane == detail.area {
+            detail.offset
+        } else if pane == list.area {
+            list.offset * if cozy_mail { 2 } else { 1 }
+        } else {
+            0
+        }
+    }
+
+    /// Scroll offset of the pane holding the current drag selection.
+    pub fn selection_scroll(&self) -> usize {
+        self.drag_selection
+            .pane()
+            .map_or(0, |pane| self.pane_scroll_offset(pane))
     }
 
     /// Returns the canonical theme ID currently active (used to pre-select the Theme Picker).

@@ -465,7 +465,7 @@ fn request_delete_selected_mail(app: &mut AppState, ui: &mut UiState) {
     ui.push_overlay(Overlay::confirm_spec(spec, Some(Action::ConfirmDeleteMail)));
 }
 
-fn copy_text_to_clipboard(text: &str, label: &str, ui: &mut UiState) {
+pub(super) fn copy_text_to_clipboard(text: &str, label: &str, ui: &mut UiState) {
     let seq = if std::env::var_os("TMUX").is_some() {
         bitefoundry_tui_mouse::encode_osc52_tmux(text)
     } else {

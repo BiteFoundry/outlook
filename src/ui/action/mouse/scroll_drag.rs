@@ -1,9 +1,6 @@
 //! Mouse scroll, hover tracking, pane divider drag, scrollbar drag, and text selection drag.
 
-use bitefoundry_tui_mouse::{
-    encode_osc52_auto, extract_selection_text, DragDropOutcome, DragStep, DropFeedback,
-    DropPosition, ScrollbarGeom,
-};
+use bitefoundry_tui_mouse::{DragDropOutcome, DragStep, DropFeedback, DropPosition, ScrollbarGeom};
 use ratatui::layout::{Position, Rect};
 
 use crate::config::DensityMode;
@@ -55,7 +52,6 @@ pub(in crate::ui::action) fn toggle_mouse_capture(ui: &mut UiState) {
     ui.divider_drag.cancel();
     ui.scrollbar_drag.cancel();
     ui.item_drag.cancel();
-    ui.last_frame_buf = None;
     ui.theme_picker_hover = None;
     ui.mouse_capture_sync_needed = true;
     ui.info(if enabled {
@@ -151,8 +147,16 @@ pub(in crate::ui::action) fn handle_drag(
         };
     }
 
-    // 4. Universal buffer drag text selection
-    ui.drag_selection.on_drag(Position::new(column, row))
+    // 4. Universal buffer drag text selection; dragging past the reader's top/bottom edge
+    //    auto-scrolls it so offscreen lines join the scroll-aware selection.
+    let pos = Position::new(column, row);
+    let active = ui.drag_selection.on_drag_at(pos, ui.selection_scroll());
+    let delta = ui.drag_selection.edge_scroll_delta(row);
+    if delta != 0 && ui.drag_selection.pane() == Some(active_detail_area(ui)) {
+        scroll_reader(ui, delta);
+        return ui.drag_selection.on_drag_at(pos, ui.selection_scroll());
+    }
+    active
 }
 
 pub(in crate::ui::action) fn handle_up(
@@ -185,7 +189,6 @@ pub(in crate::ui::action) fn handle_up(
             ui.item_drag.set_feedback(feedback);
         }
         let outcome = ui.item_drag.on_up(pos);
-        ui.last_frame_buf = None;
         if let DragDropOutcome::Dropped {
             payload,
             target: DropPosition::Into(target),
@@ -204,25 +207,11 @@ pub(in crate::ui::action) fn handle_up(
         return true;
     }
 
-    // 4. Complete universal drag text selection -> clipboard + OSC 52 + toast
-    if let Some((pane, anchor, cursor)) = ui.drag_selection.on_up(Position::new(column, row)) {
-        if let Some(buf) = ui.last_frame_buf.as_ref() {
-            let text = extract_selection_text(buf, pane, anchor, cursor);
-            if !text.is_empty() {
-                if let Ok(mut cb) = arboard::Clipboard::new() {
-                    let _ = cb.set_text(text.clone());
-                }
-                ui.osc52_pending = Some(encode_osc52_auto(&text));
-                let chars = text.chars().count();
-                ui.info(format!("Copied selection ({chars} chars)"));
-            }
-        }
-        ui.last_frame_buf = None;
-        return true;
-    }
-
-    ui.last_frame_buf = None;
-    false
+    // 4. Commit the drag selection; it stays highlighted (no auto-copy) until `Ctrl+C`/`y`
+    //    copies it or `Esc`, a click, or navigation clears it.
+    let scroll = ui.selection_scroll();
+    ui.drag_selection
+        .on_up_at(Position::new(column, row), scroll)
 }
 
 fn resolve_mail_drop_feedback(

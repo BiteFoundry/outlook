@@ -22,6 +22,22 @@ pub fn resolve_key_with_leader(key: KeyEvent, ui: &mut UiState) -> Option<Action
         return None;
     }
 
+    // A committed mouse selection owns `Ctrl+C` / `y` (copy) and `Esc` (clear) until dismissed.
+    if ui.drag_selection.has_selection() {
+        let norm = normalize_ime_key(key);
+        let browsing = ui.leader.is_none() && ui.overlays.is_empty() && !ui.accepts_text_input();
+        let copy = Some(Action::CopySelection);
+        match (norm.code, norm.modifiers) {
+            (KeyCode::Char('c' | 'C'), m) if m.contains(KeyModifiers::CONTROL) => return copy,
+            (KeyCode::Char('y'), KeyModifiers::NONE) if browsing => return copy,
+            (KeyCode::Esc, _) => {
+                ui.drag_selection.clear();
+                return Some(Action::Noop);
+            }
+            _ => {}
+        }
+    }
+
     let now = Instant::now();
     if let Some(leader) = ui.leader {
         if leader.is_expired(now, WHICH_KEY_TIMEOUT)

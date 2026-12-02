@@ -173,6 +173,58 @@ fn lines_to_text(lines: &[RenderedLine]) -> String {
 }
 
 #[test]
+fn headings_render_hierarchy_without_raw_markdown_hashes() {
+    use ratatui::style::Modifier;
+
+    let html = "<h1>Weekly Update</h1><h2>Agenda Items</h2><h3>Notes Section</h3><p>Body text</p>";
+    let msg = sample_mail("hdg-1", "hdg-c1", html);
+    let theme = Theme::default();
+    let none = std::collections::HashSet::new();
+    let lines = build_reader_lines(&[msg], &none, &none, &theme, 80, None, (24, 8));
+    let text = lines_to_text(&lines);
+    for heading in [
+        "Weekly Update",
+        "Agenda Items",
+        "Notes Section",
+        "Body text",
+    ] {
+        assert!(text.contains(heading), "missing {heading:?} in:\n{text}");
+    }
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        for raw in ["# ", "## ", "### "] {
+            assert!(
+                !trimmed.starts_with(raw),
+                "raw heading prefix {raw:?} in {line:?}"
+            );
+        }
+    }
+
+    let span_of = |needle: &str| {
+        lines
+            .iter()
+            .flat_map(|l| l.line.spans.iter())
+            .find(|s| s.content.contains(needle))
+            .map(|s| s.style)
+            .unwrap_or_else(|| panic!("no span for {needle:?}"))
+    };
+    let (h1, h2, h3) = (
+        span_of("Weekly Update"),
+        span_of("Agenda Items"),
+        span_of("Notes Section"),
+    );
+    assert!(h1
+        .add_modifier
+        .contains(Modifier::BOLD | Modifier::UNDERLINED));
+    assert_eq!(h1.fg, theme.accent_style().fg);
+    assert!(h2.add_modifier.contains(Modifier::BOLD));
+    assert!(!h2.add_modifier.contains(Modifier::UNDERLINED));
+    assert_eq!(h2.fg, theme.accent_style().fg);
+    assert!(h3.add_modifier.contains(Modifier::BOLD));
+    assert_ne!(h3.fg, theme.accent_style().fg);
+}
+
+#[test]
 fn unhydrated_message_wraps_preview_and_shows_loading_indicator() {
     let mut msg = sample_mail("m-unhydrated", "c-unhydrated", "");
     msg.body_loaded = false;

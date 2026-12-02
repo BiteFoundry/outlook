@@ -1313,8 +1313,10 @@ fn image_preview_toolbar_mouse_pills_drive_navigation_zoom_and_protocol() {
 }
 
 #[test]
-fn drag_selection_highlights_extracts_osc52_and_toasts() {
+fn drag_selection_persists_until_explicit_copy_or_esc() {
     use crate::ui::action::Action;
+    use crate::ui::event::resolve_key_with_leader;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use ratatui::{backend::TestBackend, Terminal};
 
     let (mut app, mut ui) = make_ui_test_harness();
@@ -1371,17 +1373,19 @@ fn drag_selection_highlights_extracts_osc52_and_toasts() {
 
     term.draw(|f| {
         let _ = draw(f, &mut app, &mut ui);
-        ui.last_frame_buf = Some(f.buffer_mut().clone());
     })
     .unwrap();
-    assert!(
-        term.backend().buffer()[(start_col, start_row)]
+    let reversed = |term: &Terminal<TestBackend>, x: u16, y: u16| {
+        term.backend().buffer()[(x, y)]
             .modifier
-            .contains(Modifier::REVERSED),
+            .contains(Modifier::REVERSED)
+    };
+    assert!(
+        reversed(&term, start_col, start_row),
         "expected REVERSED selection highlight on dragged cells"
     );
 
-    // Release extracts text, queues OSC 52 sequence, and shows copied toast
+    // Release commits the selection: the highlight stays and nothing is auto-copied.
     action::dispatch(
         Action::MouseUp {
             column: end_col,
@@ -1390,8 +1394,29 @@ fn drag_selection_highlights_extracts_osc52_and_toasts() {
         &mut app,
         &mut ui,
     );
-    assert!(!ui.drag_selection.is_active());
-    assert!(!ui.drag_selection.is_pending());
+    assert!(ui.drag_selection.has_selection());
+    assert!(ui.osc52_pending.is_none(), "mouse-up must not auto-copy");
+    term.draw(|f| {
+        let _ = draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    assert!(
+        reversed(&term, start_col, start_row),
+        "committed selection must stay highlighted after release"
+    );
+    assert!(ui
+        .drag_selection
+        .selected_text()
+        .is_some_and(|t| !t.is_empty()));
+
+    // Ctrl+C copies (clipboard + OSC 52 + toast) instead of quitting.
+    let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    let act = resolve_key_with_leader(ctrl_c, &mut ui);
+    assert_eq!(act, Some(Action::CopySelection));
+    assert!(
+        !action::dispatch(act.unwrap(), &mut app, &mut ui),
+        "Ctrl+C with a selection must not quit"
+    );
     let osc52 = ui.osc52_pending.take().expect("expected OSC 52 sequence");
     assert!(
         osc52.contains("]52;c;"),
@@ -1406,6 +1431,214 @@ fn drag_selection_highlights_extracts_osc52_and_toasts() {
         toast_msg.starts_with("Copied selection ("),
         "unexpected toast: {toast_msg}"
     );
+    assert!(
+        ui.drag_selection.has_selection(),
+        "copy keeps the selection"
+    );
+
+    // `y` copies as well while browsing.
+    let y = KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE);
+    let act = resolve_key_with_leader(y, &mut ui);
+    assert_eq!(act, Some(Action::CopySelection));
+    action::dispatch(act.unwrap(), &mut app, &mut ui);
+    assert!(ui.osc52_pending.take().is_some());
+
+    // Esc clears the selection (consumed) and the highlight disappears.
+    let esc = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
+    assert_eq!(resolve_key_with_leader(esc, &mut ui), Some(Action::Noop));
+    assert!(!ui.drag_selection.has_selection());
+    term.draw(|f| {
+        let _ = draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    assert!(!reversed(&term, start_col, start_row));
+
+    // Without a selection the keys keep their normal bindings.
+    assert_eq!(resolve_key_with_leader(ctrl_c, &mut ui), Some(Action::Quit));
+    assert_ne!(
+        resolve_key_with_leader(y, &mut ui),
+        Some(Action::CopySelection)
+    );
+}
+
+#[test]
+fn drag_selection_copies_offscreen_rows_and_clears_on_click_or_navigation() {
+    use crate::ui::action::Action;
+    use ratatui::{backend::TestBackend, Terminal};
+
+    fn redraw(term: &mut Terminal<TestBackend>, app: &mut AppState, ui: &mut UiState) {
+        term.draw(|f| {
+            let _ = draw(f, app, ui);
+        })
+        .unwrap();
+    }
+    fn mouse(act: Action, app: &mut AppState, ui: &mut UiState) {
+        action::dispatch(act, app, ui);
+    }
+
+    let (mut app, mut ui) = make_ui_test_harness();
+    let rows: Vec<String> = (0..80).map(|i| format!("Row {i:02} alpha")).collect();
+    let mut msg = sample_mail_msg("scroll-1", "Long scrolling body", "2026-11-25T10:00:00Z");
+    msg.body_html = rows.iter().map(|r| format!("<p>{r}</p>")).collect();
+    msg.body_plain = rows.join("\n");
+    let older = sample_mail_msg("scroll-2", "Older message", "2026-11-24T10:00:00Z");
+    app.mail_messages = vec![msg, older];
+    app.active_mail_id = Some("scroll-1".into());
+    ui.mail_list_scroll.selected_idx = Some(0);
+
+    let mut term = Terminal::new(TestBackend::new(140, 32)).unwrap();
+    redraw(&mut term, &mut app, &mut ui);
+    let reader = ui.mail_read_scroll.area;
+    let ascii_row = |term: &Terminal<TestBackend>, y: u16| -> String {
+        (reader.x..reader.right())
+            .map(|x| {
+                let sym = term.backend().buffer()[(x, y)].symbol();
+                if sym.len() == 1 {
+                    sym.chars().next().unwrap_or(' ')
+                } else {
+                    '?'
+                }
+            })
+            .collect()
+    };
+    let (x0, y0) = (reader.y..reader.bottom())
+        .find_map(|y| {
+            ascii_row(&term, y)
+                .find("Row 00 alpha")
+                .map(|c| (reader.x + c as u16, y))
+        })
+        .expect("first body row visible");
+
+    // Drag from "Row 00" and keep dragging below the reader: each step auto-scrolls it.
+    mouse(
+        Action::Click {
+            column: x0,
+            row: y0,
+        },
+        &mut app,
+        &mut ui,
+    );
+    mouse(
+        Action::MouseDrag {
+            column: x0 + 4,
+            row: y0,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.drag_selection.is_active());
+    for _ in 0..reader.height + 6 {
+        let below = reader.bottom();
+        mouse(
+            Action::MouseDrag {
+                column: x0 + 5,
+                row: below,
+            },
+            &mut app,
+            &mut ui,
+        );
+        redraw(&mut term, &mut app, &mut ui);
+    }
+    let offset = ui.mail_read_scroll.offset;
+    assert!(
+        offset > usize::from(y0 - reader.y),
+        "edge drag must scroll the first selected row offscreen (offset {offset})"
+    );
+    let last_row = reader.bottom() - 1;
+    mouse(
+        Action::MouseUp {
+            column: x0 + 5,
+            row: last_row,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(ui.drag_selection.has_selection());
+
+    // Copy includes the rows that scrolled offscreen during the drag.
+    let copied = ui.drag_selection.selected_text().expect("selected text");
+    assert_eq!(copied.lines().next(), Some("Row 00 alpha"));
+    assert!(copied.contains("Row 01 alpha"));
+    assert!(copied.lines().count() > usize::from(reader.height));
+    mouse(Action::CopySelection, &mut app, &mut ui);
+    let in_tmux = std::env::var_os("TMUX").is_some();
+    assert_eq!(
+        ui.osc52_pending.take(),
+        Some(bitefoundry_tui_mouse::encode_osc52_with_tmux(
+            &copied, in_tmux
+        ))
+    );
+
+    // Scrolling back projects the committed highlight onto the anchor row again.
+    redraw(&mut term, &mut app, &mut ui);
+    assert!(term.backend().buffer()[(x0, last_row)]
+        .modifier
+        .contains(Modifier::REVERSED));
+    ui.mail_read_scroll.offset = 0;
+    redraw(&mut term, &mut app, &mut ui);
+    assert!(term.backend().buffer()[(x0, y0)]
+        .modifier
+        .contains(Modifier::REVERSED));
+
+    // A plain click clears the committed selection.
+    mouse(
+        Action::Click {
+            column: x0,
+            row: y0,
+        },
+        &mut app,
+        &mut ui,
+    );
+    mouse(
+        Action::MouseUp {
+            column: x0,
+            row: y0,
+        },
+        &mut app,
+        &mut ui,
+    );
+    assert!(!ui.drag_selection.has_selection());
+
+    // Switching message (or tab) clears it; focus changes alone keep it.
+    let select = |app: &mut AppState, ui: &mut UiState| {
+        mouse(
+            Action::Click {
+                column: x0,
+                row: y0,
+            },
+            app,
+            ui,
+        );
+        mouse(
+            Action::MouseDrag {
+                column: x0 + 6,
+                row: y0,
+            },
+            app,
+            ui,
+        );
+        mouse(
+            Action::MouseUp {
+                column: x0 + 6,
+                row: y0,
+            },
+            app,
+            ui,
+        );
+        assert!(ui.drag_selection.has_selection());
+    };
+    select(&mut app, &mut ui);
+    mouse(Action::Focus(Focus::List), &mut app, &mut ui);
+    assert!(ui.drag_selection.has_selection());
+    mouse(Action::MoveDown, &mut app, &mut ui);
+    assert_eq!(app.active_mail_id.as_deref(), Some("scroll-2"));
+    assert!(!ui.drag_selection.has_selection());
+
+    mouse(Action::MoveUp, &mut app, &mut ui);
+    redraw(&mut term, &mut app, &mut ui);
+    select(&mut app, &mut ui);
+    mouse(Action::SelectNavTab(TAB_CALENDAR), &mut app, &mut ui);
+    assert!(!ui.drag_selection.has_selection());
 }
 
 #[test]

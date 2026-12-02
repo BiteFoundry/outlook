@@ -76,7 +76,8 @@ pub(in crate::ui::action) fn handle_click(
         ui.drag_selection.clear();
     } else if !matches!(hit, Some(HitTarget::Button(_))) {
         if let Some(pane) = content_pane_at(pos, ui) {
-            ui.drag_selection.on_down(pane, pos);
+            let scroll = ui.pane_scroll_offset(pane);
+            ui.drag_selection.on_down_at(pane, pos, scroll);
         } else {
             ui.drag_selection.clear();
         }
@@ -156,14 +157,14 @@ fn handle_overlay_click(
                     body_rect.height.saturating_sub(2),
                 );
                 if inner.contains(pos) {
-                    ui.drag_selection.on_down(inner, pos);
+                    ui.drag_selection.on_down_at(inner, pos, 0);
                 }
             }
             false
         }
         Some(HitTarget::HtmlPreviewBody) => {
             if let Some(body_rect) = ui.hitmap.region_of(HitTarget::HtmlPreviewBody) {
-                ui.drag_selection.on_down(body_rect, pos);
+                ui.drag_selection.on_down_at(body_rect, pos, 0);
             }
             let outcome =
                 if let Some(Overlay::HtmlPreview(ref mut preview)) = ui.overlays.last_mut() {

@@ -155,32 +155,19 @@ fn render_heading_block(
     spans: &[RichSpan],
     ctx: &BlockRenderCtx<'_>,
 ) {
-    let prefix = match level {
-        1 => "# ",
-        2 => "## ",
-        _ => "### ",
-    };
-    for (i, line_spans) in wrap_rich_spans(
-        spans,
-        ctx.body_w.saturating_sub(prefix.len()),
-        ctx.theme,
-        ctx.show_link_urls,
-    )
-    .into_iter()
-    .enumerate()
-    {
-        let mut full = vec![Span::styled(
-            if i == 0 {
-                format!("{}{prefix}", ctx.indent)
-            } else {
-                format!("{}  ", ctx.indent)
-            },
-            ctx.theme.accent_style().add_modifier(Modifier::BOLD),
-        )];
+    // Hierarchy comes from colour + weight (H1 underlined accent, H2 accent, H3+ bold), never raw `#`.
+    let heading_style = match level {
+        1 => ctx.theme.accent_style().add_modifier(Modifier::UNDERLINED),
+        2 => ctx.theme.accent_style(),
+        _ => Style::default(),
+    }
+    .add_modifier(Modifier::BOLD);
+    for line_spans in wrap_rich_spans(spans, ctx.body_w, ctx.theme, ctx.show_link_urls) {
+        let mut full = vec![Span::raw(ctx.indent.to_string())];
         for s in line_spans {
             full.push(Span::styled(
                 s.content.into_owned(),
-                s.style.add_modifier(Modifier::BOLD),
+                heading_style.patch(s.style),
             ));
         }
         out.push(RenderedLine::plain(Line::from(full)));

@@ -11,7 +11,7 @@ expression: rendered
  ✎ Drafts               │   Security Audit: Entra ID PKCE Sco 📎  ⚑ │  Cc:   Priya Patel <priya.patel@acme.dev>
  ↗ Sent                 │   Sofia Morales                    16:20 │  [FILE v24-benchmarks.pdf]
  ▣ Archive              │   Minimal-Chrome TUI Palette & Accessibi │  ────────────────────────────────────────────────
- ⌫ Trash                │                                          │  ### v2.4 Canary Summary
+ ⌫ Trash                │                                          │  v2.4 Canary Summary
  FOLDERS                │                                          │  Hi team — all regional canary checks are green
  • Releases            1│                                          │  across US-East and EU-West.
                         │                                          │  • P99 Gateway Latency: 19ms (down from 48ms)

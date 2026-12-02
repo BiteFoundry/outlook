@@ -21,7 +21,7 @@ expression: rendered
                       │  Cc:   Priya Patel <priya.patel@acme.dev>
                       │  [FILE v24-benchmarks.pdf]
                       │  ─────────────────────────────────────────────────────
-                      │  ### v2.4 Canary Summary
+                      │  v2.4 Canary Summary
                       │  Hi team — all regional canary checks are green across
                       │  US-East and EU-West.
                       │  • P99 Gateway Latency: 19ms (down from 48ms)
