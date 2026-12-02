@@ -100,7 +100,7 @@ fn mail_read_tools() -> Vec<McpToolDef> {
                 }
             }),
         ),
-        write_tool(
+        read_tool(
             "get_message",
             "Get Mail Message",
             true,
@@ -110,7 +110,7 @@ fn mail_read_tools() -> Vec<McpToolDef> {
                 "additionalProperties": false,
                 "properties": {
                     "message_id": { "type": "string", "description": "Message ID from list_messages or search_mail." },
-                    "mark_read": { "type": "boolean", "description": "If true, mark the message as read online (default false)." },
+                    "mark_read": { "type": "boolean", "description": "If true, mark the message as read online (default false). Requires the server to run without --read-only." },
                     "compact": { "type": "boolean", "description": "Default true. Set false for HTML and attachment metadata (no attachment bytes)" },
                     "fields": {
                         "type": "array",

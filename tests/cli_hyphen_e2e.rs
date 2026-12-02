@@ -11,8 +11,9 @@ use std::{
 };
 
 use axum::{
-    extract::{Path, RawQuery, State},
+    extract::{Path, RawQuery, Request, State},
     http::{header, HeaderMap, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, patch, post},
     Json, Router,
@@ -38,6 +39,7 @@ struct DraftFixture {
 
 struct MockCliGraphState {
     expected_token: String,
+    requests: RwLock<Vec<String>>,
     draft: RwLock<DraftFixture>,
     sent_mails: RwLock<Vec<Value>>,
     replies: RwLock<Vec<(String, bool, Value)>>,
@@ -54,6 +56,7 @@ impl MockCliGraphState {
     fn new(expected_token: String) -> Self {
         Self {
             expected_token,
+            requests: RwLock::new(Vec::new()),
             draft: RwLock::new(DraftFixture {
                 subject: "Original Draft Subject".to_string(),
                 body_html: RICH_DRAFT_HTML.to_string(),
@@ -397,7 +400,17 @@ async fn spawn_mock_server(
                 },
             ),
         )
-        .with_state(Arc::clone(&state));
+        .with_state(Arc::clone(&state))
+        .layer(middleware::from_fn_with_state(
+            Arc::clone(&state),
+            |State(st): State<Arc<MockCliGraphState>>, req: Request, next: Next| async move {
+                st.requests
+                    .write()
+                    .unwrap()
+                    .push(format!("{} {}", req.method(), req.uri().path()));
+                next.run(req).await
+            },
+        ));
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -1060,10 +1073,12 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
     server.abort();
 }
 
-#[test]
-fn built_mcp_applies_read_only_and_output_limit_over_stdio() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn built_mcp_applies_read_only_and_output_limit_over_stdio() {
     use outlook_cli::{models::MailFolder, storage::Storage};
 
+    let token = make_mock_jwt();
+    let (base_url, state, server) = spawn_mock_server(token.clone()).await;
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("cli-test-user").join("cache.db");
     Storage::open(&db)
@@ -1081,11 +1096,14 @@ fn built_mcp_applies_read_only_and_output_limit_over_stdio() {
     let requests = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}
 {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"send_mail"}}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_mail_folders","arguments":{"offline":true}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_message","arguments":{"message_id":"read-default","fields":["id"]}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"get_message","arguments":{"message_id":"read-explicit","fields":["id"],"mark_read":false}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_message","arguments":{"message_id":"read-blocked","mark_read":true}}}
 "#;
     let output = run_outlook(
         &dir,
-        "http://127.0.0.1:9",
-        &make_mock_jwt(),
+        &base_url,
+        &token,
         &["mcp", "--read-only", "--max-output-chars", "256"],
         Some(requests),
     );
@@ -1099,9 +1117,10 @@ fn built_mcp_applies_read_only_and_output_limit_over_stdio() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(replies.len(), 3, "{stdout}");
+    assert_eq!(replies.len(), 6, "{stdout}");
     let tools = replies[0]["result"]["tools"].as_array().unwrap();
     assert!(tools.iter().any(|tool| tool["name"] == "list_mail_folders"));
+    assert!(tools.iter().any(|tool| tool["name"] == "get_message"));
     assert!(tools
         .iter()
         .all(|tool| tool["annotations"]["readOnlyHint"] == true));
@@ -1120,4 +1139,24 @@ fn built_mcp_applies_read_only_and_output_limit_over_stdio() {
         serde_json::from_str::<Value>(text).unwrap()
     );
     assert_eq!(result["structuredContent"]["truncated"]["omitted_items"], 1);
+
+    for (reply, message_id) in [(4, "read-default"), (5, "read-explicit")] {
+        let result = &replies[reply - 1]["result"];
+        assert_eq!(result["isError"], false, "{result}");
+        assert_eq!(result["structuredContent"]["message"]["id"], message_id);
+    }
+    let rejection = &replies[5]["result"];
+    assert_eq!(rejection["isError"], true, "{rejection}");
+    assert_eq!(
+        rejection["content"][0]["text"],
+        "get_message with mark_read: true is blocked because the MCP server is running in --read-only mode"
+    );
+    assert_eq!(
+        *state.requests.read().unwrap(),
+        [
+            "GET /v1.0/me/messages/read-default",
+            "GET /v1.0/me/messages/read-explicit"
+        ]
+    );
+    server.abort();
 }

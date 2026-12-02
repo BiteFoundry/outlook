@@ -16,6 +16,7 @@ pub(in crate::mcp) async fn handle_get_message(
     graph: &GraphClient,
     storage: &Storage,
     args: Args<'_>,
+    read_only: bool,
 ) -> Result<Value, String> {
     let message_id = args.required_str("message_id").map_err(err_msg)?;
     let offline = args
@@ -26,6 +27,12 @@ pub(in crate::mcp) async fn handle_get_message(
         .optional_bool("mark_read")
         .map_err(err_msg)?
         .unwrap_or(false);
+    if read_only && mark_read {
+        return Err(
+            "get_message with mark_read: true is blocked because the MCP server is running in --read-only mode"
+                .to_string(),
+        );
+    }
     let compact = args
         .optional_bool("compact")
         .map_err(err_msg)?
