@@ -129,7 +129,7 @@ Qualitatively, `outlook` eliminates the Electron/WebView2 runtime, Chromium DOM 
 - **Supply-chain & CI hardening**:
   - `#![cfg_attr(not(test), deny(clippy::unwrap_used))]` is enforced on both library (`src/lib.rs`) and binary (`src/main.rs`) crate roots.
   - Release binaries are compiled with `cargo auditable` (and `cargo-zigbuild` targeting Linux GLIBC `<= 2.28`) to embed dependency SBOM metadata, and verified with `cargo deny` (`audit.yml`) and `cargo machete` (`ci.yml`).
-  - Every GitHub Action in `.github/workflows/` is pinned to a full 40-character commit SHA with minimal `permissions`, enforced by `actionlint`, `pinact`, and `zizmor` (`persona: "pedantic"`) in `.github/workflows/workflow-security.yml`.
+  - Every GitHub Action in `.github/workflows/` is pinned to a full 40-character commit SHA with minimal `permissions`, enforced by `actionlint`, `pinact`, and `zizmor` (`persona: "pedantic"`) in `.github/workflows/audit.yml`.
 
 ---
 

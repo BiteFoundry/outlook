@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result};
 use bitefoundry_sqlite::{
-    apply_reader_pragmas, apply_writer_pragmas, column_exists as sqlite_column_exists,
+    apply_reader_pragmas, column_exists as sqlite_column_exists,
     ensure_fts5_table as sqlite_ensure_fts5_table, set_user_version,
     table_exists as sqlite_table_exists, user_version, FtsTokenizer, SqlitePoolConfig,
 };
@@ -11,15 +11,9 @@ use rusqlite::Connection;
 const SCHEMA_USER_VERSION_UNICODE61: i64 = 64;
 const SCHEMA_USER_VERSION_TRIGRAM: i64 = 65;
 
-/// Initializes SQLite PRAGMAs, tables, indexes, and FTS5 virtual table.
+/// Initializes tables, indexes, and the FTS5 virtual table; connection PRAGMAs stay as set by `SqlitePool`.
 /// Returns `true` if `mail_fts` uses the `trigram` tokenizer, `false` if using `unicode61`.
 pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
-    let mut cfg = SqlitePoolConfig::default();
-    if is_memory {
-        cfg.mmap_size_bytes = 0;
-    }
-    apply_writer_pragmas(conn, &cfg).context("Failed to configure SQLite PRAGMAs")?;
-
     if !is_memory {
         let current_ver = user_version(conn).unwrap_or(0);
         if current_ver == SCHEMA_USER_VERSION_TRIGRAM
@@ -460,5 +454,38 @@ mod tests {
         }
         assert!(column_exists(&conn, "sync_cursors", "history_next_link"));
         assert!(column_exists(&conn, "mail_messages", "body_loaded"));
+    }
+
+    fn journal_pragmas(conn: &Connection) -> (String, i64, i64) {
+        let get = |name| conn.query_row(&format!("PRAGMA {name};"), [], |row| row.get::<_, i64>(0));
+        let journal = conn
+            .query_row("PRAGMA journal_mode;", [], |row| row.get(0))
+            .unwrap();
+        (
+            journal,
+            get("synchronous").unwrap(),
+            get("mmap_size").unwrap(),
+        )
+    }
+
+    #[test]
+    fn init_connection_preserves_pool_journal_settings() {
+        let dir = tempdir().unwrap();
+        let conn = Connection::open(dir.path().join("network.db")).unwrap();
+        conn.execute_batch(
+            "PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL; PRAGMA mmap_size = 0;",
+        )
+        .unwrap();
+        init_connection(&conn, false).unwrap();
+        assert_eq!(journal_pragmas(&conn), ("delete".to_string(), 2, 0));
+    }
+
+    #[test]
+    fn storage_open_keeps_pool_writer_pragmas() {
+        let dir = tempdir().unwrap();
+        let storage = crate::storage::Storage::open(&dir.path().join("local.db")).unwrap();
+        let conn = storage.conn().lock().unwrap();
+        let (journal, synchronous, _) = journal_pragmas(&conn);
+        assert_eq!((journal.as_str(), synchronous), ("wal", 1));
     }
 }

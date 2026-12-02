@@ -352,3 +352,132 @@ async fn test_get_bytes_with_limit_rejects_oversized_response() {
         .unwrap_err();
     assert!(err.to_string().contains("exceeds in-memory limit"));
 }
+
+#[tokio::test]
+async fn test_gateway_errors_never_replay_non_idempotent_posts() {
+    use axum::{
+        extract::State,
+        http::{Method, StatusCode, Uri},
+        Json, Router,
+    };
+    use std::{
+        collections::HashMap,
+        sync::{Arc, Mutex},
+    };
+
+    type Hits = Arc<Mutex<HashMap<String, usize>>>;
+    let hits: Hits = Arc::default();
+    let app = Router::new()
+        .fallback(
+            |State(hits): State<Hits>, method: Method, uri: Uri| async move {
+                let n = {
+                    let mut map = hits.lock().unwrap();
+                    let n = map.entry(format!("{method} {}", uri.path())).or_default();
+                    *n += 1;
+                    *n
+                };
+                let status = if uri.path().ends_with("/sendMail") {
+                    StatusCode::GATEWAY_TIMEOUT
+                } else if n == 1 {
+                    StatusCode::BAD_GATEWAY
+                } else {
+                    StatusCode::OK
+                };
+                let body = serde_json::json!({ "id": "ev-1", "responses": [] });
+                (status, [("Retry-After", "0")], Json(body))
+            },
+        )
+        .with_state(hits.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let client = crate::graph::mail::tests::test_graph_client(&format!("http://{addr}/v1.0"));
+    let hit_count = |key: &str| hits.lock().unwrap().get(key).copied().unwrap_or(0);
+
+    let mail = crate::models::OutgoingMail {
+        subject: "Hi".into(),
+        body_html: "<p>Hi</p>".into(),
+        to: vec!["a@example.com".into()],
+        ..Default::default()
+    };
+    assert!(client.send_mail(&mail).await.is_err());
+    assert_eq!(hit_count("POST /v1.0/me/sendMail"), 1);
+
+    assert!(client.reply_mail("m1", "<p>ok</p>", false).await.is_err());
+    assert_eq!(hit_count("POST /v1.0/me/messages/m1/reply"), 1);
+
+    let event = crate::models::OutgoingEvent {
+        subject: "Sync".into(),
+        start_iso: "2026-12-01T09:00:00".into(),
+        end_iso: "2026-12-01T10:00:00".into(),
+        ..Default::default()
+    };
+    assert!(client.create_calendar_event(&event).await.is_err());
+    assert_eq!(hit_count("POST /v1.0/me/events"), 1);
+
+    let sub = BatchSubRequest {
+        id: "1".into(),
+        method: "GET".into(),
+        url: "/me/messages/m1".into(),
+        body: None,
+        headers: None,
+    };
+    client.batch(&[sub]).await.unwrap();
+    assert_eq!(hit_count("POST /v1.0/$batch"), 2);
+
+    client
+        .patch_json("/me/messages/m1", &serde_json::json!({ "isRead": true }))
+        .await
+        .unwrap();
+    assert_eq!(hit_count("PATCH /v1.0/me/messages/m1"), 2);
+}
+
+#[tokio::test]
+async fn test_foreign_next_link_never_receives_bearer() {
+    use axum::{routing::get, Json, Router};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    let foreign_hits = Arc::new(AtomicUsize::new(0));
+    let foreign_clone = foreign_hits.clone();
+    let foreign = Router::new().fallback(move || {
+        let hits = foreign_clone.clone();
+        async move {
+            hits.fetch_add(1, Ordering::SeqCst);
+            Json(serde_json::json!({ "value": [] }))
+        }
+    });
+    let foreign_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let foreign_addr = foreign_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(foreign_listener, foreign).await;
+    });
+
+    let graph = Router::new().route(
+        "/v1.0/me/contacts",
+        get(move || async move {
+            Json(serde_json::json!({
+                "value": [],
+                "@odata.nextLink": format!("http://{foreign_addr}/v1.0/me/contacts?page=2")
+            }))
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, graph).await;
+    });
+    let client = crate::graph::mail::tests::test_graph_client(&format!("http://{addr}/v1.0"));
+
+    let err = client.list_contacts(10).await.unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("Refusing to send Graph credentials to an unexpected host"),
+        "{err:#}"
+    );
+    assert_eq!(foreign_hits.load(Ordering::SeqCst), 0);
+}
