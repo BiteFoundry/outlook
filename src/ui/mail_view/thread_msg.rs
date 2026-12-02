@@ -455,7 +455,7 @@ fn render_meeting_rsvp_chips(
     let rsvp_btns = [
         ("[Accept (a)]", EventRsvpAction::Accept, resp == "accepted"),
         (
-            "[Tentative (y)]",
+            "[Tentative (M)]",
             EventRsvpAction::TentativelyAccept,
             resp.contains("tentative"),
         ),

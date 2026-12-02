@@ -1801,6 +1801,10 @@ fn out_03_doctor_reports_scopes_the_token_is_missing() {
         String::from_utf8_lossy(&out.stderr)
     );
     let doctor: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let path = doctor["db_path"].as_str().unwrap();
+    let on_network_fs = bitefoundry_sqlite::is_network_filesystem(path.as_ref());
+    assert_eq!(doctor["db_on_network_fs"], on_network_fs);
+    assert_eq!(doctor["cache_counts"]["mail_folders"], 0);
 
     let configured: Vec<&str> = doctor["configured_scopes"]
         .as_array()
@@ -1817,7 +1821,24 @@ fn out_03_doctor_reports_scopes_the_token_is_missing() {
     let text = run_outlook_cli(&dir, "http://127.0.0.1:9", &token, &["doctor"]);
     let stdout = String::from_utf8_lossy(&text.stdout);
     assert!(
+        stdout.contains(&format!("db_on_network_fs: {on_network_fs}")),
+        "{stdout}"
+    );
+    assert!(
         stdout.contains("Run 'outlook login' to grant: User.ReadBasic.All Contacts.Read"),
+        "{stdout}"
+    );
+
+    std::fs::create_dir_all(path).unwrap();
+    let out = run_outlook_cli(&dir, "http://127.0.0.1:9", &token, &["doctor", "--json"]);
+    assert!(out.status.success());
+    let doctor: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(doctor["cache_counts"].is_null());
+    assert!(doctor["db_error"].as_str().unwrap().contains(path));
+    let text = run_outlook_cli(&dir, "http://127.0.0.1:9", &token, &["doctor"]);
+    let stdout = String::from_utf8_lossy(&text.stdout);
+    assert!(
+        stdout.contains("db_error: Failed to read SQLite cache"),
         "{stdout}"
     );
 }

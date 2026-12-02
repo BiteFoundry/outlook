@@ -204,29 +204,38 @@ fn draw_list_header(
     right_pills.push((focused_tag, ButtonId::FocusedToggle, ui.focused_only));
     right_pills.push((thread_tag, ButtonId::ThreadGroupToggle, ui.group_threads));
     right_pills.push((compose_tag, ButtonId::NewMail, false));
-    let right_w: u16 = right_pills
+    let mut right_w: u16 = right_pills
         .iter()
         .map(|(l, _, _)| UnicodeWidthStr::width(*l) as u16 + 1)
         .sum();
-    let title_budget = area.width.saturating_sub(right_w + 2) as usize;
+    // Reserve two columns of separation and room for the start of the title.
+    if area.width < right_w + 5 {
+        right_pills.clear();
+        right_w = 0;
+    }
+    let title_width = if right_w == 0 {
+        area.width
+    } else {
+        area.width - right_w - 2
+    };
     let raw_title = if zoomed {
         format!(" [{} ZOOM] {folder_title}", ui.icons.zoom)
     } else {
         format!(" {folder_title}")
     };
-    let title_text = truncate(&raw_title, title_budget);
+    let title_text = truncate(&raw_title, title_width as usize);
     frame.render_widget(
         Paragraph::new(Span::styled(
             title_text,
             bar_style.add_modifier(Modifier::BOLD),
         )),
-        Rect::new(area.x, area.y, area.width.saturating_sub(right_w), 1),
+        Rect::new(area.x, area.y, title_width, 1),
     );
 
     let mut rx = area.right().saturating_sub(right_w);
     for (label, btn_id, active) in right_pills {
         let w = UnicodeWidthStr::width(label) as u16;
-        if rx.saturating_add(w) > area.right() {
+        if rx < area.x || rx.saturating_add(w) > area.right() {
             break;
         }
         let st = if active {

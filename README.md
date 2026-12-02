@@ -5,9 +5,9 @@
 **Manage Outlook mail, calendar events, contacts, and Microsoft To Do from the terminal.**
 
 [![npm version](https://img.shields.io/npm/v/%40bitefoundry%2Foutlook?color=7aa2f7&label=%40bitefoundry%2Foutlook&logo=npm)](https://www.npmjs.com/package/@bitefoundry/outlook)
-[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-565f89)](docs/NPM.md)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-565f89)](https://github.com/BiteFoundry/outlook/blob/master/docs/NPM.md)
 [![Built with Rust & Ratatui](https://img.shields.io/badge/Rust-Ratatui-e0af68?logo=rust&logoColor=white)](https://ratatui.rs)
-[![License: MIT](https://img.shields.io/badge/License-MIT-9ece6a)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-9ece6a)](https://github.com/BiteFoundry/outlook/blob/master/LICENSE)
 [![BiteFoundry/outlook MCP server](https://glama.ai/mcp/servers/BiteFoundry/outlook/badges/score.svg)](https://glama.ai/mcp/servers/BiteFoundry/outlook)
 
 [BiteFoundry](https://bitefoundry.dev/#app-outlook) · [Latest release notes](https://github.com/BiteFoundry/outlook/releases/latest)
@@ -67,11 +67,11 @@ outlook read MESSAGE_ID --json
 
 Read a message and its attachment metadata. To save a file, use `outlook download MESSAGE_ID --attachment ATTACHMENT_ID --dir .`. For full detail, add `--full` in the CLI or pass `compact: false` to `get_message` in MCP.
 
-For a company registration, use `outlook login --client-id YOUR_CLIENT_ID --tenant-id YOUR_TENANT_ID`. Without an override, Outlook uses the Microsoft Graph Command Line Tools client for its own interactive login. [Register a desktop app](https://github.com/BiteFoundry/teams/blob/master/docs/ENTERPRISE.md) · [Outlook delegated permissions](docs/NPM.md#required-microsoft-graph-delegated-scopes)
+For a company registration, use `outlook login --client-id YOUR_CLIENT_ID --tenant-id YOUR_TENANT_ID`. Without an override, Outlook uses the Microsoft Graph Command Line Tools client for its own interactive login. [Register a desktop app](https://github.com/BiteFoundry/teams/blob/master/docs/ENTERPRISE.md) · [Outlook delegated permissions](https://github.com/BiteFoundry/outlook/blob/master/docs/NPM.md#required-microsoft-graph-delegated-scopes)
 
 > **Shared M365 Session & Token Brokers:** When `share_m365_auth = true` (default), `outlook` seamlessly reuses or upgrades an existing `@bitefoundry/teams` session without a second browser login. Also supports `--device-code`, `OUTLOOK_ACCESS_TOKEN`, `OUTLOOK_TOKEN_FILE`, `OUTLOOK_TOKEN_REFRESH_CMD` (`az account get-access-token`), and custom Entra ID apps. Run `outlook whoami` or `outlook doctor --online` for JWT scope diagnostics.
 
-> **Corporate TLS proxies:** `outlook` trusts the bundled Mozilla roots and the OS trust store. If your network re-signs HTTPS with a private root CA, export it as PEM and set `OUTLOOK_EXTRA_CA_PEM` (`SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS` also work). `outlook doctor` shows which CA files were loaded. [Details](docs/NPM.md#corporate-tls-proxies-and-private-root-cas)
+> **Corporate TLS proxies:** `outlook` trusts the bundled Mozilla roots and the OS trust store. If your network re-signs HTTPS with a private root CA, export it as PEM and set `OUTLOOK_EXTRA_CA_PEM` (`SSL_CERT_FILE` and `NODE_EXTRA_CA_CERTS` also work). `outlook doctor` shows which CA files were loaded. [Details](https://github.com/BiteFoundry/outlook/blob/master/docs/NPM.md#corporate-tls-proxies-and-private-root-cas)
 
 Update a global npm install with `npm install -g @bitefoundry/outlook@latest`. For a standalone binary from [GitHub Releases](https://github.com/BiteFoundry/outlook/releases), use `outlook update`.
 
@@ -79,7 +79,7 @@ Update a global npm install with `npm install -g @bitefoundry/outlook@latest`. F
 
 ## Keybindings Cheat Sheet
 
-All keybindings are registered in `OUTLOOK_ACTIONS` and rendered identically in `?` Help and docked `which-key` leader popups (`g` Go, `y` Yank):
+Press `?` for keyboard help, or press `g` (Go) or `y` (Yank) to see the available leader chords.
 
 | Key | Context | Action |
 | --- | --- | --- |
@@ -97,14 +97,16 @@ All keybindings are registered in `OUTLOOK_ACTIONS` and rendered identically in 
 | `h` / `u` / `q` / `o` / `H` | Mail Reader | Toggle inline `href` URLs / **Link Extractor** / fold quoted reply history / open active link / interactive HTML preview |
 | `v / Alt+v` / `d` / `A` | Mail Reader | High-res **Image Preview** / download latest attachment / attachment picker |
 | `n` / `a` / `M` / `x` | Calendar | **New Event** / RSVP **Accept** (`a`), **Tentative** (`M`), **Decline** (`x`) |
-| `Space` / `n` | Tasks | Toggle To Do completion (`Space`) / create new task (`n`) |
+| `Space` / `n` / `N` | Tasks | Toggle completion / create a task (List or Reader) or list (Nav) / create a list |
 | `/ / Ctrl+F` / `Ctrl+D` / `Ctrl+B` | Global | Search mail (FTS5 + Graph KQL) / toggle **Cozy / Compact** density (Reader) / toggle sidebar |
-| `Ctrl+T` / `T` / `Ctrl+R / F5` | Global | **Live-Preview Theme Picker** (14 built-in + custom `.toml`) / sync & refresh all |
-| `Ctrl+,` / `?` / `Ctrl+Q` | Global | **Settings** / full help overlay / safe quit |
+| `Ctrl+T` / `T` | Browse | **Live-Preview Theme Picker** (14 built-in + custom `.toml`) |
+| `Ctrl+,` / `,` | Browse | **Settings** |
+| `Ctrl+R / F5` | Global | Sync & refresh all |
+| `?` / `Ctrl+Q` | Global | Full help overlay / safe quit |
 
 ### Themes & Customization
 
-Press `Ctrl+T` or `T` inside the TUI to browse **14 built-in themes** with live preview (`default` Terminal Inherit, `midnight-dark`, `obsidian-dark`, `daylight-light`, `warm-paper`, `catppuccin-mocha`, `catppuccin-latte`, `tokyo-night`, `gruvbox-dark`, `gruvbox-light`, `nord`, `dracula`, `everforest-dark`, `rose-pine`), plus `ANSI 256/16` and `NO_COLOR`.
+Press `Ctrl+T` or `T` from Nav, List, or Reader to browse **14 built-in themes** with live preview (`default` Terminal Inherit, `midnight-dark`, `obsidian-dark`, `daylight-light`, `warm-paper`, `catppuccin-mocha`, `catppuccin-latte`, `tokyo-night`, `gruvbox-dark`, `gruvbox-light`, `nord`, `dracula`, `everforest-dark`, `rose-pine`), plus `ANSI 256/16` and `NO_COLOR`.
 
 ```bash
 # Override theme or force pure 7-bit ASCII icons for a single session
@@ -179,9 +181,9 @@ curl -X POST http://127.0.0.1:3939/v1/mail/send \
   -d '{"to":["elena.park@acme.dev"],"subject":"Build green","markdown":"All checks passed!"}'
 ```
 
-`--allow-keyless` serves loopback clients without a key. Browser apps are refused unless their origin is passed with `--cors-origin`; see [Security](docs/API.md#security).
+`--allow-keyless` serves loopback clients without a key. Browser apps are refused unless their origin is passed with `--cors-origin`; see [Security](https://github.com/BiteFoundry/outlook/blob/master/docs/API.md#security).
 
-Full endpoint & schema docs: **[docs/API.md](docs/API.md)** · **[docs/openapi.yaml](docs/openapi.yaml)**
+Full endpoint & schema docs: **[docs/API.md](https://github.com/BiteFoundry/outlook/blob/master/docs/API.md)** · **[docs/openapi.yaml](https://github.com/BiteFoundry/outlook/blob/master/docs/openapi.yaml)**
 
 ### MCP Server (`outlook mcp`)
 
@@ -204,7 +206,14 @@ claude mcp add outlook -- outlook mcp
 }
 ```
 
-Full tool schemas, engineering design & client setups: **[docs/MCP.md](docs/MCP.md)** · **[docs/design.md](docs/design.md)** · **[docs/NPM.md](docs/NPM.md)**
+Use `outlook mcp --read-only` to hide write tools and reject direct calls to them. Use `--max-output-chars CHARS` to set the truncation threshold (default 120,000 characters). Successful tool results include structured JSON alongside text. Large listings can be shortened as structured JSON, and other oversized results fall back to truncated text.
+
+Full tool schemas, engineering design & client setups: **[docs/MCP.md](https://github.com/BiteFoundry/outlook/blob/master/docs/MCP.md)** · **[docs/design.md](https://github.com/BiteFoundry/outlook/blob/master/docs/design.md)** · **[docs/NPM.md](https://github.com/BiteFoundry/outlook/blob/master/docs/NPM.md)**
+
+## Security & Privacy
+
+- Outlook uses delegated Microsoft Graph permissions. Sign-in tokens are stored in the OS keyring when available, with a local `credentials.json` fallback. Mail, calendar, contacts, and tasks can be cached in a local SQLite database. `outlook doctor` shows the paths in use. [Authentication and configuration](https://github.com/BiteFoundry/outlook/blob/master/docs/NPM.md)
+- MCP tools can return mailbox and workspace data to the connected client. Use `--read-only` for clients that only need to read, and pass `offline: true` to supported tools to read from the local cache. Outlook's HTTP server binds to loopback by default. [HTTP API security](https://github.com/BiteFoundry/outlook/blob/master/docs/API.md#security)
 
 ---
 
@@ -219,6 +228,8 @@ Full tool schemas, engineering design & client setups: **[docs/MCP.md](docs/MCP.
 | [`@bitefoundry/atlassian`](https://github.com/BiteFoundry/atlassian) | `atlassian`, `confluence`, `conf` | Jira & Confluence (Issues, Boards, Sprints, Wiki) | TUI · CLI · HTTP · MCP |
 | [`@bitefoundry/notion`](https://github.com/BiteFoundry/notion) | `notion` | Notion (Pages, Databases, Blocks, Comments) | TUI · CLI · HTTP · MCP |
 | [`@bitefoundry/obsidian`](https://github.com/BiteFoundry/obsidian) | `bitefoundry-obsidian` | Obsidian (Local Vaults, Backlinks & Knowledge Graph) | TUI · CLI · HTTP · MCP |
+| [`@bitefoundry/gdocs`](https://github.com/BiteFoundry/google) | `gdocs` | Google Docs (Documents) | TUI · CLI · HTTP · MCP |
+| [`@bitefoundry/linear`](https://github.com/BiteFoundry/linear) | `linear` | Linear (Issues, Cycles, Projects, Documents) | TUI · CLI · HTTP · MCP |
 
 ---
 

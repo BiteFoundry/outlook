@@ -575,7 +575,14 @@ pub enum Command {
     },
     /// Start the stdio MCP (JSON-RPC 2.0) server for agents
     #[command(visible_alias = "mcp-server")]
-    Mcp,
+    Mcp {
+        /// Hide write tools and reject calls to them
+        #[arg(long)]
+        read_only: bool,
+        /// Character threshold for truncating tool results
+        #[arg(long, value_name = "CHARS", default_value_t = crate::mcp::DEFAULT_MAX_OUTPUT_CHARS)]
+        max_output_chars: usize,
+    },
     /// Control the background sync daemon (`start` | `stop` | `status` | `restart` | `run`)
     Daemon {
         #[command(subcommand)]

@@ -7,7 +7,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
     models::EventRsvpAction,
-    ui::{action::Action, app::Focus, overlays::OverlayKind},
+    ui::{action::Action, app::Focus, nav_pane::TAB_TASKS, overlays::OverlayKind},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,6 +131,18 @@ impl Keymap {
             self.bind(Some(focus), Char('1'), M::NONE, Action::SelectNavTab(0));
             self.bind(Some(focus), Char('2'), M::NONE, Action::SelectNavTab(1));
             self.bind(Some(focus), Char('3'), M::NONE, Action::SelectNavTab(2));
+            self.bind(
+                Some(focus),
+                Char(','),
+                M::NONE,
+                Action::OpenOverlay(OverlayKind::Settings),
+            );
+            self.bind(
+                Some(focus),
+                Char('T'),
+                M::SHIFT,
+                Action::OpenOverlay(OverlayKind::ThemePicker),
+            );
             // Single-key pane zoom (S2.1)
             self.bind(Some(focus), Char('z'), M::NONE, Action::ToggleZoom);
             self.bind(Some(focus), Char('Z'), M::NONE, Action::ToggleZoom);
@@ -382,6 +394,13 @@ impl Keymap {
         active_nav_tab: usize,
         key: KeyEvent,
     ) -> Option<Action> {
+        if active_nav_tab == TAB_TASKS
+            && focus != Focus::Overlay
+            && is_actionable_key(key)
+            && key_matches(Key::new(KeyCode::Char('N'), KeyModifiers::SHIFT), key)
+        {
+            return Some(Action::OpenNewTodoList);
+        }
         if is_actionable_key(key)
             && focus == Focus::List
             && active_nav_tab != 0
@@ -446,6 +465,61 @@ mod tests {
 
     fn key(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
         KeyEvent::new(code, modifiers)
+    }
+
+    #[test]
+    fn settings_theme_and_new_list_shortcuts_respect_browse_scope() {
+        use crate::ui::{event::key_to_action_for_tab, nav_pane::TAB_MAIL};
+
+        let map = Keymap::default_outlook();
+        let settings = key(KeyCode::Char(','), KeyModifiers::NONE);
+        let theme = key(KeyCode::Char('T'), KeyModifiers::SHIFT);
+        let new_list = key(KeyCode::Char('N'), KeyModifiers::SHIFT);
+        for focus in [Focus::Nav, Focus::List, Focus::Reader] {
+            for mods in [KeyModifiers::NONE, KeyModifiers::CONTROL] {
+                assert_eq!(
+                    map.resolve(focus, key(KeyCode::Char(','), mods)),
+                    Some(Action::OpenOverlay(OverlayKind::Settings))
+                );
+            }
+            assert_eq!(
+                map.resolve(focus, theme),
+                Some(Action::OpenOverlay(OverlayKind::ThemePicker))
+            );
+            assert_eq!(
+                map.resolve_for_tab(focus, TAB_TASKS, new_list),
+                Some(Action::OpenNewTodoList)
+            );
+            assert_eq!(map.resolve_for_tab(focus, TAB_MAIL, new_list), None);
+        }
+        for (event, ch) in [(settings, ','), (theme, 'T'), (new_list, 'N')] {
+            assert_eq!(
+                key_to_action_for_tab(event, Focus::Overlay, TAB_TASKS, &map, true),
+                Some(Action::Input(ch))
+            );
+        }
+    }
+
+    #[test]
+    fn rsvp_and_density_shortcuts_match_content_hints() {
+        let map = Keymap::default_outlook();
+        for focus in [Focus::List, Focus::Reader] {
+            assert_eq!(
+                map.resolve(focus, key(KeyCode::Char('M'), KeyModifiers::SHIFT)),
+                Some(Action::CalendarRsvp(EventRsvpAction::TentativelyAccept))
+            );
+        }
+        let ctrl_d = key(KeyCode::Char('d'), KeyModifiers::CONTROL);
+        for focus in [Focus::Nav, Focus::List] {
+            assert_eq!(
+                map.resolve(focus, ctrl_d),
+                Some(Action::PreviewScrollHalfPageDown)
+            );
+        }
+        assert_eq!(
+            map.resolve(Focus::Reader, ctrl_d),
+            Some(Action::ToggleDensity)
+        );
     }
 
     #[test]

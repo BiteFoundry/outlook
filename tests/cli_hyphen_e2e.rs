@@ -2,7 +2,7 @@
 //!
 //! Verifies all audited hyphen-prefixed text/Markdown CLI inputs, aliases, omitted arguments,
 //! stdin composition, missing-value/flag protection, subject-only draft PATCH preservation,
-//! Markdown list rendering, and plain-text To Do notes / RSVP comments.
+//! Markdown list rendering, plain-text To Do notes / RSVP comments, and MCP stdio options.
 
 use std::{
     io::Write,
@@ -1058,4 +1058,66 @@ async fn built_cli_handles_hyphen_inputs_draft_preservation_and_flag_guards() {
     assert_eq!(state.search_queries.read().unwrap().len(), 1);
 
     server.abort();
+}
+
+#[test]
+fn built_mcp_applies_read_only_and_output_limit_over_stdio() {
+    use outlook_cli::{models::MailFolder, storage::Storage};
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("cli-test-user").join("cache.db");
+    Storage::open(&db)
+        .unwrap()
+        .upsert_mail_folders(&[MailFolder {
+            id: "inbox".into(),
+            display_name: "Inbox ".repeat(100),
+            well_known_name: Some("inbox".into()),
+            parent_folder_id: None,
+            child_folder_count: 0,
+            unread_item_count: 0,
+            total_item_count: 0,
+        }])
+        .unwrap();
+    let requests = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"send_mail"}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_mail_folders","arguments":{"offline":true}}}
+"#;
+    let output = run_outlook(
+        &dir,
+        "http://127.0.0.1:9",
+        &make_mock_jwt(),
+        &["mcp", "--read-only", "--max-output-chars", "256"],
+        Some(requests),
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let replies: Vec<Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(replies.len(), 3, "{stdout}");
+    let tools = replies[0]["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|tool| tool["name"] == "list_mail_folders"));
+    assert!(tools
+        .iter()
+        .all(|tool| tool["annotations"]["readOnlyHint"] == true));
+    let rejection = &replies[1]["result"];
+    assert_eq!(rejection["isError"], true);
+    assert!(rejection["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("--read-only"));
+    let result = &replies[2]["result"];
+    assert_eq!(result["isError"], false);
+    let text = result["content"][0]["text"].as_str().unwrap();
+    assert!(text.chars().count() <= 256, "{text}");
+    assert_eq!(
+        result["structuredContent"],
+        serde_json::from_str::<Value>(text).unwrap()
+    );
+    assert_eq!(result["structuredContent"]["truncated"]["omitted_items"], 1);
 }

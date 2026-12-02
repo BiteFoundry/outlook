@@ -197,14 +197,20 @@ fn draw_list_header(
         "[+ New Task]"
     };
     let bw = UnicodeWidthStr::width(btn) as u16;
+    let show_action = area.width > bw;
+    let title_width = if show_action {
+        area.width.saturating_sub(bw + 2)
+    } else {
+        area.width
+    };
     frame.render_widget(
         Paragraph::new(Span::styled(
-            truncate(&title, area.width.saturating_sub(bw + 2) as usize),
+            truncate(&title, title_width as usize),
             bar_style.add_modifier(Modifier::BOLD),
         )),
-        Rect::new(area.x, area.y, area.width.saturating_sub(bw + 1), 1),
+        Rect::new(area.x, area.y, title_width, 1),
     );
-    if area.width > bw {
+    if show_action {
         let r = Rect::new(area.right().saturating_sub(bw + 1), area.y, bw, 1);
         frame.render_widget(
             Paragraph::new(Span::styled(btn, bar_style.fg(theme.accent))),

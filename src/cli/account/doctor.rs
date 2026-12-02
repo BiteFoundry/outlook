@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use bitefoundry_runtime::tls::CaReport;
 use serde_json::{json, Value};
 
@@ -59,49 +59,29 @@ pub(super) fn tls_roots_label(native_roots: bool) -> &'static str {
     }
 }
 
+#[derive(Default, serde::Serialize)]
 struct CacheCounts {
-    folders: usize,
-    messages: usize,
-    events: usize,
+    mail_folders: usize,
+    mail_messages: usize,
+    calendar_events: usize,
     contacts: usize,
     todo_lists: usize,
 }
 
-fn collect_cache_counts(db: &Path) -> CacheCounts {
-    if !db.exists() {
-        return CacheCounts {
-            folders: 0,
-            messages: 0,
-            events: 0,
-            contacts: 0,
-            todo_lists: 0,
-        };
+fn collect_cache_counts(db: &Path) -> Result<CacheCounts> {
+    if !db.try_exists()? {
+        return Ok(CacheCounts::default());
     }
-    let Ok(storage) = Storage::open(db) else {
-        return CacheCounts {
-            folders: 0,
-            messages: 0,
-            events: 0,
-            contacts: 0,
-            todo_lists: 0,
-        };
-    };
-    CacheCounts {
-        folders: storage.list_mail_folders().map(|v| v.len()).unwrap_or(0),
-        messages: storage
-            .list_mail_messages(None, false, false, false, 10_000)
-            .map(|v| v.len())
-            .unwrap_or(0),
-        events: storage
-            .list_calendar_events(None, None, 10_000)
-            .map(|v| v.len())
-            .unwrap_or(0),
-        contacts: storage
-            .list_contacts(None, 10_000)
-            .map(|v| v.len())
-            .unwrap_or(0),
-        todo_lists: storage.list_todo_lists().map(|v| v.len()).unwrap_or(0),
-    }
+    let storage = Storage::open_readonly(db)?;
+    Ok(CacheCounts {
+        mail_folders: storage.list_mail_folders()?.len(),
+        mail_messages: storage
+            .list_mail_messages(None, false, false, false, 10_000)?
+            .len(),
+        calendar_events: storage.list_calendar_events(None, None, 10_000)?.len(),
+        contacts: storage.list_contacts(None, 10_000)?.len(),
+        todo_lists: storage.list_todo_lists()?.len(),
+    })
 }
 
 fn format_extra_ca_json(
@@ -201,7 +181,8 @@ struct DoctorSnapshot {
     auth_mode: Option<String>,
     token_expires_at: Option<String>,
     logged_in: bool,
-    cache_counts: CacheCounts,
+    cache_counts: Result<CacheCounts>,
+    db_on_network_fs: bool,
     daemon_status: DaemonStatus,
     graphics_caps: TerminalGraphicsCaps,
     tls_roots: &'static str,
@@ -226,6 +207,8 @@ fn build_doctor_json(cfg: &AppConfig, snap: &DoctorSnapshot) -> Value {
         "drafts_path": snap.drafts,
         "db_path": snap.db,
         "db_exists": snap.db.exists(),
+        "db_on_network_fs": snap.db_on_network_fs,
+        "db_error": snap.cache_counts.as_ref().err().map(|err| format!("{err:#}")),
         "download_dir": snap.dl_dir,
         "github_repo": cfg.github_repo,
         "client_id": cfg.client_id,
@@ -242,13 +225,7 @@ fn build_doctor_json(cfg: &AppConfig, snap: &DoctorSnapshot) -> Value {
         "auth_mode": snap.auth_mode,
         "token_expires_at": snap.token_expires_at,
         "logged_in": snap.logged_in,
-        "cache_counts": {
-            "mail_folders": snap.cache_counts.folders,
-            "mail_messages": snap.cache_counts.messages,
-            "calendar_events": snap.cache_counts.events,
-            "contacts": snap.cache_counts.contacts,
-            "todo_lists": snap.cache_counts.todo_lists,
-        },
+        "cache_counts": snap.cache_counts.as_ref().ok(),
         "daemon": {
             "running": snap.daemon_status.running,
             "pid": snap.daemon_status.pid,
@@ -360,14 +337,21 @@ fn print_doctor_text(cfg: &AppConfig, snap: &DoctorSnapshot) {
         snap.db.display(),
         snap.db.exists()
     );
-    println!(
-        "cache_counts: folders={}, messages={}, events={}, contacts={}, todo_lists={}",
-        snap.cache_counts.folders,
-        snap.cache_counts.messages,
-        snap.cache_counts.events,
-        snap.cache_counts.contacts,
-        snap.cache_counts.todo_lists,
-    );
+    println!("db_on_network_fs: {}", snap.db_on_network_fs);
+    if snap.db_on_network_fs {
+        println!("SQLite uses DELETE journal mode on detected network filesystems. For WAL, use a local disk.");
+    }
+    match &snap.cache_counts {
+        Ok(counts) => println!(
+            "cache_counts: folders={}, messages={}, events={}, contacts={}, todo_lists={}",
+            counts.mail_folders,
+            counts.mail_messages,
+            counts.calendar_events,
+            counts.contacts,
+            counts.todo_lists,
+        ),
+        Err(err) => println!("db_error: {err:#}"),
+    }
     println!("download_dir: {}", snap.dl_dir.display());
     print_doctor_tls_and_scopes(cfg, snap);
     println!("client_id: {}", cfg.client_id);
@@ -456,7 +440,9 @@ pub(in crate::cli) async fn cmd_doctor(
     let auth_source = auth_source_label(tokens.as_ref(), cfg);
     let token_expires_at = tokens.as_ref().map(|t| format_unix_ts(t.expires_at));
     let keyring_status = describe_keyring_status(tokens.as_ref(), &cred_path, cfg);
-    let cache_counts = collect_cache_counts(&db);
+    let cache_counts = collect_cache_counts(&db)
+        .with_context(|| format!("Failed to read SQLite cache at {}", db.display()));
+    let db_on_network_fs = bitefoundry_sqlite::is_network_filesystem(&db);
 
     let daemon_status = crate::daemon::query_daemon_status(cfg)
         .await
@@ -492,6 +478,7 @@ pub(in crate::cli) async fn cmd_doctor(
         token_expires_at,
         logged_in: tokens.is_some(),
         cache_counts,
+        db_on_network_fs,
         daemon_status,
         graphics_caps,
         tls_roots,

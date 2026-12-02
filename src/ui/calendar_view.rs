@@ -2,7 +2,7 @@
 //! - Middle pane: Agenda timeline grouped by day (`TODAY · Thu Nov 19`, `TOMORROW · Fri Nov 20`, ...)
 //!   with time range, title, response badge (`✓` / `?` / `✗` / `•`), conflict warning `⚠`, and `🎥 Online`.
 //! - Right pane: Full event time/timezone, location, organizer, attendee RSVP list, description,
-//!   and 1-key actions (`n` New Event, `a` Accept, `y` Tentative, `x` Decline, `o` Join, `Delete`).
+//!   and 1-key actions (`n` New Event, `a` Accept, `M` Tentative, `x` Decline, `o` Join, `Delete`).
 
 use bitefoundry_html::layout::{wrap_styled_spans, WrapPrefix};
 use chrono::{DateTime, Duration, Local, NaiveDate};
@@ -164,6 +164,7 @@ fn draw_agenda_header(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut 
     } else {
         "[+ New Event]"
     };
+    let specific_date;
     let range_label = match ui.cal_range {
         CalendarRangeFilter::Today => "Agenda · Today",
         CalendarRangeFilter::Tomorrow => "Agenda · Tomorrow",
@@ -171,52 +172,29 @@ fn draw_agenda_header(frame: &mut Frame, area: Rect, ui: &UiState, hitmap: &mut 
         CalendarRangeFilter::ThisMonth => "Agenda · This Month",
         CalendarRangeFilter::AllUpcoming => "Agenda · Upcoming",
         CalendarRangeFilter::SpecificDate(d) => {
-            let s = d.format("%b %d").to_string();
-            let full = format!(" {zoom_prefix}Agenda · {s}");
-            let bw = UnicodeWidthStr::width(btn) as u16;
-            frame.render_widget(
-                Paragraph::new(Span::styled(
-                    truncate(&full, area.width.saturating_sub(bw + 2) as usize),
-                    bar_style.add_modifier(Modifier::BOLD),
-                )),
-                Rect::new(area.x, area.y, area.width.saturating_sub(bw + 1), 1),
-            );
-            if area.width > bw {
-                let r = Rect::new(area.right().saturating_sub(bw + 1), area.y, bw, 1);
-                frame.render_widget(
-                    Paragraph::new(Span::styled(btn, bar_style.fg(theme.accent))),
-                    r,
-                );
-                if zoomed {
-                    let uz_w = "[z] Unzoom".len() as u16;
-                    hitmap.add_line(r.x, r.y, uz_w, HitTarget::Button(ButtonId::ZoomToggle));
-                    let new_x = r.x.saturating_add(uz_w + 1);
-                    hitmap.add_line(
-                        new_x,
-                        r.y,
-                        r.right().saturating_sub(new_x),
-                        HitTarget::Button(ButtonId::NewEvent),
-                    );
-                } else {
-                    hitmap.add(r, HitTarget::Button(ButtonId::NewEvent));
-                }
-            }
-            return;
+            specific_date = format!("Agenda · {}", d.format("%b %d"));
+            &specific_date
         }
     };
 
     let bw = UnicodeWidthStr::width(btn) as u16;
+    let show_action = area.width > bw;
+    let title_width = if show_action {
+        area.width.saturating_sub(bw + 2)
+    } else {
+        area.width
+    };
     frame.render_widget(
         Paragraph::new(Span::styled(
             truncate(
                 &format!(" {zoom_prefix}{range_label}"),
-                area.width.saturating_sub(bw + 2) as usize,
+                title_width as usize,
             ),
             bar_style.add_modifier(Modifier::BOLD),
         )),
-        Rect::new(area.x, area.y, area.width.saturating_sub(bw + 1), 1),
+        Rect::new(area.x, area.y, title_width, 1),
     );
-    if area.width > bw {
+    if show_action {
         let r = Rect::new(area.right().saturating_sub(bw + 1), area.y, bw, 1);
         frame.render_widget(
             Paragraph::new(Span::styled(btn, bar_style.fg(theme.accent))),
@@ -271,7 +249,7 @@ pub fn draw_detail(
     let Some(ev) = app.active_event() else {
         ui.cal_detail_scroll.total_lines = 0;
         frame.render_widget(
-            Paragraph::new(" Select a calendar event (n: new event · a/y/x: RSVP)")
+            Paragraph::new(" Select a calendar event (n: new event · a/M/x: RSVP)")
                 .style(ui.theme.muted_style())
                 .wrap(Wrap { trim: false }),
             body_area,
@@ -328,7 +306,7 @@ fn draw_detail_toolbar(
     buttons.extend([
         ("[n New]", ButtonId::NewEvent),
         ("[a Accept]", ButtonId::RsvpAccept),
-        ("[y Tentative]", ButtonId::RsvpTentative),
+        ("[M Tentative]", ButtonId::RsvpTentative),
         ("[x Decline]", ButtonId::RsvpDecline),
     ]);
     if has_join {

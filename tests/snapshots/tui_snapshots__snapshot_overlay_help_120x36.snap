@@ -2,7 +2,7 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- 1 Mail (3) · 2 Cal · 3 │ Inbox         [All] [Threads] [+Compose] │ [r] [R] [f] [e] [u] [g] [m] [Del] [H: HTML] [A]
+ 1 Mail (3) · 2 Cal · 3 │ Inbox         [All] [Threads] [+Compose] │ [r] [R] [f] [e] [u] [s] [m] [Del] [H: HTML] [A]
  Ctrl+K     [All] [+New]│ ● Elena Park                       09:15 │  Q4 Platform v2.4 Release Sign-Off & Benchmarks  ⚑
  FAVORITES              │   Q4 Platform v2.4 Release Sign- 📎  ⚑ ❗  │  ❗ High
 ▎▾ Inbox               3│ ● Marcus Chen                      08:42 │  From: Elena Park <elena.park@ac 2025-11-19T09:15

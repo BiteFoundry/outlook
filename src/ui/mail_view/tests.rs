@@ -112,6 +112,7 @@ fn renders_meeting_banner_table_and_folded_quoted_history() {
     assert!(folded_text.contains("Metric"));
     assert!(folded_text.contains("42"));
     assert!(folded_text.contains("▸ Quoted reply"));
+    assert!(folded_text.contains("press q to expand"));
     assert!(!folded_text.contains("Previous email line 1"));
 
     // Expanding quoted history reveals nested lines
@@ -137,6 +138,7 @@ fn renders_meeting_banner_table_and_folded_quoted_history() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(expanded_text.contains("▾ Quoted reply"));
+    assert!(expanded_text.contains("press q to collapse"));
     assert!(expanded_text.contains("Previous email line 1"));
 
     // Ensure RichBlock::Table renders cleanly directly as well
@@ -780,7 +782,7 @@ fn rsvp_banner_at_42_cols_preserves_decline_text_and_hit_target() {
 
     let rendered = lines_to_text(&lines);
     assert!(rendered.contains("[Accept (a)]"), "got:\n{rendered}");
-    assert!(rendered.contains("[Tentative (y)]"), "got:\n{rendered}");
+    assert!(rendered.contains("[Tentative (M)]"), "got:\n{rendered}");
     assert!(rendered.contains("[Decline (x)]"), "got:\n{rendered}");
 
     let decline_hit = lines.iter().find_map(|rl| {
