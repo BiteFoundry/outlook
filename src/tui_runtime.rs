@@ -410,11 +410,6 @@ pub(super) fn draw_frame(
 
     terminal.draw(|frame| {
         cursor_pos = ui::draw(frame, app, ui);
-        if ui.drag_selection.is_pending() || ui.drag_selection.is_active() {
-            ui.last_frame_buf = Some(frame.buffer_mut().clone());
-        } else if ui.last_frame_buf.is_some() {
-            ui.last_frame_buf = None;
-        }
         if had_active_pixels {
             rendered_buf_for_pixel_erase = Some(frame.buffer_mut().clone());
         }

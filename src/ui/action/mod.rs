@@ -211,6 +211,8 @@ pub enum Action {
         row: u16,
     },
     ToggleMouseCapture,
+    /// Copy the committed mouse selection (clipboard + OSC 52 + toast); bound to `Ctrl+C` / `y`.
+    CopySelection,
     ShowToast(String),
 
     // Inline images, HTML preview & updater
@@ -236,12 +238,44 @@ pub enum Action {
 /// Dispatches an `Action`, mutating `app` and `ui`.
 /// Returns `true` when the application should exit.
 pub fn dispatch(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
+    if !ui.drag_selection.has_selection() {
+        return dispatch_inner(action, app, ui);
+    }
+    // A committed selection belongs to the rendered rows of one tab/folder/item: switching any
+    // of them drops it so the highlight never lands on unrelated content.
+    let view = selection_view_key(app, ui);
+    let quit = dispatch_inner(action, app, ui);
+    if ui.drag_selection.has_selection() && selection_view_key(app, ui) != view {
+        ui.drag_selection.clear();
+    }
+    quit
+}
+
+fn selection_view_key(app: &AppState, ui: &UiState) -> impl PartialEq {
+    (
+        ui.active_nav_tab,
+        app.active_folder_id.clone(),
+        app.active_mail_id.clone(),
+        app.active_event_id.clone(),
+        app.active_todo_task_id.clone(),
+    )
+}
+
+fn dispatch_inner(action: Action, app: &mut AppState, ui: &mut UiState) -> bool {
     if matches!(action, Action::Quit) {
         return quit_with_draft(app, ui);
     }
 
     if matches!(action, Action::ToggleMouseCapture) {
         mouse::toggle_mouse_capture(ui);
+        return false;
+    }
+
+    if matches!(action, Action::CopySelection) {
+        if let Some(text) = ui.drag_selection.selected_text() {
+            let label = format!("selection ({} chars)", text.chars().count());
+            mail::copy_text_to_clipboard(&text, &label, ui);
+        }
         return false;
     }
 
