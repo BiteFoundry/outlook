@@ -121,7 +121,7 @@ impl Command {
             | Command::PreviewFile { .. }
             | Command::Tui
             | Command::Serve { .. }
-            | Command::Mcp => false,
+            | Command::Mcp { .. } => false,
         }
     }
 }

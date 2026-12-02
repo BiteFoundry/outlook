@@ -411,9 +411,9 @@ fn render_quoted_history_block(
 ) {
     let target = HitTarget::QuotedToggle(ctx.thread_pos);
     let toggle_label = if ctx.quote_expanded {
-        format!("▾ Quoted reply ({line_count} lines) — press z to collapse")
+        format!("▾ Quoted reply ({line_count} lines) — press q to collapse")
     } else {
-        format!("▸ Quoted reply ({line_count} lines) — press z to expand")
+        format!("▸ Quoted reply ({line_count} lines) — press q to expand")
     };
     let prefix_spans = [Span::raw(ctx.indent.to_string())];
     for line in wrap_styled_spans(

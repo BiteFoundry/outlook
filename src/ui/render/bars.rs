@@ -209,7 +209,7 @@ fn status_right_segments<'a>(
     let mut full_segments: Vec<StatusSegment<'a>> = match (focus, active_nav_tab) {
         (Focus::Overlay, _) => vec![("↑↓ Select · Enter Confirm · Esc Close ", None)],
         (_, TAB_CALENDAR) => vec![
-            ("1-3 Tab · n New · a/y/x RSVP · ", None),
+            ("1-3 Tab · n New · a/M/x RSVP · ", None),
             ("/ Search", Some(ButtonId::Search)),
             (" · ", None),
             (density_hint, Some(ButtonId::DensityToggle)),
@@ -352,7 +352,11 @@ pub(super) fn draw_status_bar(
         })
         .unwrap_or_default();
 
-    let density_hint = format!("Ctrl+D {}", ui.density.label());
+    let density_hint = if focus == Focus::Reader {
+        format!("Ctrl+D {}", ui.density.label())
+    } else {
+        format!("{} density", ui.density.label())
+    };
     let (full_segments, compact_segments, mini_segments) =
         status_right_segments(focus, ui.active_nav_tab, density_hint.as_str(), sep, zoomed);
 

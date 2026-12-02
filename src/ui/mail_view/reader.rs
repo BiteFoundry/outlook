@@ -299,7 +299,7 @@ fn draw_reader_toolbar(
         ("[f Fwd]", "[f]", ButtonId::MailForward),
         ("[e Archive]", "[e]", ButtonId::MailArchive),
         ("[u Read]", "[u]", ButtonId::MailToggleRead),
-        ("[g Flag]", "[g]", ButtonId::MailToggleFlag),
+        ("[s Flag]", "[s]", ButtonId::MailToggleFlag),
         ("[m Move]", "[m]", ButtonId::MailMove),
         ("[Del]", "[Del]", ButtonId::MailDelete),
     ]);

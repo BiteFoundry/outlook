@@ -359,7 +359,10 @@ fn parses_calendar_tasks_contacts_serve_mcp_and_daemon() {
             .unwrap()
             .command
             .unwrap(),
-        Command::Mcp
+        Command::Mcp {
+            read_only: false,
+            max_output_chars: 120_000,
+        }
     ));
     assert!(matches!(
         Cli::try_parse_from(["outlook", "daemon", "run"])

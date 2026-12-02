@@ -17,7 +17,7 @@ pub use catalog::tool_catalog;
 use anyhow::Result;
 use bitefoundry_mcp::{
     handle_json_line, run_stdio, BoxFuture, McpError, McpHandler, McpServerConfig, McpToolDef,
-    ToolCallOutput, LATEST_PROTOCOL_VERSION,
+    ReadOnlyPolicy, ToolCallOutput, LATEST_PROTOCOL_VERSION,
 };
 #[cfg(test)]
 use bitefoundry_mcp::{read_line_bounded, BoundedLine, METHOD_NOT_FOUND, PARSE_ERROR};
@@ -38,12 +38,14 @@ use self::{
 const SERVER_NAME: &str = "outlook";
 const SERVER_INSTRUCTIONS: &str = "Microsoft Outlook MCP server (Mail, Calendar, To Do, Contacts). Pass `offline: true` on read/search tools to query the local SQLite cache without network calls. `delete_message` and `delete_event` require `confirm: true`. Reads are compact by default (omitted fields are explicitly listed in `omitted.fields` — never assume omitted fields are absent); pass `fields: [...]` on `get_message`/`get_event` for selective projection or `compact: false` for full fields. Follow next_cursor to continue a listing.";
 
-fn server_config() -> McpServerConfig {
-    // Outlook MCP tool outputs are structured JSON already bounded by `limit <= 200` and compact
-    // projections; avoid slicing mid-JSON at the 32 KiB plain-text default.
+pub(crate) const DEFAULT_MAX_OUTPUT_CHARS: usize = 120_000;
+
+pub(crate) fn server_config(read_only: bool, max_output_chars: usize) -> McpServerConfig {
     McpServerConfig::new(SERVER_NAME, env!("CARGO_PKG_VERSION"))
         .with_instructions(SERVER_INSTRUCTIONS)
-        .with_max_output_chars(usize::MAX)
+        .with_read_only(read_only)
+        .with_read_only_policy(ReadOnlyPolicy::HideFromListAndReject)
+        .with_max_output_chars(max_output_chars)
 }
 
 struct OutlookMcpHandler {
@@ -86,6 +88,21 @@ impl McpHandler for OutlookMcpHandler {
 
 /// Run the stdio MCP server until stdin reaches EOF.
 pub async fn run(config: AppConfig, graph: GraphClient, storage: Storage) -> Result<()> {
+    run_with_config(
+        config,
+        graph,
+        storage,
+        server_config(false, DEFAULT_MAX_OUTPUT_CHARS),
+    )
+    .await
+}
+
+pub(crate) async fn run_with_config(
+    config: AppConfig,
+    graph: GraphClient,
+    storage: Storage,
+    options: McpServerConfig,
+) -> Result<()> {
     let is_empty = with_storage(&storage, |s| Ok(s.list_mail_folders()?.is_empty()))
         .await
         .unwrap_or(false);
@@ -113,7 +130,7 @@ pub async fn run(config: AppConfig, graph: GraphClient, storage: Storage) -> Res
     );
 
     let handler = OutlookMcpHandler::new(config, graph, storage);
-    run_stdio(server_config(), handler).await?;
+    run_stdio(options, handler).await?;
 
     eprintln!("{SERVER_NAME} MCP server: stdin closed, shutting down");
     Ok(())
@@ -127,7 +144,12 @@ pub async fn handle_rpc_line(
     line: &str,
 ) -> Option<Value> {
     let handler = OutlookMcpHandler::new(config.clone(), graph.clone(), storage.clone());
-    let resp = handle_json_line(line, &server_config(), &handler).await?;
+    let resp = handle_json_line(
+        line,
+        &server_config(false, DEFAULT_MAX_OUTPUT_CHARS),
+        &handler,
+    )
+    .await?;
     serde_json::from_str(&resp).ok()
 }
 
@@ -173,7 +195,7 @@ async fn call_tool(
 
 fn to_tool_output(outcome: Result<Value, String>) -> ToolCallOutput {
     match outcome {
-        Ok(value) => ToolCallOutput::json_pretty(&value)
+        Ok(value) => ToolCallOutput::json_structured(&value)
             .unwrap_or_else(|_| ToolCallOutput::text(value.to_string())),
         Err(message) => ToolCallOutput::error(message),
     }

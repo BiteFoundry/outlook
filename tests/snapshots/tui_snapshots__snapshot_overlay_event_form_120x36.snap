@@ -2,7 +2,7 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- 1 Mail (3) · 2 Cal · 3 │ Agenda · Upcoming          [+ New Event] │ [n New] [a Accept] [y Tentative] [x Decline]
+ 1 Mail (3) · 2 Cal · 3 │ Agenda · Upcoming          [+ New Event] │ [n New] [a Accept] [M Tentative] [x Decline]
         [Today] [+Event]│ WED · NOV 19, 2025                       │  v2.4.0 Production Go / No-Go Review
   November 2025         │ ✓ 09:30–09:45 Platform Daily Standup  🎥  │  When:      Wed, Nov 19 2025 14:00 – 14:45 (+00:00)
   Mo Tu We Th Fr Sa Su  │ ✓ 14:00–14:45 v2.4.0 Production Go /  🎥  │  Location:  Conf Room 4B / Teams

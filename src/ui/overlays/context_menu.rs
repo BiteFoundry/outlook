@@ -66,7 +66,7 @@ impl ContextMenu {
                     ),
                     MenuItem::new("Forward", Some("f"), Action::MailForward),
                     MenuItem::new("Toggle Read/Unread", Some("u"), Action::MailToggleRead),
-                    MenuItem::new("Toggle Flag", Some("g"), Action::MailToggleFlag),
+                    MenuItem::new("Toggle Flag", Some("s"), Action::MailToggleFlag),
                     MenuItem::new("Archive", Some("e"), Action::MailArchive),
                     MenuItem::new("Move to Folder…", Some("m"), Action::OpenFolderPicker),
                     MenuItem::new(
@@ -99,7 +99,7 @@ impl ContextMenu {
                     ),
                     MenuItem::new(
                         "Tentative",
-                        Some("y"),
+                        Some("M"),
                         Action::CalendarRsvp(EventRsvpAction::TentativelyAccept),
                     ),
                     MenuItem::new(

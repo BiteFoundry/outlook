@@ -10,6 +10,98 @@ use crate::ui::{
 use super::*;
 
 #[test]
+fn narrow_list_headers_keep_rendering_and_hit_targets_inside_the_pane() {
+    use crate::ui::{app::CalendarRangeFilter, calendar_view, mail_view, todo_view};
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui) = make_ui_test_harness();
+    app.active_folder_id = "Inbox".into();
+    ui.zoomed_pane = Some(Focus::List);
+    ui.focused_only = true;
+    ui.group_threads = true;
+    let specific_date =
+        CalendarRangeFilter::SpecificDate(chrono::NaiveDate::from_ymd_opt(2026, 11, 24).unwrap());
+    let mut term = Terminal::new(TestBackend::new(45, 1)).unwrap();
+    for width in 23..=30 {
+        let pane = Rect::new(8, 0, width, 1);
+        for (tab, range) in [
+            (TAB_MAIL, CalendarRangeFilter::Today),
+            (TAB_CALENDAR, CalendarRangeFilter::Today),
+            (TAB_CALENDAR, specific_date),
+            (TAB_TASKS, CalendarRangeFilter::Today),
+        ] {
+            let mut hitmap = HitMap::new();
+            ui.cal_range = range;
+            term.draw(|frame| {
+                for x in (0..pane.x).chain(pane.right()..45) {
+                    frame.buffer_mut()[(x, 0)].set_symbol("|");
+                }
+                match tab {
+                    TAB_MAIL => mail_view::draw_list(frame, pane, &mut app, &mut ui, &mut hitmap),
+                    TAB_CALENDAR => {
+                        calendar_view::draw_list(frame, pane, &mut app, &mut ui, &mut hitmap)
+                    }
+                    _ => todo_view::draw_list(frame, pane, &mut app, &mut ui, &mut hitmap),
+                }
+            })
+            .unwrap();
+            let buf = term.backend().buffer();
+            for x in (0..pane.x).chain(pane.right()..45) {
+                assert_eq!(buf[(x, 0)].symbol(), "|", "tab={tab}, width={width}");
+            }
+            assert!(hitmap
+                .regions()
+                .all(|(r, _)| r.x >= pane.x && r.right() <= pane.right()));
+            let header: String = (pane.x..pane.right())
+                .map(|x| buf[(x, 0)].symbol())
+                .collect();
+            if tab == TAB_MAIL {
+                assert!(header.contains("Inbox"), "{header}");
+                assert!(hitmap.is_empty());
+            } else if tab == TAB_CALENDAR && width <= 24 {
+                assert!(header.contains("Agenda ·"), "{header}");
+                assert!(hitmap.is_empty());
+            } else if tab == TAB_TASKS && width == 23 {
+                assert!(header.contains("Tasks"), "{header}");
+                assert!(hitmap.is_empty());
+            }
+        }
+    }
+}
+
+#[test]
+fn status_bar_shows_rsvp_and_density_keys_for_the_correct_focus() {
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (app, mut ui) = make_ui_test_harness();
+    let mut term = Terminal::new(TestBackend::new(160, 1)).unwrap();
+    for tab in [TAB_CALENDAR, TAB_TASKS] {
+        ui.active_nav_tab = tab;
+        for focus in [Focus::Nav, Focus::List, Focus::Reader] {
+            ui.set_focus(focus);
+            let mut hitmap = HitMap::new();
+            term.draw(|frame| bars::draw_status_bar(frame, frame.area(), &app, &ui, &mut hitmap))
+                .unwrap();
+            let buf = term.backend().buffer();
+            let status: String = (0..160).map(|x| buf[(x, 0)].symbol()).collect();
+            assert_eq!(
+                status.contains("a/M/x RSVP"),
+                tab == TAB_CALENDAR,
+                "{status}"
+            );
+            assert_eq!(
+                status.contains("Ctrl+D"),
+                focus == Focus::Reader,
+                "{status}"
+            );
+            assert!(hitmap
+                .region_of(HitTarget::Button(ButtonId::DensityToggle))
+                .is_some());
+        }
+    }
+}
+
+#[test]
 fn responsive_3pane_layout_breakpoints() {
     assert_eq!(layout_mode(160), LayoutMode::Wide);
     assert_eq!(layout_mode(120), LayoutMode::Wide);
@@ -182,6 +274,18 @@ async fn audited_buttons_are_registered_and_dispatched_on_mouse_click() {
             "expected ButtonId::{required:?} in HitMap"
         );
     }
+    let flag = ui
+        .hitmap
+        .region_of(HitTarget::Button(ButtonId::MailToggleFlag))
+        .unwrap();
+    let buf = terminal.backend().buffer();
+    let flag_label: String = (flag.x..flag.right())
+        .map(|x| buf[(x, flag.y)].symbol())
+        .collect();
+    assert!(
+        matches!(flag_label.as_str(), "[s]" | "[s Flag]"),
+        "{flag_label}"
+    );
 
     // Click Search -> opens Search overlay
     let search_r = ui
