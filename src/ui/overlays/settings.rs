@@ -19,7 +19,7 @@ use crate::{
     },
 };
 
-const ITEMS: usize = 12;
+const ITEMS: usize = 14;
 
 #[derive(Debug, Clone, Default)]
 pub struct SettingsState {
@@ -52,6 +52,11 @@ impl SettingsState {
             ),
             ("Keyboard shortcuts", "View help".to_string()),
             ("Graph URL", app.config.graph_base_url.clone()),
+            (
+                "Load external images",
+                toggle(app.config.load_external_images),
+            ),
+            ("Mark mail read", app.config.mark_read_mode.label().into()),
             (
                 "Config file",
                 config::config_file_path().to_string_lossy().to_string(),
@@ -86,6 +91,8 @@ impl SettingsState {
                     "Graph URL: {} (edit in config.toml)",
                     app.config.graph_base_url
                 ))),
+                11 => OverlayOutcome::Dispatch(Action::ToggleExternalImages),
+                12 => OverlayOutcome::Dispatch(Action::CycleMarkReadMode),
                 _ => OverlayOutcome::Dispatch(Action::ShowToast(
                     config::config_file_path().display().to_string(),
                 )),

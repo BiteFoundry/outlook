@@ -536,6 +536,11 @@ fn handle_activate(app: &mut AppState, ui: &mut UiState) {
         Focus::List => match ui.active_nav_tab {
             TAB_TASKS => app.toggle_todo_completed(ui),
             _ => {
+                if ui.active_nav_tab == TAB_MAIL
+                    && app.config.mark_read_mode != crate::config::MarkReadMode::Manual
+                {
+                    app.mark_active_mail_read();
+                }
                 if ui.term_width >= 80 && ui.term_width < 120 {
                     ui.medium_reader_fullscreen = true;
                 }

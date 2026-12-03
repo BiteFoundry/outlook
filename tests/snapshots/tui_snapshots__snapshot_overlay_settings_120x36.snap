@@ -11,24 +11,24 @@ expression: rendered
  ✎ Drafts               │   Security Audit: Entra ID PKCE Sco 📎  ⚑ │  Cc:   Priya Patel <priya.patel@acme.dev>
  ↗ Sent                 │   Sofia Morales                    16:20 │  [FILE v24-benchmarks.pdf]
  ▣ Archive              │   Minimal-Chrome TUI Palette & Accessibi │  ────────────────────────────────────────────────
- ⌫ Trash                │                                          │  v2.4 Canary Summary
- FOLDERS              ╭ Settings · Enter Toggle/Open · Esc Close ────────────────────────────────╮y checks are green
- • Releases           │ Notifications         On                                                 │
-                      │ Left sidebar          On                                                 │(down from 48ms)
-                      │ Thread grouping       On                                                 │cold median
-                      │ Focused inbox filter  Off                                                │oss 24h soak
-                      │ Inline image previews Off                                                │se Dashboard and
-                      │ Image protocol        Halfblock                                          │UTC.
-                      │ Message density       Cozy                                               │
+ ⌫ Trash              ╭ Settings · Enter Toggle/Open · Esc Close ────────────────────────────────╮
+ FOLDERS              │ Notifications         On                                                 │y checks are green
+ • Releases           │ Left sidebar          On                                                 │
+                      │ Thread grouping       On                                                 │(down from 48ms)
+                      │ Focused inbox filter  Off                                                │cold median
+                      │ Inline image previews Off                                                │oss 24h soak
+                      │ Image protocol        Halfblock                                          │se Dashboard and
+                      │ Message density       Cozy                                               │UTC.
                       │ Color theme           Midnight Dark                                      │
                       │ Download folder       /downloads/outlook                                 │
                       │ Keyboard shortcuts    View help                                          │
                       │ Graph URL             https://graph.microsoft.com/v1.0                   │
+                      │ Load external images  Off                                                │
+                      │ Mark mail read        On open                                            │
                       │ Config file           /config/outlook-cli/config.toml                    │
                       │                                                                          │
                       │ Changes are saved automatically to config.toml                           │
                       ╰──────────────────────────────────────────────────────────────────────────╯
-                        │                                          │
                         │                                          │
                         │                                          │
                         │                                          │

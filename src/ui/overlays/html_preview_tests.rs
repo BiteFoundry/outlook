@@ -111,6 +111,10 @@ fn tab_focus_space_activate_raw_toggle_and_native_browser_dispatch() {
         OverlayOutcome::Dispatch(Action::ServeHtmlPreview)
     );
 
+    assert_eq!(
+        overlay.handle(&Action::Input('y')),
+        OverlayOutcome::Dispatch(Action::CopyPreviewSource)
+    );
     assert_eq!(overlay.handle(&Action::Input('q')), OverlayOutcome::Close);
     assert_eq!(overlay.handle(&Action::CloseOverlay), OverlayOutcome::Close);
 }

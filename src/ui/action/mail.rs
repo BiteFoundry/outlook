@@ -224,7 +224,7 @@ fn try_dispatch_link_action(
                 "Inline link URLs (href): Hidden"
             });
         }
-        Action::OpenUrl(url) => match open::that(&url) {
+        Action::OpenUrl(url) => match crate::ui::open_url(&url) {
             Ok(()) => ui.info(format!("Opened URL: {url}")),
             Err(e) => ui.error(format!("Failed to open URL: {e}")),
         },
@@ -288,7 +288,7 @@ fn open_active_link(app: &AppState, ui: &mut UiState) {
         _ => None,
     };
     if let Some(link) = url {
-        match open::that(&link) {
+        match crate::ui::open_url(&link) {
             Ok(()) => ui.info(format!("Opened link: {link}")),
             Err(e) => ui.error(format!("Failed to open link: {e}")),
         }

@@ -1,4 +1,4 @@
-//! Link Extractor Overlay (`u`): extracts all URLs (HTML `<a href>`, Markdown `[label](url)`,
+//! Link Extractor Overlay (`L`): extracts all URLs (HTML `<a href>`, Markdown `[label](url)`,
 //! and bare `https://...` / `http://...` links) from the currently open email or calendar event.
 //!
 //! Controls: `j`/`k`/`↑`/`↓` navigate, `Enter` open in browser, `y` copy URL, `Esc`/`q`/`u` close.
@@ -103,7 +103,7 @@ impl LinkExtractorOverlay {
         let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
         let mut state = self.to_list_modal();
         let outcome = match action {
-            Action::CloseOverlay | Action::OpenLinkExtractor | Action::Input('u') => {
+            Action::CloseOverlay | Action::OpenLinkExtractor | Action::Input('u' | 'L') => {
                 return OverlayOutcome::Close;
             }
             Action::Quit | Action::QuitConfirm => return OverlayOutcome::NotHandled,

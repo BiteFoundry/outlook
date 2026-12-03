@@ -1642,6 +1642,107 @@ fn drag_selection_copies_offscreen_rows_and_clears_on_click_or_navigation() {
 }
 
 #[test]
+fn mail_read_modes_distinguish_preview_from_open() {
+    use crate::{config::MarkReadMode, ui::action::Action};
+    use ratatui::{backend::TestBackend, Terminal};
+
+    for mode in [
+        MarkReadMode::OnOpen,
+        MarkReadMode::Manual,
+        MarkReadMode::Immediate,
+    ] {
+        for double_click in [false, true] {
+            let (mut app, mut ui) = make_ui_test_harness();
+            assert_eq!(app.config.mark_read_mode, MarkReadMode::OnOpen);
+            app.config.mark_read_mode = mode;
+            app.mail_messages = vec![
+                sample_mail_msg("m1", "First", "2026-11-25T10:00:00Z"),
+                sample_mail_msg("m2", "Second", "2026-11-25T09:00:00Z"),
+            ];
+            ui.active_nav_tab = TAB_MAIL;
+            ui.set_focus(Focus::List);
+            let mut term = Terminal::new(TestBackend::new(140, 32)).unwrap();
+            term.draw(|f| {
+                let _ = draw(f, &mut app, &mut ui);
+            })
+            .unwrap();
+            let row = ui.hitmap.region_of(HitTarget::ListItem(0)).unwrap();
+            let click = Action::Click {
+                column: row.x + 2,
+                row: row.y,
+            };
+            action::dispatch(click.clone(), &mut app, &mut ui);
+            assert_eq!(
+                app.active_mail().unwrap().is_read,
+                mode == MarkReadMode::Immediate
+            );
+            assert_eq!(ui.focus(), Focus::List);
+            if double_click {
+                action::dispatch(click, &mut app, &mut ui);
+            } else {
+                let first = app.active_mail_id.clone();
+                action::dispatch(Action::MoveDown, &mut app, &mut ui);
+                assert_ne!(app.active_mail_id, first);
+                assert_eq!(
+                    app.active_mail().unwrap().is_read,
+                    mode == MarkReadMode::Immediate
+                );
+                action::dispatch(Action::Activate, &mut app, &mut ui);
+            }
+            assert_eq!(ui.focus(), Focus::Reader);
+            assert_eq!(
+                app.active_mail().unwrap().is_read,
+                mode != MarkReadMode::Manual
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn reader_queues_embedded_images_only_by_default() {
+    use ratatui::{backend::TestBackend, Terminal};
+    let (mut app, mut ui) = make_ui_test_harness();
+    let mut msg = sample_mail_msg("msg", "Pictures", "2026-11-25T10:00:00Z");
+    msg.body_html =
+        r#"<img src="https://cdn.example.com/photo.png"><img src="data:image/png;base64,AAAA">"#
+            .into();
+    app.set_active_mail_id(Some(msg.id.clone()));
+    app.mail_messages = vec![msg];
+    let mut term = Terminal::new(TestBackend::new(140, 32)).unwrap();
+    term.draw(|f| {
+        let _ = draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    assert_eq!(app.image_pending.len(), 1);
+    assert!(app
+        .image_pending
+        .iter()
+        .next()
+        .unwrap()
+        .contains("data:image/"));
+}
+
+#[test]
+fn open_url_reports_unsupported_schemes() {
+    use crate::ui::action::Action;
+    let (mut app, mut ui) = make_ui_test_harness();
+    for url in [
+        "file:///C:/document.txt",
+        r"\\server\share",
+        "javascript:void(0)",
+        "ms-settings:",
+    ] {
+        action::dispatch(Action::OpenUrl(url.into()), &mut app, &mut ui);
+        assert!(ui
+            .toasts
+            .current()
+            .unwrap()
+            .message
+            .contains("Unsupported URL"));
+    }
+}
+
+#[test]
 fn click_tracker_double_click_across_mail_calendar_tasks_and_file_picker() {
     use crate::models::{CalendarEvent, TodoList, TodoTask};
     use crate::ui::action::Action;

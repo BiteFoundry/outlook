@@ -4,7 +4,7 @@ use tokio::io::AsyncReadExt;
 
 use super::{
     compose::{
-        build_inline_image_attachments_json, build_outgoing_message_json, prepend_to_thread_html,
+        build_outgoing_message_json, inline_attachment_json, prepend_to_thread_html,
         recipients_to_json, splice_draft_body_preserving_quote, stage_file_attachments,
         DraftSaveChange, StagedFile,
     },
@@ -17,7 +17,7 @@ use super::{
 };
 use crate::{
     graph::{client::MailActionUnconfirmed, GraphClient},
-    models::{MailMessage, OutgoingMail},
+    models::{InlineImageUpload, MailMessage, OutgoingMail},
 };
 
 impl GraphClient {
@@ -51,7 +51,11 @@ impl GraphClient {
         let mut message = build_outgoing_message_json(mail);
 
         if !use_draft_flow {
-            let mut atts = build_inline_image_attachments_json(&mail.inline_images);
+            let mut atts: Vec<_> = mail
+                .inline_images
+                .iter()
+                .map(inline_attachment_json)
+                .collect();
             for f in staged {
                 let bytes = tokio::fs::read(f.path)
                     .await
@@ -93,12 +97,8 @@ impl GraphClient {
         };
         let draft_id_enc = urlencoding::encode(&draft_id);
 
-        for att_payload in build_inline_image_attachments_json(&mail.inline_images) {
-            self.post_json_empty(
-                &format!("/me/messages/{draft_id_enc}/attachments"),
-                &att_payload,
-            )
-            .await?;
+        for image in &mail.inline_images {
+            self.upload_draft_inline_image(&draft_id_enc, image).await?;
         }
 
         for f in staged {
@@ -214,7 +214,11 @@ impl GraphClient {
         let inline_small = !any_over_limit && combined_size <= MAIL_SMALL_ATTACHMENT_LIMIT;
 
         if existing_id.is_none() && inline_small {
-            let mut atts = build_inline_image_attachments_json(&mail.inline_images);
+            let mut atts: Vec<_> = mail
+                .inline_images
+                .iter()
+                .map(inline_attachment_json)
+                .collect();
             for f in staged {
                 let bytes = tokio::fs::read(f.path)
                     .await
@@ -267,16 +271,8 @@ impl GraphClient {
             created.id
         };
         let draft_id_enc = urlencoding::encode(&draft_id);
-        for (img, att_payload) in mail
-            .inline_images
-            .iter()
-            .zip(build_inline_image_attachments_json(&mail.inline_images))
-        {
-            self.post_json_empty(
-                &format!("/me/messages/{draft_id_enc}/attachments"),
-                &att_payload,
-            )
-            .await?;
+        for img in &mail.inline_images {
+            self.upload_draft_inline_image(&draft_id_enc, img).await?;
             progress(DraftSaveChange::Image(img.content_id.clone()));
         }
         for f in staged {
@@ -342,6 +338,29 @@ impl GraphClient {
         Ok(quote_preserved)
     }
 
+    async fn upload_draft_inline_image(
+        &self,
+        draft_id_enc: &str,
+        img: &InlineImageUpload,
+    ) -> Result<()> {
+        let size = img.bytes.len() as u64;
+        if size <= MAIL_SMALL_ATTACHMENT_LIMIT {
+            return self
+                .post_json_empty(
+                    &format!("/me/messages/{draft_id_enc}/attachments"),
+                    &inline_attachment_json(img),
+                )
+                .await;
+        }
+        let item = serde_json::json!({
+            "attachmentType": "file", "name": img.file_name, "size": size,
+            "isInline": true, "contentType": img.content_type,
+            "contentId": img.content_id.trim().trim_start_matches('<').trim_end_matches('>'),
+        });
+        self.upload_draft_attachment_session(draft_id_enc, item, size, img.bytes.as_slice())
+            .await
+    }
+
     async fn upload_draft_file_attachment(
         &self,
         draft_id_enc: &str,
@@ -363,46 +382,44 @@ impl GraphClient {
             )
             .await
         } else {
-            let session_req = serde_json::json!({
-                "AttachmentItem": {
-                    "attachmentType": "file",
-                    "name": f.name,
-                    "size": f.size,
-                }
+            let item = serde_json::json!({
+                "attachmentType": "file", "name": f.name, "size": f.size,
             });
-            let session: MailUploadSessionResponse = self
-                .post_json(
-                    &format!("/me/messages/{draft_id_enc}/attachments/createUploadSession"),
-                    &session_req,
-                )
-                .await?;
-
-            let mut file = tokio::fs::File::open(f.path).await.with_context(|| {
+            let file = tokio::fs::File::open(f.path).await.with_context(|| {
                 format!("Failed to open large attachment: {}", f.path.display())
             })?;
-            let mut offset: u64 = 0;
-
-            while offset < f.size {
-                let mut buf = vec![0u8; MAIL_UPLOAD_CHUNK_SIZE];
-                let mut filled = 0usize;
-                while filled < MAIL_UPLOAD_CHUNK_SIZE {
-                    let n = file.read(&mut buf[filled..]).await?;
-                    if n == 0 {
-                        break;
-                    }
-                    filled += n;
-                }
-                if filled == 0 {
-                    bail!("Unexpected EOF while uploading mail attachment.");
-                }
-                buf.truncate(filled);
-                let end_inclusive = offset + (filled as u64) - 1;
-                self.put_upload_chunk(&session.upload_url, &buf, offset, end_inclusive, f.size)
-                    .await?;
-                offset += filled as u64;
-            }
-            Ok(())
+            self.upload_draft_attachment_session(draft_id_enc, item, f.size, file)
+                .await
         }
+    }
+
+    async fn upload_draft_attachment_session(
+        &self,
+        draft_id_enc: &str,
+        item: serde_json::Value,
+        size: u64,
+        mut reader: impl tokio::io::AsyncRead + Unpin,
+    ) -> Result<()> {
+        let session: MailUploadSessionResponse = self
+            .post_json(
+                &format!("/me/messages/{draft_id_enc}/attachments/createUploadSession"),
+                &serde_json::json!({ "AttachmentItem": item }),
+            )
+            .await?;
+        let mut buf = vec![0; MAIL_UPLOAD_CHUNK_SIZE];
+        let mut offset = 0;
+        while offset < size {
+            let len = (size - offset).min(buf.len() as u64) as usize;
+            reader
+                .read_exact(&mut buf[..len])
+                .await
+                .context("Failed to read mail attachment chunk")?;
+            let next = offset + len as u64;
+            self.put_upload_chunk(&session.upload_url, &buf[..len], offset, next - 1, size)
+                .await?;
+            offset = next;
+        }
+        Ok(())
     }
 
     pub async fn reply_mail(

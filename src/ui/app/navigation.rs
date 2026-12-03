@@ -297,6 +297,9 @@ impl AppState {
             }
             self.set_active_mail_id(Some(msg_id));
             self.sync_displayed_mail_details(ui.group_threads, true);
+            if self.config.mark_read_mode == crate::config::MarkReadMode::Immediate {
+                self.mark_active_mail_read();
+            }
             self.queue_adjacent_mail_prefetch(&rows, clamped);
             self.push_focus_to_sync();
         }

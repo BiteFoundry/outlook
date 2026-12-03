@@ -24,6 +24,7 @@ pub enum ScrollbarId {
     CalendarDetail,
     TodoList,
     TodoDetail,
+    HtmlPreview,
     ImagePreview,
 }
 

@@ -202,11 +202,8 @@ impl Keymap {
             self.bind(Some(focus), Delete, M::NONE, Action::DeleteItem);
             self.bind(Some(focus), Char('#'), M::NONE, Action::DeleteItem);
             self.bind(Some(focus), Char('#'), M::SHIFT, Action::DeleteItem);
-            if focus == Focus::List {
-                self.bind(Some(focus), Char('u'), M::NONE, Action::MailToggleRead);
-            } else {
-                self.bind(Some(focus), Char('u'), M::NONE, Action::OpenLinkExtractor);
-            }
+            self.bind(Some(focus), Char('u'), M::NONE, Action::MailToggleRead);
+            self.bind(Some(focus), Char('L'), M::SHIFT, Action::OpenLinkExtractor);
             self.bind(Some(focus), Char('h'), M::NONE, Action::ToggleShowLinkUrls);
             self.bind(Some(focus), Char('H'), M::SHIFT, Action::OpenHtmlPreview);
             self.bind(Some(focus), Char('s'), M::NONE, Action::MailToggleFlag);
@@ -402,7 +399,7 @@ impl Keymap {
             return Some(Action::OpenNewTodoList);
         }
         if is_actionable_key(key)
-            && focus == Focus::List
+            && matches!(focus, Focus::List | Focus::Reader)
             && active_nav_tab != 0
             && key.code == KeyCode::Char('u')
             && !key
@@ -610,8 +607,14 @@ mod tests {
         );
         assert_eq!(
             map.resolve(Focus::Reader, key(KeyCode::Char('u'), KeyModifiers::NONE)),
-            Some(Action::OpenLinkExtractor)
+            Some(Action::MailToggleRead)
         );
+        for focus in [Focus::List, Focus::Reader] {
+            assert_eq!(
+                map.resolve(focus, key(KeyCode::Char('L'), KeyModifiers::SHIFT)),
+                Some(Action::OpenLinkExtractor)
+            );
+        }
         assert_eq!(
             map.resolve_for_tab(Focus::List, 1, key(KeyCode::Char('u'), KeyModifiers::NONE)),
             Some(Action::OpenLinkExtractor)

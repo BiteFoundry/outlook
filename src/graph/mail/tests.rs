@@ -380,6 +380,7 @@ async fn test_send_mail_inline_cid_draft_save_and_actions() {
         draft_created: Arc<Mutex<bool>>,
         draft_patched: Arc<Mutex<bool>>,
         small_att_uploaded: Arc<Mutex<bool>>,
+        session_items: Arc<Mutex<Vec<serde_json::Value>>>,
         chunk_ranges: Arc<Mutex<Vec<(String, bool)>>>,
         draft_sent: Arc<Mutex<bool>>,
         actions: Arc<Mutex<Vec<String>>>,
@@ -433,6 +434,7 @@ async fn test_send_mail_inline_cid_draft_save_and_actions() {
             "/v1.0/me/messages/draft-1/attachments/createUploadSession",
             post(|State(st): State<Recorded>, Json(body): Json<serde_json::Value>| async move {
                 assert_eq!(body["AttachmentItem"]["attachmentType"], "file");
+                st.session_items.lock().unwrap().push(body["AttachmentItem"].clone());
                 let base = st.base_url.lock().unwrap().clone();
                 Json(serde_json::json!({
                     "uploadUrl": format!("{base}/upload/session-1")
@@ -587,6 +589,35 @@ async fn test_send_mail_inline_cid_draft_save_and_actions() {
         ranges[1],
         ("bytes 3276800-3599999/3600000".to_string(), false)
     );
+
+    let large_inline = OutgoingMail {
+        draft_id: Some("draft-1".into()),
+        inline_images: vec![InlineImageUpload {
+            temp_id: "inline-1".into(),
+            content_id: "<inline@example>".into(),
+            file_name: "photo.png".into(),
+            content_type: "image/png".into(),
+            bytes: big_bytes,
+        }],
+        ..Default::default()
+    };
+    client.send_mail(&large_inline).await.unwrap();
+    client
+        .save_draft_with_progress(&large_inline, Some(&[]), None, false, |_| {})
+        .await
+        .unwrap();
+    {
+        let items = rec_check.session_items.lock().unwrap();
+        assert_eq!(items.len(), 3);
+        for item in &items[1..] {
+            assert_eq!(item["isInline"], true);
+            assert_eq!(item["contentId"], "inline@example");
+            assert_eq!(item["size"], 3_600_000);
+        }
+        let uploads = rec_check.chunk_ranges.lock().unwrap();
+        assert_eq!(uploads[2..4], ranges);
+        assert_eq!(uploads[4..], ranges);
+    }
 
     // 3. save_draft creates and patches
     let d_new = client

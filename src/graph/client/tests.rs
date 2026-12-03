@@ -378,6 +378,13 @@ async fn test_gateway_errors_never_replay_non_idempotent_posts() {
                 };
                 let status = if uri.path().ends_with("/sendMail") {
                     StatusCode::GATEWAY_TIMEOUT
+                } else if n == 1
+                    && matches!(
+                        uri.path(),
+                        "/v1.0/me/events" | "/v1.0/$batch" | "/v1.0/me/messages"
+                    )
+                {
+                    StatusCode::SERVICE_UNAVAILABLE
                 } else if n == 1 {
                     StatusCode::BAD_GATEWAY
                 } else {
@@ -416,6 +423,11 @@ async fn test_gateway_errors_never_replay_non_idempotent_posts() {
     };
     assert!(client.create_calendar_event(&event).await.is_err());
     assert_eq!(hit_count("POST /v1.0/me/events"), 1);
+    assert!(client
+        .post_json_empty("/me/messages", &serde_json::json!({}))
+        .await
+        .is_err());
+    assert_eq!(hit_count("POST /v1.0/me/messages"), 1);
 
     let sub = BatchSubRequest {
         id: "1".into(),
@@ -426,6 +438,11 @@ async fn test_gateway_errors_never_replay_non_idempotent_posts() {
     };
     client.batch(&[sub]).await.unwrap();
     assert_eq!(hit_count("POST /v1.0/$batch"), 2);
+    hits.lock().unwrap().remove("POST /v1.0/$batch");
+    let write =
+        serde_json::json!({ "requests": [{ "id": "1", "method": "POST", "url": "/me/messages" }] });
+    assert!(client.post_json_empty("/$batch", &write).await.is_err());
+    assert_eq!(hit_count("POST /v1.0/$batch"), 1);
 
     client
         .patch_json("/me/messages/m1", &serde_json::json!({ "isRead": true }))

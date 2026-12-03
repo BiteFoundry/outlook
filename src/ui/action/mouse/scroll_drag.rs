@@ -360,6 +360,11 @@ fn apply_scrollbar_offset(
                 .saturating_sub(usize::from(ui.todo_detail_scroll.area.height));
             ui.todo_detail_scroll.offset = new_offset.min(max_off);
         }
+        ScrollbarId::HtmlPreview => {
+            if let Some(Overlay::HtmlPreview(preview)) = ui.overlays.last_mut() {
+                preview.set_scroll_y(u16::try_from(new_offset).unwrap_or(u16::MAX));
+            }
+        }
         ScrollbarId::ImagePreview => {
             if let Some(Overlay::ImagePreview(ref mut preview)) = ui.overlays.last_mut() {
                 preview.scroll_y = new_offset.min(usize::from(u16::MAX)) as u16;
