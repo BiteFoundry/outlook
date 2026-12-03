@@ -19,3 +19,8 @@ pub mod todo_view;
 
 pub use self::chrome::truncate_width;
 pub use self::render::{compute_layout, draw, layout_mode, LayoutMode, LayoutPlan};
+
+pub(crate) fn open_url(url: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(bitefoundry_runtime::is_openable_url(url), "Unsupported URL");
+    Ok(open::that(url.trim())?)
+}

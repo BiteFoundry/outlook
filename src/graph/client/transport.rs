@@ -215,8 +215,16 @@ impl GraphClient {
             anyhow::bail!("Refusing to send Graph credentials to an unexpected host: {host}");
         }
         let mail_action = matches!(&body, RequestBody::MailAction(_));
-        // 502/504 may arrive after Graph already applied a POST; only GET-only $batch is safe to replay.
-        let replay_safe = method != Method::POST || url.ends_with("/$batch");
+        // A gateway error can arrive after Graph has applied a write.
+        let replay_safe = method != Method::POST
+            || match &body {
+                RequestBody::Json(batch) if url.ends_with("/$batch") => {
+                    batch["requests"].as_array().is_some_and(|requests| {
+                        requests.iter().all(|request| request["method"] == "GET")
+                    })
+                }
+                _ => false,
+            };
         let mut unauthorized_retried = false;
         let mut throttle_attempt = 0usize;
         let mut transport_retried = false;
@@ -288,12 +296,13 @@ impl GraphClient {
 
             if (status == StatusCode::TOO_MANY_REQUESTS
                 || (!mail_action
-                    && (status == StatusCode::SERVICE_UNAVAILABLE
-                        || (replay_safe
-                            && matches!(
-                                status,
-                                StatusCode::BAD_GATEWAY | StatusCode::GATEWAY_TIMEOUT
-                            )))))
+                    && replay_safe
+                    && matches!(
+                        status,
+                        StatusCode::SERVICE_UNAVAILABLE
+                            | StatusCode::BAD_GATEWAY
+                            | StatusCode::GATEWAY_TIMEOUT
+                    )))
                 && throttle_attempt < MAX_THROTTLE_RETRIES
             {
                 let delay_secs = parse_retry_after_secs(resp.headers(), throttle_attempt);

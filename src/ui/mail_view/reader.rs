@@ -298,7 +298,15 @@ fn draw_reader_toolbar(
         ("[R All]", "[R]", ButtonId::MailReplyAll),
         ("[f Fwd]", "[f]", ButtonId::MailForward),
         ("[e Archive]", "[e]", ButtonId::MailArchive),
-        ("[u Read]", "[u]", ButtonId::MailToggleRead),
+        (
+            if mail_opt.is_some_and(|mail| mail.is_read) {
+                "[u Unread]"
+            } else {
+                "[u Read]"
+            },
+            "[u]",
+            ButtonId::MailToggleRead,
+        ),
         ("[s Flag]", "[s]", ButtonId::MailToggleFlag),
         ("[m Move]", "[m]", ButtonId::MailMove),
         ("[Del]", "[Del]", ButtonId::MailDelete),

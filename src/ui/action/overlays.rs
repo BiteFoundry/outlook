@@ -154,6 +154,19 @@ pub(super) fn try_dispatch(
                 "Inline image previews: Off"
             });
         }
+        Action::ToggleExternalImages => {
+            app.config.load_external_images = !app.config.load_external_images;
+            app.clear_rendered_image_cache();
+            if let Err(err) = app.config.save() {
+                ui.error(format!("Could not save image preference: {err}"));
+            }
+        }
+        Action::CycleMarkReadMode => {
+            app.config.mark_read_mode = app.config.mark_read_mode.next_mode();
+            if let Err(err) = app.config.save() {
+                ui.error(format!("Could not save read preference: {err}"));
+            }
+        }
         Action::OpenImagePreview => {
             if let Some(msg) = app.active_mail() {
                 if let Some(overlay) = ImagePreviewOverlay::from_mail_message(msg, None) {
@@ -248,6 +261,12 @@ pub(super) fn try_dispatch(
             attach_index,
         } => {
             app.open_mail_html_attachment(ui, msg_id, attach_index);
+        }
+        Action::CopyPreviewSource => {
+            if let Some(Overlay::HtmlPreview(preview)) = ui.overlays.last() {
+                let source = preview.raw_html().to_owned();
+                super::mail::copy_text_to_clipboard(&source, "preview source", ui);
+            }
         }
         Action::ServeHtmlPreview => {
             if let Some(Overlay::HtmlPreview(preview)) = ui.overlays.last() {

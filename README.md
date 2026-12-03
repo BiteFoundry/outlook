@@ -28,8 +28,8 @@
 
 | Pillar | What You Get |
 | --- | --- |
-| **Minimal-Chrome TUI** | 3-tier responsive `ratatui` workspace across **Mail** (`1`), **Calendar** (`2`), and **Microsoft To Do** (`3`) with HTML-rendered email preview, single-key **Pane Zoom (`z`)**, list-focus **Preview Scroll (`J`/`K`/`Ctrl+D`/`Ctrl+U`)**, docked **`which-key` leader popups** (`g` Go, `y` Yank), `Shift+Y` destructive confirmation, inline `href` toggle (`h`), Link Extractor (`u`), quoted-reply folding (`q`), interactive HTML preview (`H`), structured Compose modal (`c`), `zoxide` File Picker (`Ctrl+F`), `Ctrl+K` Omni-Switcher, and a **Live-Preview Theme Picker (`Ctrl+T` / `T`)** across **14 built-in themes** (including Terminal Inherit `default`) plus drop-in custom `.toml` themes. |
-| **High-Res Terminal Images** | Native inline rendering for attached and `cid:`/`https://` email images across **Kitty**, **iTerm2 (`OSC 1337`)**, **Sixel (`DCS q`)**, and **24-bit Half-Blocks (`▀`)** fallback with live zoom (`+`/`-`/`0`) and protocol cycling (`p`). |
+| **Minimal-Chrome TUI** | 3-tier responsive `ratatui` workspace across **Mail** (`1`), **Calendar** (`2`), and **Microsoft To Do** (`3`) with HTML-rendered email preview, single-key **Pane Zoom (`z`)**, list-focus **Preview Scroll (`J`/`K`/`Ctrl+D`/`Ctrl+U`)**, docked **`which-key` leader popups** (`g` Go, `y` Yank), `Shift+Y` destructive confirmation, inline `href` toggle (`h`), Link Extractor (`L`), quoted-reply folding (`q`), interactive HTML preview (`H`), structured Compose modal (`c`), `zoxide` File Picker (`Ctrl+F`), `Ctrl+K` Omni-Switcher, and a **Live-Preview Theme Picker (`Ctrl+T` / `T`)** across **14 built-in themes** (including Terminal Inherit `default`) plus drop-in custom `.toml` themes. |
+| **High-Res Terminal Images** | Embedded email images render inline across **Kitty**, **iTerm2 (`OSC 1337`)**, **Sixel (`DCS q`)**, and **24-bit Half-Blocks (`▀`)** fallback with live zoom (`+`/`-`/`0`) and protocol cycling (`p`). Enable **Load external images** in Settings to fetch public HTTP(S) images. |
 | **Local SQLite FTS5 + IPC Daemon** | Bundled SQLite WAL + FTS5 cache (`cache.db`) with incremental delta sync, `$batch` neighbor hydration, optimistic triage (`archive`, `flag`, `mark-read`, `complete`), offline search, and cached CLI reads via `outlook daemon`. |
 | **4-in-1 Agent Interface** | One static binary (Windows, macOS, Linux **GLIBC 2.28 / AlmaLinux 8+**) delivers **TUI**, scriptable **CLI (`--json`, `-p`/`--print`, `--pager`)**, **Axum HTTP REST API (`outlook serve`, `127.0.0.1:3939`)**, and **stdio MCP server (`outlook mcp`, 24 tools)**. |
 
@@ -92,9 +92,10 @@ Press `?` for keyboard help, or press `g` (Go) or `y` (Yank) to see the availabl
 | `y m` / `y y` / `y l` / `y i` / `y s` | `which-key` Yank | Copy message body / quick body / web or meeting link / item ID / subject |
 | `z` | Global | **Toggle Pane Zoom** (`Esc` also unzooms) |
 | `c` / `C` / `r` / `R` / `f` | Mail | **Compose** / separate draft / **Reply** / **Reply-All** / **Forward** (`Ctrl+F` attach, `Ctrl+S` save draft) |
-| `e` / `s` / `u` / `m` / `Del / #` | Mail | **Archive** / **Flag** / **Toggle Read** (List) / **Move** / **Delete** (`Shift+Y` for permanent delete) |
+| `Enter` / double-click | Mail List | Open the selected message in Reader and mark it read. Single-click and arrow navigation preview it. **Mark mail read** in Settings also offers manual and immediate modes. |
+| `e` / `s` / `u` / `m` / `Del / #` | Mail | **Archive** / **Flag** / **Toggle Read** (List and Reader) / **Move** / **Delete** (`Shift+Y` for permanent delete) |
 | `t` / `E` / `F` / `U` | Mail | Toggle **Thread grouping** / expand older thread messages / **Focused** / **Unread** |
-| `h` / `u` / `q` / `o` / `H` | Mail Reader | Toggle inline `href` URLs / **Link Extractor** / fold quoted reply history / open active link / interactive HTML preview |
+| `h` / `L` / `q` / `o` / `H` | Mail Reader | Toggle inline `href` URLs / **Link Extractor** / fold quoted reply history / open active link / interactive HTML preview |
 | `v / Alt+v` / `d` / `A` | Mail Reader | High-res **Image Preview** / download latest attachment / attachment picker |
 | `n` / `a` / `M` / `x` | Calendar | **New Event** / RSVP **Accept** (`a`), **Tentative** (`M`), **Decline** (`x`) |
 | `Space` / `n` / `N` | Tasks | Toggle completion / create a task (List or Reader) or list (Nav) / create a list |

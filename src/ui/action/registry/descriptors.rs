@@ -324,7 +324,7 @@ pub const OUTLOOK_ACTION_DESCRIPTORS: &[ActionDescriptor<OutlookActionId, Outloo
         &["u"],
         "Toggle Read / Unread",
         GROUP_MAIL,
-        &[OutlookActionScope::List],
+        CONTENT_SCOPES,
         45
     ),
     desc!(
@@ -417,10 +417,10 @@ pub const OUTLOOK_ACTION_DESCRIPTORS: &[ActionDescriptor<OutlookActionId, Outloo
     ),
     desc!(
         OpenLinkExtractor,
-        &["u"],
+        &["L"],
         "Extract Links from Item",
         GROUP_MAIL,
-        READER_ONLY,
+        CONTENT_SCOPES,
         57
     ),
     desc!(

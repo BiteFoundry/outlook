@@ -210,27 +210,15 @@ pub(crate) fn rewrite_inline_image_cids(
     html
 }
 
-pub(super) fn build_inline_image_attachments_json(
-    inline_images: &[InlineImageUpload],
-) -> Vec<serde_json::Value> {
-    inline_images
-        .iter()
-        .map(|img| {
-            let cid = img
-                .content_id
-                .trim()
-                .trim_start_matches('<')
-                .trim_end_matches('>');
-            serde_json::json!({
-                "@odata.type": "#microsoft.graph.fileAttachment",
-                "name": img.file_name,
-                "contentType": img.content_type,
-                "isInline": true,
-                "contentId": cid,
-                "contentBytes": BASE64_STANDARD.encode(&img.bytes),
-            })
-        })
-        .collect()
+pub(super) fn inline_attachment_json(img: &InlineImageUpload) -> serde_json::Value {
+    serde_json::json!({
+        "@odata.type": "#microsoft.graph.fileAttachment",
+        "name": img.file_name,
+        "contentType": img.content_type,
+        "isInline": true,
+        "contentId": img.content_id.trim().trim_start_matches('<').trim_end_matches('>'),
+        "contentBytes": BASE64_STANDARD.encode(&img.bytes),
+    })
 }
 
 pub(super) fn recipients_to_json(addresses: &[String]) -> Vec<serde_json::Value> {

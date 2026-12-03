@@ -361,10 +361,11 @@ fn handle_list_item_click(
     ui.set_focus(Focus::List);
     match ui.active_nav_tab {
         TAB_MAIL => {
-            app.select_mail_row(ui, idx);
             if double_click {
+                // The first click selected this message, even if marking it read hid its row.
                 return dispatch(Action::Activate, app, ui);
             }
+            app.select_mail_row(ui, idx);
         }
         TAB_CALENDAR => {
             let vis = app.visible_calendar_events(ui);

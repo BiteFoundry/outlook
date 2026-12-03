@@ -217,6 +217,8 @@ pub enum Action {
 
     // Inline images, HTML preview & updater
     ToggleInlineImages,
+    ToggleExternalImages,
+    CycleMarkReadMode,
     OpenImagePreview,
     OpenMailImagePreview {
         msg_id: String,
@@ -231,6 +233,7 @@ pub enum Action {
         attach_index: usize,
     },
     ServeHtmlPreview,
+    CopyPreviewSource,
     CheckForUpdates,
     ApplySelfUpdate,
 }

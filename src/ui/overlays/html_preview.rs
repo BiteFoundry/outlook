@@ -19,7 +19,7 @@ use ratatui::{layout::Rect, Frame};
 use crate::ui::{
     action::Action,
     app::{PendingPixelGraphic, UiState},
-    hitmap::{ButtonId, HitMap, HitTarget},
+    hitmap::{ButtonId, HitMap, HitTarget, ScrollbarId},
     overlays::OverlayOutcome,
     theme::Theme,
 };
@@ -134,8 +134,8 @@ impl HtmlPreviewOverlay {
             HtmlPreviewOutcome::OpenInBrowser => OverlayOutcome::Dispatch(Action::ServeHtmlPreview),
             HtmlPreviewOutcome::OpenUrl(url) => OverlayOutcome::Dispatch(Action::OpenUrl(url)),
             HtmlPreviewOutcome::Toast(msg) => OverlayOutcome::Dispatch(Action::ShowToast(msg)),
+            HtmlPreviewOutcome::CopyRaw => OverlayOutcome::Dispatch(Action::CopyPreviewSource),
             HtmlPreviewOutcome::Continue
-            | HtmlPreviewOutcome::CopyRaw
             | HtmlPreviewOutcome::ToggleMode
             | HtmlPreviewOutcome::ScrollChanged
             | HtmlPreviewOutcome::RequestReRender => OverlayOutcome::Handled,
@@ -147,6 +147,7 @@ impl HtmlPreviewOverlay {
             action,
             Action::Quit
                 | Action::QuitConfirm
+                | Action::CopyPreviewSource
                 | Action::ServeHtmlPreview
                 | Action::OpenUrl(_)
                 | Action::ShowToast(_)
@@ -255,6 +256,15 @@ impl HtmlPreviewOverlay {
             hitmap.add(layout.modal, HitTarget::OverlayBody);
             if layout.viewport.width > 0 && layout.viewport.height > 0 {
                 hitmap.add(layout.viewport, HitTarget::HtmlPreviewBody);
+            }
+            if let Some(geom) = layout.scrollbar_geom {
+                hitmap.add(
+                    layout.scrollbar,
+                    HitTarget::Scrollbar {
+                        id: ScrollbarId::HtmlPreview,
+                        geom,
+                    },
+                );
             }
             for (rect, btn) in [
                 (layout.mode_button, ButtonId::HtmlToggleRaw),

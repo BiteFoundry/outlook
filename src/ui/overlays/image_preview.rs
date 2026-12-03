@@ -87,7 +87,7 @@ impl ImagePreviewOverlay {
             return None;
         }
         let title = items[start].display_name();
-        let state = ImagePreviewState::new(title, start, items.len());
+        let state = ImagePreviewState::new(title, start, items.len()).with_open_hint(false);
         Some(Self {
             items,
             index: start,

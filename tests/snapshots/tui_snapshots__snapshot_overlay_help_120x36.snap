@@ -28,7 +28,7 @@ expression: rendered
           │  y y            Copy message body (quick)         A              View Attachments                │
           │  y l            Copy web / meeting link           v / Alt+v      Preview Image Attachment        │
           │  y i            Copy message / item ID            H              Open Interactive HTML Preview   │
-          │  y s            Copy subject / title              u              Extract Links from Item         │
+          │  y s            Copy subject / title              L              Extract Links from Item         │
           │  J              Scroll preview down 3 lines       h              Toggle Inline Link URLs (href)  │
           │  K              Scroll preview up 3 lines         o              Open Active Meeting / Web Link  │
           │  Ctrl+D         Scroll preview half-page down     Ctrl+F         Attach File (File Picker)       │

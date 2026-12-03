@@ -43,6 +43,33 @@ pub const DEFAULT_TENANT_ID: &str = "common";
 pub const DEFAULT_GITHUB_REPO: &str = "BiteFoundry/outlook";
 pub const DEFAULT_SERVE_PORT: u16 = 3939;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MarkReadMode {
+    #[default]
+    OnOpen,
+    Manual,
+    Immediate,
+}
+
+impl MarkReadMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::OnOpen => "On open",
+            Self::Manual => "Manual",
+            Self::Immediate => "Immediately on selection",
+        }
+    }
+
+    pub fn next_mode(self) -> Self {
+        match self {
+            Self::OnOpen => Self::Manual,
+            Self::Manual => Self::Immediate,
+            Self::Immediate => Self::OnOpen,
+        }
+    }
+}
+
 /// Message/mail list density mode in TUI (`Cozy` default vs `Compact`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -162,6 +189,8 @@ pub struct AppConfig {
     pub focused_only: bool,
     /// Render inline image thumbnails directly inside terminal Mail views.
     pub inline_images: bool,
+    pub load_external_images: bool,
+    pub mark_read_mode: MarkReadMode,
     /// Preferred terminal image rendering protocol (`auto`, `kitty`, `iterm2`, `sixel`, `halfblock`).
     pub image_protocol: ImageProtocolPreference,
     /// Custom download directory. Empty defaults to `Downloads/outlook`.
@@ -224,6 +253,8 @@ impl Default for AppConfig {
             group_threads: true,
             focused_only: false,
             inline_images: true,
+            load_external_images: false,
+            mark_read_mode: MarkReadMode::default(),
             image_protocol: first_non_empty_env(&[
                 "OUTLOOK_IMAGE_PROTOCOL",
                 "TEAMS_IMAGE_PROTOCOL",

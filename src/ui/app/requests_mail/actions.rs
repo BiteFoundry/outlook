@@ -13,6 +13,20 @@ impl AppState {
             return;
         };
         let prev_sel = ui.mail_list_scroll.selected_idx.unwrap_or(0);
+        self.set_active_mail_read(id, new_read);
+        if !self.active_mail_is_visible(ui) {
+            self.reselect_after_removal(ui, prev_sel);
+        }
+    }
+
+    pub(crate) fn mark_active_mail_read(&mut self) {
+        if let Some(mail) = self.active_mail().filter(|m| !m.is_read) {
+            // Keep the opened message in the reader even when a read filter hides its row.
+            self.set_active_mail_read(mail.id.clone(), true);
+        }
+    }
+
+    fn set_active_mail_read(&mut self, id: String, new_read: bool) {
         if let Some(m) = self.mail_messages.iter_mut().find(|m| m.id == id) {
             m.is_read = new_read;
         }
@@ -27,9 +41,6 @@ impl AppState {
         self.bump_mail_gen();
         let _ = self.storage.set_mail_read_local(&id, new_read);
         self.refresh_mail_folders_from_storage();
-        if !self.active_mail_is_visible(ui) {
-            self.reselect_after_removal(ui, prev_sel);
-        }
 
         if tokio::runtime::Handle::try_current().is_err() {
             return;

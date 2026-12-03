@@ -14,6 +14,7 @@ use super::super::overlays::html_preview::HtmlPreviewOverlay;
 use super::super::overlays::image_preview::PreviewTarget;
 use super::super::overlays::{Overlay, OverlayKind};
 use super::super::toast::ToastKind;
+use super::external_images::{fetch_external_image, is_external_image};
 use super::state::{MAX_RAW_IMAGE_CACHE_BYTES, MAX_RAW_IMAGE_CACHE_ENTRIES};
 use super::{AppState, UiMsg, UiState};
 
@@ -189,6 +190,7 @@ impl AppState {
         let graph = self.graph.clone();
         let tx = self.ui_tx.clone();
         let att_id = att.id.clone();
+        let load_external = self.config.load_external_images;
 
         tokio::spawn(async move {
             let from_preview = caps.is_some();
@@ -219,37 +221,20 @@ impl AppState {
                             }
                             Err(e) => Err(anyhow::anyhow!("Invalid base64 image: {e}")),
                         }
-                    } else if att.id.trim().len() >= 11
-                        && att.id.trim()[..11].eq_ignore_ascii_case("data:image/")
+                    } else if att
+                        .id
+                        .trim()
+                        .get(..11)
+                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("data:image/"))
                     {
                         match img_preview::decode_data_image_uri(att.id.trim()) {
                             Ok((bytes, mime)) => Ok((Arc::from(bytes), Some(mime), true)),
                             Err(e) => Err(e),
                         }
-                    } else if att.id.starts_with("https://") || att.id.starts_with("http://") {
-                        match graph.http().get(&att.id).send().await {
-                            Ok(resp) if resp.status().is_success() => {
-                                let resp_ct = resp
-                                    .headers()
-                                    .get(reqwest::header::CONTENT_TYPE)
-                                    .and_then(|v| v.to_str().ok())
-                                    .unwrap_or("")
-                                    .split(';')
-                                    .next()
-                                    .unwrap_or("")
-                                    .trim()
-                                    .to_ascii_lowercase();
-                                match resp.bytes().await {
-                                    Ok(b) => {
-                                        let mime = (!resp_ct.is_empty()).then_some(resp_ct);
-                                        Ok((Arc::from(b.to_vec()), mime, true))
-                                    }
-                                    Err(e) => Err(anyhow::anyhow!(e)),
-                                }
-                            }
-                            Ok(resp) => Err(anyhow::anyhow!("HTTP {}", resp.status())),
-                            Err(e) => Err(anyhow::anyhow!(e)),
-                        }
+                    } else if is_external_image(&att.id) {
+                        fetch_external_image(&att.id, load_external)
+                            .await
+                            .map(|(mime, bytes)| (Arc::from(bytes), mime, true))
                     } else {
                         match graph.fetch_mail_attachment_bytes(&msg_id, &att.id).await {
                             Ok((_, ct, bytes)) => {
@@ -343,6 +328,9 @@ impl AppState {
         cell_px: (u16, u16),
         bg_rgb: (u8, u8, u8),
     ) {
+        if !self.config.load_external_images && is_external_image(&att.id) {
+            return;
+        }
         let key = Self::image_cache_key(&msg_id, &att.id, cols, rows, cell_px, bg_rgb);
         self.spawn_mail_image_decode(
             key,
@@ -475,29 +463,19 @@ impl AppState {
         let graph = self.graph.clone();
         let tx = self.ui_tx.clone();
         let att_content_type = att.content_type.clone();
+        let load_external = self.config.load_external_images;
         tokio::spawn(async move {
-            let res: anyhow::Result<(Option<String>, Vec<u8>)> = if att.id.starts_with("https://")
-                || att.id.starts_with("http://")
-            {
-                match graph.http().get(&att.id).send().await {
-                    Ok(resp) if resp.status().is_success() => {
-                        let mime = resp
-                            .headers()
-                            .get(reqwest::header::CONTENT_TYPE)
-                            .and_then(|v| v.to_str().ok())
-                            .map(str::to_string)
-                            .or_else(|| {
-                                (!att_content_type.trim().is_empty())
-                                    .then(|| att_content_type.clone())
-                            });
-                        resp.bytes()
-                            .await
-                            .map(|b| (mime, b.to_vec()))
-                            .map_err(Into::into)
-                    }
-                    Ok(resp) => Err(anyhow::anyhow!("HTTP {}", resp.status())),
-                    Err(err) => Err(err.into()),
-                }
+            let res: anyhow::Result<(Option<String>, Vec<u8>)> = if is_external_image(&att.id) {
+                fetch_external_image(&att.id, load_external)
+                    .await
+                    .map(|(mime, bytes)| {
+                        (
+                            mime.or_else(|| {
+                                (!att_content_type.trim().is_empty()).then_some(att_content_type)
+                            }),
+                            bytes,
+                        )
+                    })
             } else {
                 graph
                     .fetch_mail_attachment_bytes(&msg_id, &att.id)
@@ -557,7 +535,7 @@ impl AppState {
         let tx = self.ui_tx.clone();
         tokio::spawn(async move {
             match server.serve_html(&title, &html).await {
-                Ok(url) => match open::that(&url) {
+                Ok(url) => match crate::ui::open_url(&url) {
                     Ok(()) => {
                         let _ = tx.send(UiMsg::TaskDone {
                             label: task_label,
