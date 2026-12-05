@@ -16,6 +16,25 @@ fn test_ctx() -> (AppConfig, GraphClient, Storage) {
 }
 
 #[tokio::test]
+async fn tools_list_answers_without_opening_the_runtime() {
+    let options = server_config(false, DEFAULT_MAX_OUTPUT_CHARS);
+    let handler = lazy_handler(AppConfig::default(), options.read_only);
+    let resp = handle_json_line(
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#,
+        &options,
+        &handler,
+    )
+    .await
+    .unwrap();
+    let resp: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(
+        resp["result"]["tools"].as_array().unwrap().len(),
+        tool_defs().len()
+    );
+    assert!(!handler.is_initialized());
+}
+
+#[tokio::test]
 async fn handshake_and_notifications_and_ping() {
     let (cfg, graph, storage) = test_ctx();
 

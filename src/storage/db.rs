@@ -24,7 +24,9 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
                     "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='mail_fts')
                      AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='mail_messages')
                      AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_mail_messages_folder_received')
-                     AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_calendar_events_start')",
+                     AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_calendar_events_start')
+                     AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_mail_unread_received')
+                     AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_mail_flagged_received')",
                     [],
                     |row| row.get(0),
                 )
@@ -202,6 +204,12 @@ pub fn init_connection(conn: &Connection, is_memory: bool) -> Result<bool> {
 
         CREATE INDEX IF NOT EXISTS idx_mail_messages_conv
             ON mail_messages(conversation_id, received_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_mail_unread_received
+            ON mail_messages(received_at DESC, id DESC) WHERE is_read = 0;
+
+        CREATE INDEX IF NOT EXISTS idx_mail_flagged_received
+            ON mail_messages(received_at DESC, id DESC) WHERE flagged = 1;
         ",
     )
     .context("Failed to create mail_messages indexes")?;
@@ -423,6 +431,31 @@ mod tests {
             .query_row("PRAGMA cache_size;", [], |row| row.get(0))
             .unwrap();
         assert_eq!(reader_cache, -4000);
+    }
+
+    #[test]
+    fn existing_db_without_partial_mail_indexes_gets_them_on_open() {
+        let dir = tempdir().unwrap();
+        let conn = Connection::open(dir.path().join("partial_indexes.db")).unwrap();
+        init_connection(&conn, false).unwrap();
+        conn.execute_batch(
+            "DROP INDEX idx_mail_unread_received; DROP INDEX idx_mail_flagged_received;",
+        )
+        .unwrap();
+        assert_eq!(user_version(&conn).unwrap(), SCHEMA_USER_VERSION_TRIGRAM);
+
+        init_connection(&conn, false).unwrap();
+
+        for name in ["idx_mail_unread_received", "idx_mail_flagged_received"] {
+            let exists: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name=?1)",
+                    [name],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(exists, "{name} should exist after one open");
+        }
     }
 
     #[test]
