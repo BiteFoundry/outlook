@@ -200,6 +200,45 @@ fn test_app_config_env_overrides_and_fallbacks() {
 }
 
 #[test]
+fn saving_preserves_disk_settings_and_removes_environment_overrides() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    fs::write(&path, "graph_base_url = 'https://disk.example'\n").unwrap();
+    let _lock = TEST_ENV_LOCK.blocking_lock();
+    let _clean = EnvVarGuard::clear_auth_env();
+    let _env = EnvVarGuard::set(&[
+        ("OUTLOOK_CONFIG_DIR", dir.path().to_str()),
+        ("OUTLOOK_CLIENT_ID", Some(" ")),
+        ("AZURE_CLIENT_ID", Some("az-id")),
+        ("OUTLOOK_TENANT_ID", Some("env-tenant")),
+        ("OUTLOOK_GRAPH_BASE_URL", Some("https://env.example")),
+        ("OUTLOOK_AUTH_BASE_URL", Some("https://auth.example")),
+        ("OUTLOOK_GITHUB_REPO", Some("test/env")),
+        ("OUTLOOK_TOKEN_FILE", Some("env-token")),
+        ("OUTLOOK_TOKEN_REFRESH_CMD", Some("env-refresh")),
+        ("OUTLOOK_TOKEN_REFRESH_MINS", Some("7")),
+        ("OUTLOOK_SHARE_M365_AUTH", Some("false")),
+        ("OUTLOOK_CLI_CACHE_SECS", Some("120")),
+        ("OUTLOOK_AUTO_DAEMON", Some("true")),
+        ("TEAMS_IMAGE_PROTOCOL", Some("sixel")),
+    ]);
+    let mut cfg = AppConfig::load();
+    assert_eq!(cfg.client_id, "az-id");
+    assert_eq!(cfg.graph_base_url, "https://env.example");
+    assert_eq!(cfg.cli_cache_ttl_secs, 120);
+    assert!(!cfg.share_m365_auth);
+    cfg.github_repo = "test/edited".into();
+    cfg.save().unwrap();
+
+    let expected = AppConfig {
+        graph_base_url: "https://disk.example".into(),
+        github_repo: "test/edited".into(),
+        ..AppConfig::builtin_defaults()
+    };
+    assert_eq!(AppConfig::load_from(&path).unwrap(), expected);
+}
+
+#[test]
 fn test_parse_env_bool_values() {
     assert_eq!(parse_env_bool("1"), Some(true));
     assert_eq!(parse_env_bool(" true "), Some(true));

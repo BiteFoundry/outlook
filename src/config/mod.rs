@@ -226,28 +226,73 @@ pub struct AppConfig {
     pub favorite_folders: Vec<String>,
 }
 
+// Declare each setting once so applying an override and removing it before saving stay in sync.
+macro_rules! env_overrides {
+    ($($field:ident: $ty:ty = $lookup:expr),+ $(,)?) => {
+        #[derive(Default, PartialEq)]
+        struct EnvOverrides {
+            $($field: Option<$ty>,)+
+        }
+
+        impl EnvOverrides {
+            fn from_env() -> Self {
+                Self { $($field: $lookup,)+ }
+            }
+
+            fn apply_to(self, cfg: &mut AppConfig) {
+                $(if let Some(value) = self.$field {
+                    cfg.$field = value;
+                })+
+            }
+
+            fn restore_stored(&self, cfg: &mut AppConfig, table: &toml::Table) {
+                let builtin = AppConfig::builtin_defaults();
+                $(if self.$field.as_ref() == Some(&cfg.$field) {
+                    let key = stringify!($field);
+                    cfg.$field = if table.contains_key(key) {
+                        table[key].clone().try_into().unwrap_or(builtin.$field)
+                    } else {
+                        builtin.$field
+                    };
+                })+
+            }
+        }
+    };
+}
+
+env_overrides! {
+    client_id: String = first_non_empty_env(&["OUTLOOK_CLIENT_ID", "TEAMS_CLIENT_ID", "AZURE_CLIENT_ID"]),
+    tenant_id: String = first_non_empty_env(&["OUTLOOK_TENANT_ID", "TEAMS_TENANT_ID", "AZURE_TENANT_ID"]),
+    graph_base_url: String = first_non_empty_env(&["OUTLOOK_GRAPH_BASE_URL"]),
+    auth_base_url: String = first_non_empty_env(&["OUTLOOK_AUTH_BASE_URL"]),
+    github_repo: String = first_non_empty_env(&["OUTLOOK_GITHUB_REPO"]),
+    token_file: String = first_non_empty_env(&["OUTLOOK_TOKEN_FILE"]),
+    token_refresh_cmd: String = first_non_empty_env(&["OUTLOOK_TOKEN_REFRESH_CMD"]),
+    token_refresh_mins: u64 = first_non_empty_env(&["OUTLOOK_TOKEN_REFRESH_MINS"]).and_then(|s| s.parse().ok()),
+    share_m365_auth: bool = first_non_empty_env(&["OUTLOOK_SHARE_M365_AUTH"]).and_then(|s| parse_env_bool(&s)),
+    cli_cache_ttl_secs: u64 = first_non_empty_env(&["OUTLOOK_CLI_CACHE_SECS"]).and_then(|s| s.parse().ok()),
+    auto_daemon: bool = first_non_empty_env(&["OUTLOOK_AUTO_DAEMON"]).and_then(|s| parse_env_bool(&s)),
+    image_protocol: ImageProtocolPreference = first_non_empty_env(&["OUTLOOK_IMAGE_PROTOCOL", "TEAMS_IMAGE_PROTOCOL"])
+        .and_then(|s| ImageProtocolPreference::parse_str(&s)),
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
+        let mut cfg = Self::builtin_defaults();
+        EnvOverrides::from_env().apply_to(&mut cfg);
+        cfg
+    }
+}
+
+impl AppConfig {
+    fn builtin_defaults() -> Self {
         Self {
-            client_id: first_non_empty_env(&[
-                "OUTLOOK_CLIENT_ID",
-                "TEAMS_CLIENT_ID",
-                "AZURE_CLIENT_ID",
-            ])
-            .unwrap_or_else(|| DEFAULT_PUBLIC_CLIENT_ID.to_string()),
-            tenant_id: first_non_empty_env(&[
-                "OUTLOOK_TENANT_ID",
-                "TEAMS_TENANT_ID",
-                "AZURE_TENANT_ID",
-            ])
-            .unwrap_or_else(|| DEFAULT_TENANT_ID.to_string()),
+            client_id: DEFAULT_PUBLIC_CLIENT_ID.to_string(),
+            tenant_id: DEFAULT_TENANT_ID.to_string(),
             scopes: Vec::new(),
-            graph_base_url: first_non_empty_env(&["OUTLOOK_GRAPH_BASE_URL"])
-                .unwrap_or_else(|| DEFAULT_GRAPH_BASE_URL.to_string()),
-            auth_base_url: first_non_empty_env(&["OUTLOOK_AUTH_BASE_URL"])
-                .unwrap_or_else(|| DEFAULT_AUTH_BASE_URL.to_string()),
-            github_repo: first_non_empty_env(&["OUTLOOK_GITHUB_REPO"])
-                .unwrap_or_else(|| DEFAULT_GITHUB_REPO.to_string()),
+            graph_base_url: DEFAULT_GRAPH_BASE_URL.to_string(),
+            auth_base_url: DEFAULT_AUTH_BASE_URL.to_string(),
+            github_repo: DEFAULT_GITHUB_REPO.to_string(),
             notify: true,
             show_nav_rail: true,
             group_threads: true,
@@ -255,106 +300,28 @@ impl Default for AppConfig {
             inline_images: true,
             load_external_images: false,
             mark_read_mode: MarkReadMode::default(),
-            image_protocol: first_non_empty_env(&[
-                "OUTLOOK_IMAGE_PROTOCOL",
-                "TEAMS_IMAGE_PROTOCOL",
-            ])
-            .and_then(|s| ImageProtocolPreference::parse_str(&s))
-            .unwrap_or_default(),
+            image_protocol: ImageProtocolPreference::default(),
             download_dir: String::new(),
             active_poll_ms: 5_000,
             mail_poll_ms: 15_000,
             calendar_poll_ms: 60_000,
-            token_file: std::env::var("OUTLOOK_TOKEN_FILE")
-                .ok()
-                .map(|s| s.trim().to_string())
-                .unwrap_or_default(),
-            token_refresh_cmd: std::env::var("OUTLOOK_TOKEN_REFRESH_CMD")
-                .ok()
-                .map(|s| s.trim().to_string())
-                .unwrap_or_default(),
-            token_refresh_mins: std::env::var("OUTLOOK_TOKEN_REFRESH_MINS")
-                .ok()
-                .and_then(|s| s.trim().parse::<u64>().ok())
-                .unwrap_or(5),
-            share_m365_auth: std::env::var("OUTLOOK_SHARE_M365_AUTH")
-                .ok()
-                .and_then(|s| parse_env_bool(&s))
-                .unwrap_or(true),
-            cli_cache_ttl_secs: std::env::var("OUTLOOK_CLI_CACHE_SECS")
-                .ok()
-                .and_then(|s| s.trim().parse::<u64>().ok())
-                .unwrap_or(0),
-            auto_daemon: std::env::var("OUTLOOK_AUTO_DAEMON")
-                .ok()
-                .and_then(|s| parse_env_bool(&s))
-                .unwrap_or(false),
+            token_file: String::new(),
+            token_refresh_cmd: String::new(),
+            token_refresh_mins: 5,
+            share_m365_auth: true,
+            cli_cache_ttl_secs: 0,
+            auto_daemon: false,
             density: DensityMode::default(),
             theme: ThemePreset::default(),
             theme_name: None,
             favorite_folders: Vec::new(),
         }
     }
-}
 
-impl AppConfig {
     pub fn load() -> Self {
-        let Ok(mut cfg) = Self::load_from(&config_file_path()) else {
-            return Self::default();
-        };
-        // Environment variables take precedence over file values when set.
-        if let Some(cid) =
-            first_non_empty_env(&["OUTLOOK_CLIENT_ID", "TEAMS_CLIENT_ID", "AZURE_CLIENT_ID"])
-        {
-            cfg.client_id = cid;
-        }
-        if let Some(tid) =
-            first_non_empty_env(&["OUTLOOK_TENANT_ID", "TEAMS_TENANT_ID", "AZURE_TENANT_ID"])
-        {
-            cfg.tenant_id = tid;
-        }
-        if let Some(gurl) = first_non_empty_env(&["OUTLOOK_GRAPH_BASE_URL"]) {
-            cfg.graph_base_url = gurl;
-        }
-        if let Some(aurl) = first_non_empty_env(&["OUTLOOK_AUTH_BASE_URL"]) {
-            cfg.auth_base_url = aurl;
-        }
-        if let Some(repo) = first_non_empty_env(&["OUTLOOK_GITHUB_REPO"]) {
-            cfg.github_repo = repo;
-        }
-        if let Some(tf) = first_non_empty_env(&["OUTLOOK_TOKEN_FILE"]) {
-            cfg.token_file = tf;
-        }
-        if let Some(rcmd) = first_non_empty_env(&["OUTLOOK_TOKEN_REFRESH_CMD"]) {
-            cfg.token_refresh_cmd = rcmd;
-        }
-        if let Ok(rmins) = std::env::var("OUTLOOK_TOKEN_REFRESH_MINS") {
-            if let Ok(parsed) = rmins.trim().parse::<u64>() {
-                cfg.token_refresh_mins = parsed;
-            }
-        }
-        if let Ok(share) = std::env::var("OUTLOOK_SHARE_M365_AUTH") {
-            if let Some(parsed) = parse_env_bool(&share) {
-                cfg.share_m365_auth = parsed;
-            }
-        }
-        if let Ok(ttl) = std::env::var("OUTLOOK_CLI_CACHE_SECS") {
-            if let Ok(parsed) = ttl.trim().parse::<u64>() {
-                cfg.cli_cache_ttl_secs = parsed;
-            }
-        }
-        if let Ok(ad) = std::env::var("OUTLOOK_AUTO_DAEMON") {
-            if let Some(parsed) = parse_env_bool(&ad) {
-                cfg.auto_daemon = parsed;
-            }
-        }
-        if let Some(proto) =
-            first_non_empty_env(&["OUTLOOK_IMAGE_PROTOCOL", "TEAMS_IMAGE_PROTOCOL"])
-        {
-            if let Some(parsed) = ImageProtocolPreference::parse_str(&proto) {
-                cfg.image_protocol = parsed;
-            }
-        }
+        let mut cfg =
+            Self::load_from(&config_file_path()).unwrap_or_else(|_| Self::builtin_defaults());
+        EnvOverrides::from_env().apply_to(&mut cfg);
         cfg
     }
 
@@ -370,7 +337,22 @@ impl AppConfig {
         if std::env::var_os("OUTLOOK_CONFIG_DIR").is_none() {
             return Ok(());
         }
-        self.save_to(&config_file_path())
+        let path = config_file_path();
+        let env = EnvOverrides::from_env();
+        if env == EnvOverrides::default() {
+            return self.save_to(&path);
+        }
+        self.for_saving(&env, &path).save_to(&path)
+    }
+
+    fn for_saving(&self, env: &EnvOverrides, path: &Path) -> Self {
+        let stored = fs::read_to_string(path)
+            .ok()
+            .and_then(|raw| raw.parse::<toml::Table>().ok())
+            .unwrap_or_default();
+        let mut cfg = self.clone();
+        env.restore_stored(&mut cfg, &stored);
+        cfg
     }
 
     pub fn save_to(&self, path: &Path) -> Result<()> {

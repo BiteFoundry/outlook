@@ -9,6 +9,7 @@ use crate::{
     models::{CalendarEvent, OutgoingEvent},
     resolver,
     safe_text::{sanitize_terminal_inline, sanitize_terminal_text},
+    storage::CalendarEventLookup,
 };
 
 use super::{
@@ -235,15 +236,24 @@ pub(super) async fn cmd_event_show(
 ) -> Result<()> {
     if offline {
         let storage = open_storage_only(cfg)?;
-        let events = storage.list_calendar_events(None, None, 10_000)?;
-        let ev = resolver::resolve_calendar_event_from_slice(&events, event_id)?;
+        let ev = match storage.lookup_calendar_event_for_query(event_id, 10_000)? {
+            CalendarEventLookup::Exact(event) => event,
+            CalendarEventLookup::Candidates(events) => {
+                resolver::resolve_calendar_event_from_slice(&events, event_id)?
+            }
+        };
         return print_event_show_output(&ev, json_out, compact);
     }
 
     if cached {
         if let Ok(storage) = open_storage_only(cfg) {
-            let events = storage.list_calendar_events(None, None, 10_000)?;
-            if let Ok(ev) = resolver::resolve_calendar_event_from_slice(&events, event_id) {
+            let event = match storage.lookup_calendar_event_for_query(event_id, 10_000)? {
+                CalendarEventLookup::Exact(event) => Some(event),
+                CalendarEventLookup::Candidates(events) => {
+                    resolver::resolve_calendar_event_from_slice(&events, event_id).ok()
+                }
+            };
+            if let Some(ev) = event {
                 return print_event_show_output(&ev, json_out, compact);
             }
         }

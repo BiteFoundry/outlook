@@ -20,6 +20,15 @@ use crate::models::{
     TodoTask,
 };
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "return the exact cache hit without a heap allocation"
+)]
+pub enum CalendarEventLookup {
+    Exact(CalendarEvent),
+    Candidates(Vec<CalendarEvent>),
+}
+
 #[derive(Clone)]
 pub struct Storage {
     pool: SqlitePool,
@@ -112,6 +121,18 @@ impl Storage {
 
     fn read_conn(&self) -> Result<ReadConnGuard<'_>> {
         self.pool.read_conn()
+    }
+
+    pub fn cache_counts(&self) -> Result<(i64, i64, i64, i64, i64)> {
+        Ok(self.read_conn()?.query_row(
+            "SELECT (SELECT COUNT(*) FROM mail_folders),
+                    (SELECT COUNT(*) FROM mail_messages),
+                    (SELECT COUNT(*) FROM calendar_events),
+                    (SELECT COUNT(*) FROM contacts),
+                    (SELECT COUNT(*) FROM todo_lists)",
+            [],
+            |row| row.try_into(),
+        )?)
     }
 
     // --- Mail ---
@@ -431,6 +452,24 @@ impl Storage {
     pub fn get_calendar_event(&self, id: &str) -> Result<Option<CalendarEvent>> {
         let conn = self.read_conn()?;
         outlook::get_calendar_event(&conn, id)
+    }
+
+    pub fn lookup_calendar_event_for_query(
+        &self,
+        query: &str,
+        fallback_limit: usize,
+    ) -> Result<CalendarEventLookup> {
+        let id = query.trim();
+        if !id.is_empty() {
+            if let Some(event) = self.get_calendar_event(id)? {
+                return Ok(CalendarEventLookup::Exact(event));
+            }
+        }
+        Ok(CalendarEventLookup::Candidates(self.list_calendar_events(
+            None,
+            None,
+            fallback_limit,
+        )?))
     }
 
     pub fn update_event_response_local(&self, id: &str, response_status: &str) -> Result<()> {
@@ -990,6 +1029,57 @@ mod tests {
             is_cancelled: false,
             web_link: None,
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn cache_counts_include_every_row_in_each_table() {
+        let storage = Storage::open_in_memory().unwrap();
+        storage
+            .conn()
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO mail_folders (id, display_name) VALUES ('f', 'Inbox');
+                 INSERT INTO todo_lists (id, display_name) VALUES ('a', 'A'), ('b', 'B');
+                 WITH RECURSIVE seq(n) AS (VALUES (1) UNION ALL SELECT n+1 FROM seq WHERE n < 10001)
+                 INSERT INTO contacts (id, display_name, emails_json, business_phones_json, source)
+                 SELECT n, 'Name', '[]', '[]', 'contact' FROM seq;",
+            )
+            .unwrap();
+        let now = chrono::Utc::now();
+        let events: Vec<_> = (0..3)
+            .map(|n| calendar_event_at(&n.to_string(), now))
+            .collect();
+        storage.upsert_calendar_events(&events).unwrap();
+        let messages: Vec<_> = (0..4)
+            .map(|n| MailMessage {
+                id: n.to_string(),
+                ..Default::default()
+            })
+            .collect();
+        storage.upsert_mail_messages(&messages).unwrap();
+        assert_eq!(storage.cache_counts().unwrap(), (1, 4, 3, 10_001, 2));
+    }
+
+    #[test]
+    fn calendar_lookup_finds_exact_id_outside_fallback_window() {
+        let storage = Storage::open_in_memory().unwrap();
+        let now = chrono::Utc::now();
+        let mut first = calendar_event_at("first-id", now);
+        first.subject = "Team meeting".into();
+        let second = calendar_event_at("second-id", now + chrono::Duration::days(1));
+        storage.upsert_calendar_events(&[first, second]).unwrap();
+
+        assert!(
+            matches!(storage.lookup_calendar_event_for_query(" second-id ", 1).unwrap(),
+            CalendarEventLookup::Exact(ev) if ev.id == "second-id")
+        );
+        for query in ["first", "Team meeting", ""] {
+            assert!(
+                matches!(storage.lookup_calendar_event_for_query(query, 1).unwrap(),
+                CalendarEventLookup::Candidates(events) if events.len() == 1 && events[0].id == "first-id")
+            );
         }
     }
 
