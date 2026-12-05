@@ -2,39 +2,39 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- 1 Mail (3) · 2 Cal · 3 │ Inbox         [All] [Threads] [+Compose] │ [r] [R] [f] [e] [u] [s] [m] [Del] [H: HTML] [A]
- Ctrl+K     [All] [+New]│ ● Elena Park                       09:15 │  Q4 Platform v2.4 Release Sign-Off & Benchmarks  ⚑
- FAVORITES              │   Q4 Platform v2.4 Release Sign- 📎  ⚑ ❗  │  ❗ High
-▎▾ Inbox               3│ ● Marcus Chen                      08:42 │  From: Elena Park <elena.park@ac 2025-11-19T09:15
- ● Unread              4│   Incident Runbook & On-Call Handoff Lin │  To:   Alex Rivera <alex.rivera@acme.dev>, Marcus
- ⚑ Flagged             2│ ● Priya Patel                      07:55 │        Chen <marcus.chen@acme.dev>
- ✎ Drafts               │   Security Audit: Entra ID PKCE Sco 📎  ⚑ │  Cc:   Priya Patel <priya.patel@acme.dev>
- ↗ Sent       ╭ Search Mail · Enter Jump · Tab/Ctrl+Enter Server Search · Esc Close ─────────────────────╮
- ▣ Archive    │Query: v2.4▏                                                                              │────────────
- ⌫ Trash      │'v2.4': 2 hits (local) · Tab/Ctrl+Enter for server search                                 │
- FOLDERS      │                                                                                          │ are green
- • Releases   │● ⚑ 2025-11-19 · Elena Park · Q4 Platform v2.4 Release Sign-Off & Benchmarks — All region…│
-              │● 2025-11-19 · Marcus Chen · Incident Runbook & On-Call Handoff Links — Refreshed failove…│om 48ms)
-              │🔎  Search server for older mail matching 'v2.4'                                           │ian
-              │                                                                                          │soak
-              │                                                                                          │oard and
-              │                                                                                          │
-              │                                                                                          │
-              │                                                                                          │
-              │                                                                                          │
-              │                                                                                          │
-              │                                                                                          │
-              │                                                                                          │
-              │                                                                                          │
-              │                                                                                          │
-              │                                                                                          │
-              │                                                                                          │
-              │                                                                                          │
-              ╰──────────────────────────────────────────────────────────────────────────────────────────╯
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
- [MODAL]  alex.rivera@acme.dev · Mail · Inbox · ✓ Synced                          ↑↓ Select · Enter Confirm · Esc Close
+ 1 Mail (3) · 2 Cal · 3   Inbox         [All] [Threads] [+Compose]   [r] [R] [f] [e] [u] [s] [m] [Del] [H: HTML] [A]
+ Ctrl+K     [All] [+New]  ● Elena Park                       09:15    Q4 Platform v2.4 Release Sign-Off & Benchmarks  ⚑
+ FAVORITES                  Q4 Platform v2.4 Release Sign- 📎  ⚑ ❗     ❗ High
+▎▾ Inbox               3  ● Marcus Chen                      08:42    From: Elena Park <elena.park@ac 2025-11-19T09:15
+ ● Unread              4    Incident Runbook & On-Call Handoff Lin    To:   Alex Rivera <alex.rivera@acme.dev>, Marcus
+ ⚑ Flagged             2  ● Priya Patel                      07:55          Chen <marcus.chen@acme.dev>
+ ✎ Drafts                   Security Audit: Entra ID PKCE Sco 📎  ⚑    Cc:   Priya Patel <priya.patel@acme.dev>
+ ↗ Sent       ▎ Search Mail · Enter Jump · Tab/Ctrl+Enter Server Search · Esc Close                  Esc
+ ▣ Archive     Query: v2.4▏                                                                               ────────────
+ ⌫ Trash       'v2.4': 2 hits (local) · Tab/Ctrl+Enter for server search
+ FOLDERS                                                                                                   are green
+ • Releases    ● ⚑ 2025-11-19 · Elena Park · Q4 Platform v2.4 Release Sign-Off & Benchmarks — All region…
+               ● 2025-11-19 · Marcus Chen · Incident Runbook & On-Call Handoff Links — Refreshed failove… om 48ms)
+               🔎  Search server for older mail matching 'v2.4'                                            ian
+                                                                                                          soak
+                                                                                                          oard and
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ MODAL  alex.rivera@acme.dev · Mail · Inbox · ✓ Synced                            ↑↓ Select · Enter Confirm · Esc Close

@@ -2,39 +2,39 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- 1 Mail (3) · 2 Cal · 3 │ Inbox         [All] [Threads] [+Compose] │ [r] [R] [f] [e] [u] [s] [m] [Del] [H: HTML] [A]
- Ctrl+K     [All] [+New]│ ● Elena Park                       09:15 │  Q4 Platform v2.4 Release Sign-Off & Benchmarks  ⚑
- FAVORITES              │   Q4 Platform v2.4 Release Sign- 📎  ⚑ ❗  │  ❗ High
-▎▾ Inbox               3│ ● Marcus Chen                      08:42 │  From: Elena Park <elena.park@ac 2025-11-19T09:15
- ● Unread              4│   Incident Runbook & On-Call Handoff Lin │  To:   Alex Rivera <alex.rivera@acme.dev>, Marcus
- ⚑ Flagged╭ Microsoft Outlook TUI Help · ↑↓/Wheel Scroll · Esc Close ────────────────────────────────────────╮
- ✎ Drafts │ Navigation & Go (g)                              Mail Triage & Reader                            │
- ↗ Sent   │  Ctrl+K         Omni-Switcher (>cmd #folder @c…   c              Compose New Email               │
- ▣ Archive│  g f            Go to Folders                     C              Start Separate New Email Draft  │────────
- ⌫ Trash  │  g l            Go to Mail List                   r              Reply to Email                  │
- FOLDERS  │  g r            Go to Reader                      R              Reply All                       │ green
- • Release│  g c            Go to Calendar                    f              Forward Email                   │
-          │  g t            Go to Tasks                       e              Archive Email                   │8ms)
-          │  g g            Jump to top                       Del / #        Delete item (Shift+Y for perma… │
-          │  G              Jump to bottom                    u              Toggle Read / Unread            │
-          │  1 / Alt+1      Switch to Mail Tab                s              Toggle Flag / Star              │ and
-          │  2 / Alt+2      Switch to Calendar Tab            m              Move Email to Folder            │
-          │  3 / Alt+3      Switch to Tasks Tab               t              Toggle Thread Grouping          │
-          │  / / Ctrl+F     Search Mail                       E              Expand / Collapse Older Thread… │
-          │  Tab            Cycle pane focus (Folders / Li…   F              Toggle Focused / All Mail       │
-          │                                                   U              Toggle Unread Filter            │
-          │ Preview & Yank (y)                                q              Toggle Quoted Reply History     │
-          │  y m            Copy message body                 d              Download Latest Attachment      │
-          │  y y            Copy message body (quick)         A              View Attachments                │
-          │  y l            Copy web / meeting link           v / Alt+v      Preview Image Attachment        │
-          │  y i            Copy message / item ID            H              Open Interactive HTML Preview   │
-          │  y s            Copy subject / title              L              Extract Links from Item         │
-          │  J              Scroll preview down 3 lines       h              Toggle Inline Link URLs (href)  │
-          │  K              Scroll preview up 3 lines         o              Open Active Meeting / Web Link  │
-          │  Ctrl+D         Scroll preview half-page down     Ctrl+F         Attach File (File Picker)       │
-          ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
- [MODAL]  alex.rivera@acme.dev · Mail · Inbox · ✓ Synced                          ↑↓ Select · Enter Confirm · Esc Close
+ 1 Mail (3) · 2 Cal · 3   Inbox         [All] [Threads] [+Compose]   [r] [R] [f] [e] [u] [s] [m] [Del] [H: HTML] [A]
+ Ctrl+K     [All] [+New]  ● Elena Park                       09:15    Q4 Platform v2.4 Release Sign-Off & Benchmarks  ⚑
+ FAVORITES                  Q4 Platform v2.4 Release Sign- 📎  ⚑ ❗     ❗ High
+▎▾ Inbox               3  ● Marcus Chen                      08:42    From: Elena Park <elena.park@ac 2025-11-19T09:15
+ ● Unread              4    Incident Runbook & On-Call Handoff Lin    To:   Alex Rivera <alex.rivera@acme.dev>, Marcus
+ ⚑ Flagged▎ Microsoft Outlook TUI Help · ↑↓/Wheel Scroll · Esc Close                                     Esc
+ ✎ Drafts   Navigation & Go (g)                              Mail Triage & Reader
+ ↗ Sent      Ctrl+K         Omni-Switcher (>cmd #folder @c…   c              Compose New Email
+ ▣ Archive   g f            Go to Folders                     C              Start Separate New Email Draft   ────────
+ ⌫ Trash     g l            Go to Mail List                   r              Reply to Email
+ FOLDERS     g r            Go to Reader                      R              Reply All                         green
+ • Release   g c            Go to Calendar                    f              Forward Email
+             g t            Go to Tasks                       e              Archive Email                    8ms)
+             g g            Jump to top                       Del / #        Delete item (Shift+Y for perma…
+             G              Jump to bottom                    u              Toggle Read / Unread
+             1 / Alt+1      Switch to Mail Tab                s              Toggle Flag / Star                and
+             2 / Alt+2      Switch to Calendar Tab            m              Move Email to Folder
+             3 / Alt+3      Switch to Tasks Tab               t              Toggle Thread Grouping
+             / / Ctrl+F     Search Mail                       E              Expand / Collapse Older Thread…
+             Tab            Cycle pane focus (Folders / Li…   F              Toggle Focused / All Mail
+                                                              U              Toggle Unread Filter
+            Preview & Yank (y)                                q              Toggle Quoted Reply History
+             y m            Copy message body                 d              Download Latest Attachment
+             y y            Copy message body (quick)         A              View Attachments
+             y l            Copy web / meeting link           v / Alt+v      Preview Image Attachment
+             y i            Copy message / item ID            H              Open Interactive HTML Preview
+             y s            Copy subject / title              L              Extract Links from Item
+             J              Scroll preview down 3 lines       h              Toggle Inline Link URLs (href)
+             K              Scroll preview up 3 lines         o              Open Active Meeting / Web Link
+             Ctrl+D         Scroll preview half-page down     Ctrl+F         Attach File (File Picker)
+
+
+
+
+
+ MODAL  alex.rivera@acme.dev · Mail · Inbox · ✓ Synced                            ↑↓ Select · Enter Confirm · Esc Close

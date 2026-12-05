@@ -15,7 +15,7 @@ use crate::{
         app::UiState,
         composer::{slice_display_window, truncate_display},
         hitmap::{ButtonId, HitMap, HitTarget},
-        overlays::centered_rect,
+        overlays::{centered_rect, draw_modal_card},
         theme::Theme,
     },
 };
@@ -40,20 +40,11 @@ impl MailComposeOverlay {
         bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
         hitmap.add(rect, HitTarget::OverlayBody);
 
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
-            .title(Line::from(Span::styled(
-                crate::ui::chrome::truncate_width(
-                    self.title(),
-                    rect.width.saturating_sub(2) as usize,
-                ),
-                theme.title(true),
-            )))
-            .border_style(theme.border_style(true));
-        let inner = block.inner(rect);
-        frame.render_widget(block, rect);
+        let title = crate::ui::chrome::truncate_width(
+            self.title().trim(),
+            rect.width.saturating_sub(4) as usize,
+        );
+        let inner = draw_modal_card(frame, rect, &title, ui);
         if inner.width < 12 || inner.height < 8 {
             return None;
         }

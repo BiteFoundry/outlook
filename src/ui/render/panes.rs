@@ -88,7 +88,9 @@ pub(super) fn draw_pane_dividers(
     ui: &UiState,
     hitmap: &mut HitMap,
 ) {
-    // 1-cell vertical hairline separators between adjacent panes (+ exact 1-cell divider target)
+    // 1-cell vertical hairline separators between adjacent panes (+ exact 1-cell divider target).
+    // On tonal surfaces, hide static unfocused vertical hairlines and reveal on hover/drag.
+    let tonal = ui.theme.supports_tonal_surfaces() && !ui.icons.is_ascii();
     let v_glyph = if ui.icons.is_ascii() { "|" } else { "│" };
     let h_glyph = if ui.icons.is_ascii() { "-" } else { "─" };
     let focus = ui.focus();
@@ -103,14 +105,16 @@ pub(super) fn draw_pane_dividers(
                 hitmap.add(exact_hit, HitTarget::PaneDivider(DividerId::NavList));
                 let sep_highlighted = ui.divider_drag.active_id() == Some(DividerId::NavList)
                     || ui.hover.is_hovered(wide_hit);
-                let sep_focused = matches!(focus, Focus::Nav | Focus::List)
-                    || (focus == Focus::Reader && plan.list.is_none());
-                let sep_style = if sep_focused || sep_highlighted {
-                    ui.theme.accent_style()
-                } else {
-                    ui.theme.subtle_style()
-                };
-                draw_vertical_hairline(frame, sep_x, nav_r.y, nav_r.height, sep_style, v_glyph);
+                if !tonal || sep_highlighted {
+                    let sep_focused = matches!(focus, Focus::Nav | Focus::List)
+                        || (focus == Focus::Reader && plan.list.is_none());
+                    let sep_style = if sep_focused || sep_highlighted {
+                        ui.theme.accent_style()
+                    } else {
+                        ui.theme.subtle_style()
+                    };
+                    draw_vertical_hairline(frame, sep_x, nav_r.y, nav_r.height, sep_style, v_glyph);
+                }
             }
         }
     }
@@ -126,13 +130,22 @@ pub(super) fn draw_pane_dividers(
                 hitmap.add(exact_hit, HitTarget::PaneDivider(DividerId::ListReader));
                 let sep_highlighted = ui.divider_drag.active_id() == Some(DividerId::ListReader)
                     || ui.hover.is_hovered(wide_hit);
-                let sep_focused = matches!(focus, Focus::List | Focus::Reader);
-                let sep_style = if sep_focused || sep_highlighted {
-                    ui.theme.accent_style()
-                } else {
-                    ui.theme.subtle_style()
-                };
-                draw_vertical_hairline(frame, sep_x, list_r.y, list_r.height, sep_style, v_glyph);
+                if !tonal || sep_highlighted {
+                    let sep_focused = matches!(focus, Focus::List | Focus::Reader);
+                    let sep_style = if sep_focused || sep_highlighted {
+                        ui.theme.accent_style()
+                    } else {
+                        ui.theme.subtle_style()
+                    };
+                    draw_vertical_hairline(
+                        frame,
+                        sep_x,
+                        list_r.y,
+                        list_r.height,
+                        sep_style,
+                        v_glyph,
+                    );
+                }
             }
         } else if plan.mode == Some(LayoutMode::Medium) {
             let sep_y = list_r.bottom();

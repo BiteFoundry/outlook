@@ -29,12 +29,12 @@ pub(super) fn draw_compact_bar(
     if area.width == 0 || area.height == 0 {
         return;
     }
+    let bar_bg = ui.theme.bar_surface_bg();
+    let tonal = ui.theme.supports_tonal_surfaces() && !ui.icons.is_ascii();
     let bar_style = if ui.theme.no_color {
         Style::default()
     } else {
-        Style::default()
-            .bg(ui.theme.bg_header)
-            .fg(ui.theme.fg_primary)
+        Style::default().bg(bar_bg).fg(ui.theme.fg_primary)
     };
     frame.render_widget(Paragraph::new("").style(bar_style), area);
 
@@ -105,20 +105,37 @@ pub(super) fn draw_compact_bar(
     }
 
     // Right-aligned Search, Jump & New buttons if room remains
-    let right_buttons: &[(&str, Option<ButtonId>)] = &[
-        ("[/]", Some(ButtonId::Search)),
-        (" ", None),
-        ("[Ctrl+K]", Some(ButtonId::CommandPalette)),
-        (" ", None),
-        (
-            "[+New]",
-            Some(match ui.active_nav_tab {
-                TAB_CALENDAR => ButtonId::NewEvent,
-                TAB_TASKS => ButtonId::NewTodoTask,
-                _ => ButtonId::NewMail,
-            }),
-        ),
-    ];
+    let right_buttons: &[(&str, Option<ButtonId>)] = if tonal {
+        &[
+            (" / ", Some(ButtonId::Search)),
+            (" ", None),
+            (" Ctrl+K ", Some(ButtonId::CommandPalette)),
+            (" ", None),
+            (
+                " +New ",
+                Some(match ui.active_nav_tab {
+                    TAB_CALENDAR => ButtonId::NewEvent,
+                    TAB_TASKS => ButtonId::NewTodoTask,
+                    _ => ButtonId::NewMail,
+                }),
+            ),
+        ]
+    } else {
+        &[
+            ("[/]", Some(ButtonId::Search)),
+            (" ", None),
+            ("[Ctrl+K]", Some(ButtonId::CommandPalette)),
+            (" ", None),
+            (
+                "[+New]",
+                Some(match ui.active_nav_tab {
+                    TAB_CALENDAR => ButtonId::NewEvent,
+                    TAB_TASKS => ButtonId::NewTodoTask,
+                    _ => ButtonId::NewMail,
+                }),
+            ),
+        ]
+    };
     let right_w: u16 = right_buttons.iter().map(|(s, _)| s.width() as u16).sum();
     if x + 1 + right_w <= area.right() {
         let pad = (area.right() - x - right_w) as usize;
@@ -128,14 +145,19 @@ pub(super) fn draw_compact_bar(
         }
         let btn_style = if ui.theme.no_color {
             Style::default().add_modifier(Modifier::UNDERLINED)
+        } else if tonal {
+            ui.theme.surface_pill_label_style(false)
         } else {
-            Style::default()
-                .fg(ui.theme.accent_soft)
-                .bg(ui.theme.bg_header)
+            Style::default().fg(ui.theme.accent_soft).bg(bar_bg)
         };
         for (label, btn_opt) in right_buttons {
             let w = label.width() as u16;
-            spans.push(Span::styled((*label).to_string(), btn_style));
+            let st = if btn_opt.is_some() {
+                btn_style
+            } else {
+                bar_style
+            };
+            spans.push(Span::styled((*label).to_string(), st));
             if let Some(btn) = btn_opt {
                 hitmap.add_line(x, area.y, w, HitTarget::Button(*btn));
             }
@@ -147,6 +169,7 @@ pub(super) fn draw_compact_bar(
 }
 
 fn status_mode_badge(ui: &UiState, focus: Focus, zoomed: bool) -> &'static str {
+    let tonal = ui.theme.supports_tonal_surfaces() && !ui.icons.is_ascii();
     if zoomed {
         if ui.icons.is_ascii() {
             match ui.zoomed_pane.unwrap_or(focus) {
@@ -154,12 +177,25 @@ fn status_mode_badge(ui: &UiState, focus: Focus, zoomed: bool) -> &'static str {
                 Focus::List => " [LIST|ZOOM] ",
                 Focus::Reader | Focus::Overlay => " [READ|ZOOM] ",
             }
+        } else if tonal {
+            match ui.zoomed_pane.unwrap_or(focus) {
+                Focus::Nav => " NAV·ZOOM ",
+                Focus::List => " LIST·ZOOM ",
+                Focus::Reader | Focus::Overlay => " READ·ZOOM ",
+            }
         } else {
             match ui.zoomed_pane.unwrap_or(focus) {
                 Focus::Nav => " [NAV·ZOOM] ",
                 Focus::List => " [LIST·ZOOM] ",
                 Focus::Reader | Focus::Overlay => " [READ·ZOOM] ",
             }
+        }
+    } else if tonal {
+        match focus {
+            Focus::Nav => " NAV ",
+            Focus::List => " LIST ",
+            Focus::Reader => " READ ",
+            Focus::Overlay => " MODAL ",
         }
     } else {
         match focus {
@@ -301,12 +337,11 @@ pub(super) fn draw_status_bar(
     if area.width == 0 || area.height == 0 {
         return;
     }
+    let bar_bg = ui.theme.bar_surface_bg();
     let bar_style = if ui.theme.no_color {
         Style::default()
     } else {
-        Style::default()
-            .bg(ui.theme.bg_header)
-            .fg(ui.theme.fg_primary)
+        Style::default().bg(bar_bg).fg(ui.theme.fg_primary)
     };
     frame.render_widget(Paragraph::new("").style(bar_style), area);
 
@@ -391,18 +426,18 @@ pub(super) fn draw_status_bar(
 
     let badge_style = if ui.theme.no_color {
         Style::default().add_modifier(Modifier::BOLD | Modifier::REVERSED)
+    } else if ui.theme.supports_tonal_surfaces() && !ui.icons.is_ascii() {
+        ui.theme.surface_keycap_style(false)
     } else {
         Style::default()
             .fg(ui.theme.accent)
-            .bg(ui.theme.bg_header)
+            .bg(bar_bg)
             .add_modifier(Modifier::BOLD)
     };
     let hint_style = if ui.theme.no_color {
         ui.theme.muted_style()
     } else {
-        Style::default()
-            .fg(ui.theme.fg_secondary)
-            .bg(ui.theme.bg_header)
+        Style::default().fg(ui.theme.fg_secondary).bg(bar_bg)
     };
 
     let mut spans = vec![Span::styled(mode_badge, badge_style)];
@@ -515,7 +550,7 @@ fn push_status_right_spans(
             } else {
                 Style::default()
                     .fg(ui.theme.accent_soft)
-                    .bg(ui.theme.bg_header)
+                    .bg(ui.theme.bar_surface_bg())
             }
         } else {
             hint_style
@@ -550,32 +585,43 @@ pub(super) fn draw_toasts(frame: &mut Frame, area: Rect, ui: &UiState) {
         ToastKind::Warning => ui.theme.warning,
         ToastKind::Error => ui.theme.error,
     };
+    let tonal = ui.theme.supports_tonal_surfaces() && !ui.icons.is_ascii();
+    let elev_bg = ui.theme.elevated_surface_bg();
     let surface = if ui.theme.no_color {
         Style::default()
     } else {
-        Style::default()
-            .bg(ui.theme.bg_elevated)
-            .fg(ui.theme.fg_primary)
+        Style::default().bg(elev_bg).fg(ui.theme.fg_primary)
     };
     let border_st = if ui.theme.no_color {
         Style::default()
     } else {
-        Style::default().fg(color).bg(ui.theme.bg_elevated)
+        Style::default().fg(color).bg(elev_bg)
     };
     bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
-    frame.render_widget(
-        Paragraph::new(truncate_width(
-            &toast.message,
-            width.saturating_sub(2) as usize,
-        ))
-        .style(surface)
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_type(BorderType::Rounded)
-                .style(surface)
-                .border_style(border_st),
-        ),
-        rect,
-    );
+    if tonal {
+        let toast_rect = Rect::new(rect.x, rect.y + 1, rect.width, 1);
+        bitefoundry_tui_chrome::fill_surface(frame.buffer_mut(), toast_rect, surface);
+        let msg = truncate_width(&toast.message, width.saturating_sub(3) as usize);
+        let line = Line::from(vec![
+            Span::styled("▎ ", border_st),
+            Span::styled(msg, surface),
+        ]);
+        frame.render_widget(Paragraph::new(line).style(surface), toast_rect);
+    } else {
+        frame.render_widget(
+            Paragraph::new(truncate_width(
+                &toast.message,
+                width.saturating_sub(2) as usize,
+            ))
+            .style(surface)
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_type(BorderType::Rounded)
+                    .style(surface)
+                    .border_style(border_st),
+            ),
+            rect,
+        );
+    }
 }

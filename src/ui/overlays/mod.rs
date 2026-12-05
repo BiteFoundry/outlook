@@ -18,9 +18,8 @@ pub mod settings;
 
 use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
-    style::Style,
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Paragraph, Wrap},
+    widgets::{Paragraph, Wrap},
     Frame,
 };
 
@@ -491,6 +490,12 @@ pub fn build_help_columns(ui: &UiState, col_widths: [usize; 2]) -> [Vec<Line<'st
     [left_lines, right_lines]
 }
 
+pub(crate) fn draw_modal_card(frame: &mut Frame, rect: Rect, title: &str, ui: &UiState) -> Rect {
+    let mut fs = bitefoundry_tui_chrome::FrameStyles::from_semantic(&ui.theme.styles);
+    fs.ascii = ui.icons.is_ascii();
+    bitefoundry_tui_chrome::draw_elevated_card(frame.buffer_mut(), rect, title, None, &fs)
+}
+
 pub fn draw_help(
     help: &mut HelpOverlay,
     frame: &mut Frame,
@@ -507,17 +512,12 @@ pub fn draw_help(
     bitefoundry_tui_chrome::clear_box_area(frame.buffer_mut(), rect);
     hitmap.add(rect, HitTarget::OverlayBody);
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .style(Style::default().bg(theme.bg_elevated).fg(theme.fg))
-        .title(Line::from(Span::styled(
-            " Microsoft Outlook TUI Help · ↑↓/Wheel Scroll · Esc Close ",
-            theme.title(true),
-        )))
-        .border_style(theme.border_style(true));
-    let inner = block.inner(rect);
-    frame.render_widget(block, rect);
+    let inner = draw_modal_card(
+        frame,
+        rect,
+        "Microsoft Outlook TUI Help · ↑↓/Wheel Scroll · Esc Close",
+        ui,
+    );
     if inner.width == 0 || inner.height == 0 {
         help.max_scroll = 0;
         help.scroll = 0;

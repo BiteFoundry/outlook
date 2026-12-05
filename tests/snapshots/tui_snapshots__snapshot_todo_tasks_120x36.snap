@@ -2,39 +2,39 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- 1 Mail (3) · 2 Cal · 3 │ v2.4 Release (3 open)       [+ New Task] │ [n New Task] [N New List] [Del Delete]
- Ctrl+K  [Tasks] [+Task]│▎[ ] ★ Promote EU-West &  Due 2025-11-19  │  [ ] Promote EU-West & US-East canary to 100%
- TASK LISTS             │ [ ] ★ Publish release no Due 2025-11-19  │  Status:     inProgress
-▎☑ v2.4 Release         │ [ ] Review PR #482 conne Due 2025-11-20  │  Importance: high
- ☰ Personal             │ [x] Verify Entra ID PKCE Due 2025-11-19  │  Due Date:   2025-11-19
- ☰ SRE & Infra          │                                          │  Reminder:   2025-11-19T15:30
-  + New List (n)        │                                          │  ────────────────────────────────────────────────
-                        │                                          │  Confirm zero 5xx spikes on Grafana Latency Board
-                        │                                          │  before flipping final weight.
-                        │                                          │  Notify #platform-release once complete.
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
-                        │                                          │
- [LIST]  alex.rivera@acme.dev · Tasks · v2.4 Release · ✓ Synced                 / Search · Sync · Settings · Ctrl+K · ?
+ 1 Mail (3) · 2 Cal · 3   v2.4 Release (3 open)       [+ New Task]   [n New Task] [N New List] [Del Delete]
+ Ctrl+K  [Tasks] [+Task] ▎[ ] ★ Promote EU-West &  Due 2025-11-19     [ ] Promote EU-West & US-East canary to 100%
+ TASK LISTS               [ ] ★ Publish release no Due 2025-11-19     Status:     inProgress
+▎☑ v2.4 Release           [ ] Review PR #482 conne Due 2025-11-20     Importance: high
+ ☰ Personal               [x] Verify Entra ID PKCE Due 2025-11-19     Due Date:   2025-11-19
+ ☰ SRE & Infra                                                        Reminder:   2025-11-19T15:30
+  + New List (n)                                                      ────────────────────────────────────────────────
+                                                                      Confirm zero 5xx spikes on Grafana Latency Board
+                                                                      before flipping final weight.
+                                                                      Notify #platform-release once complete.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ LIST  alex.rivera@acme.dev · Tasks · v2.4 Release · ✓ Synced                   / Search · Sync · Settings · Ctrl+K · ?

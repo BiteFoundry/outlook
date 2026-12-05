@@ -2,27 +2,27 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- 1 Mail (3) · 2 Cal · │ Inbox                        [All] [Threads] [+Compose]
- Ctrl+K   [All] [+New]│▎● Elena Park                                      09:15
- FAVORITES            │   Q4 Platform v2.4 Release Sign-Off & Benchmark 📎  ⚑ ❗
-▎▾ Inbox             3│ ● Marcus Chen                                     08:42
- ● Unread            4│   Incident Runbook & On-Call Handoff Links
- ⚑ Flagged           2│ ● Priya Patel                                     07:55
- ✎ Drafts             │   Security Audit: Entra ID PKCE Scope Review       📎  ⚑
- ↗ Sent               │   Sofia Morales                                   16:20
- ▣ Archive            │   Minimal-Chrome TUI Palette & Accessibility Check
- ⌫ Trash              │─────────────────────────────────────────────────────────
- FOLDERS              │ [r] [R] [f] [e] [u] [s] [m] [Del] [H: HTML] [A]
- • Releases          1│  Q4 Platform v2.4 Release Sign-Off & Benchmarks  ⚑
-                      │  ❗ High
-                      │  From: Elena Park <elena.park@acme.de 2025-11-19T09:15
-                      │  To:   Alex Rivera <alex.rivera@acme.dev>, Marcus Chen
-                      │        <marcus.chen@acme.dev>
-                      │  Cc:   Priya Patel <priya.patel@acme.dev>
-                      │  [FILE v24-benchmarks.pdf]
-                      │  ─────────────────────────────────────────────────────
-                      │  v2.4 Canary Summary
-                      │  Hi team — all regional canary checks are green across
-                      │  US-East and EU-West.
-                      │  • P99 Gateway Latency: 19ms (down from 48ms)
- [LIST]  alex.rivera@acme.dev · Mail ·… / Search · Sync · Settings · Ctrl+K · ?
+ 1 Mail (3) · 2 Cal ·   Inbox                        [All] [Threads] [+Compose]
+ Ctrl+K   [All] [+New] ▎● Elena Park                                      09:15
+ FAVORITES                Q4 Platform v2.4 Release Sign-Off & Benchmark 📎  ⚑ ❗
+▎▾ Inbox             3  ● Marcus Chen                                     08:42
+ ● Unread            4    Incident Runbook & On-Call Handoff Links
+ ⚑ Flagged           2  ● Priya Patel                                     07:55
+ ✎ Drafts                 Security Audit: Entra ID PKCE Scope Review       📎  ⚑
+ ↗ Sent                   Sofia Morales                                   16:20
+ ▣ Archive                Minimal-Chrome TUI Palette & Accessibility Check
+ ⌫ Trash               ─────────────────────────────────────────────────────────
+ FOLDERS                [r] [R] [f] [e] [u] [s] [m] [Del] [H: HTML] [A]
+ • Releases          1   Q4 Platform v2.4 Release Sign-Off & Benchmarks  ⚑
+                         ❗ High
+                         From: Elena Park <elena.park@acme.de 2025-11-19T09:15
+                         To:   Alex Rivera <alex.rivera@acme.dev>, Marcus Chen
+                               <marcus.chen@acme.dev>
+                         Cc:   Priya Patel <priya.patel@acme.dev>
+                         [FILE v24-benchmarks.pdf]
+                         ─────────────────────────────────────────────────────
+                         v2.4 Canary Summary
+                         Hi team — all regional canary checks are green across
+                         US-East and EU-West.
+                         • P99 Gateway Latency: 19ms (down from 48ms)
+ LIST  alex.rivera@acme.dev · Mail · I… / Search · Sync · Settings · Ctrl+K · ?
