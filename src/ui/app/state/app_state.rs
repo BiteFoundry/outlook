@@ -1,6 +1,6 @@
 //! Application domain state (`AppState`) and constructor/generation helpers.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::{atomic::AtomicU64, Arc};
@@ -20,6 +20,9 @@ use crate::sync::{ActiveView, SyncController};
 
 use super::types::{MailNavRowsCache, PendingDraftWrite, VisibleMailRowsCache};
 use super::ui_msg::UiMsg;
+
+/// `((mail_folders_gen, flags_gen), (smart_unread, smart_flagged))`.
+type SmartCounts = ((u64, u64), (i32, i32));
 
 pub struct AppState {
     pub config: AppConfig,
@@ -45,6 +48,9 @@ pub struct AppState {
     pub mail_data_gen: u64,
     /// Monotonic generation counter bumped whenever mail folders or favorite folders change.
     pub mail_folders_gen: u64,
+    /// Monotonic generation counter bumped whenever cached read/flag state or mailbox membership changes.
+    pub flags_gen: u64,
+    pub(crate) smart_counts_cache: Cell<Option<SmartCounts>>,
     pub(crate) visible_mail_rows_cache: RefCell<Option<VisibleMailRowsCache>>,
     pub(crate) mail_nav_rows_cache: RefCell<Option<MailNavRowsCache>>,
     pub calendar_events: Vec<CalendarEvent>,
@@ -131,6 +137,8 @@ impl AppState {
             expanded_quoted_ids: HashSet::new(),
             mail_data_gen: 0,
             mail_folders_gen: 0,
+            flags_gen: 0,
+            smart_counts_cache: Cell::new(None),
             visible_mail_rows_cache: RefCell::new(None),
             mail_nav_rows_cache: RefCell::new(None),
             calendar_events: Vec::new(),
@@ -194,5 +202,10 @@ impl AppState {
     #[inline]
     pub fn bump_folders_gen(&mut self) {
         self.mail_folders_gen = self.mail_folders_gen.wrapping_add(1);
+    }
+
+    #[inline]
+    pub fn bump_flags_gen(&mut self) {
+        self.flags_gen = self.flags_gen.wrapping_add(1);
     }
 }

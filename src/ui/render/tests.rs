@@ -2026,6 +2026,33 @@ fn pane_divider_drag_resizes_nav_and_list_with_clamping() {
 }
 
 #[test]
+fn divider_hover_redraws_only_when_the_hovered_target_changes() {
+    use ratatui::{backend::TestBackend, Terminal};
+
+    let (mut app, mut ui) = make_ui_test_harness();
+    let mut term = Terminal::new(TestBackend::new(140, 36)).unwrap();
+    term.draw(|f| {
+        let _ = draw(f, &mut app, &mut ui);
+    })
+    .unwrap();
+    let div = ui
+        .hitmap
+        .region_of(HitTarget::PaneDivider(DividerId::NavList))
+        .expect("NavList divider hit target");
+
+    assert!(action::handle_mouse_move(div.x, div.y + 2, &mut ui));
+    assert!(
+        !action::handle_mouse_move(div.x, div.y + 3, &mut ui),
+        "moving along the same divider must not redraw"
+    );
+    assert!(action::handle_mouse_move(
+        div.right() + 3,
+        div.y + 3,
+        &mut ui
+    ));
+}
+
+#[test]
 fn scrollbar_track_click_and_thumb_drag_scroll_mail_reader() {
     use crate::ui::action::Action;
     use ratatui::{backend::TestBackend, Terminal};

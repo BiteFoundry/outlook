@@ -2230,6 +2230,63 @@ fn mail_folder_unread_counts_reconcile_and_delete_failed_no_hijack() {
 }
 
 #[test]
+fn smart_counts_cache_skips_detail_bumps_and_refreshes_on_flag_changes() {
+    let cfg = AppConfig::default();
+    let auth = AuthManager::new(cfg.clone()).unwrap();
+    let graph = GraphClient::new(cfg.clone(), auth.clone()).unwrap();
+    let storage = Storage::open_in_memory().unwrap();
+    let (focus_tx, _) = tokio::sync::watch::channel(FocusTarget::default());
+    let (nudge_tx, _) = mpsc::unbounded_channel();
+    let sync_ctrl = SyncController::from_channels(focus_tx, nudge_tx);
+    let (ui_tx, _) = mpsc::unbounded_channel();
+    let mut app = AppState::new(cfg.clone(), auth, graph, storage, sync_ctrl, ui_tx);
+    let mut ui = UiState::from_config(&cfg);
+    let flagged_badge = |app: &AppState, ui: &UiState| {
+        crate::ui::nav_pane::build_nav_rows(app, ui)
+            .into_iter()
+            .find_map(|row| match row {
+                crate::ui::nav_pane::NavRow::MailFolder {
+                    folder_id, unread, ..
+                } if folder_id == VIRTUAL_FLAGGED_FOLDER => Some(unread),
+                _ => None,
+            })
+    };
+
+    let mut msg = make_mail("m-arch", "c-a", "2026-11-25T10:00:00Z", true, true);
+    msg.folder_id = Some("f-archive".into());
+    app.storage
+        .upsert_mail_messages(std::slice::from_ref(&msg))
+        .unwrap();
+    assert_eq!(app.smart_counts(), (0, 1));
+    assert_eq!(flagged_badge(&app, &ui), Some(1));
+
+    // A detail-only bump reuses the cached counts instead of re-running the SQLite COUNT.
+    app.storage.set_mail_flagged_local("m-arch", false).unwrap();
+    app.bump_mail_gen();
+    assert_eq!(app.smart_counts(), (0, 1));
+
+    // A sync update for a folder that is not on screen still refreshes the badge.
+    app.handle_core_event(
+        &mut ui,
+        CoreEvent::MailMessagesUpdated {
+            folder_id: "f-archive".into(),
+            messages: vec![],
+            notify_candidate: None,
+        },
+    );
+    assert_eq!(app.smart_counts(), (0, 0));
+    assert_eq!(flagged_badge(&app, &ui), Some(0));
+
+    // So does a local flag toggle.
+    msg.flagged = false;
+    app.mail_messages = vec![msg];
+    app.active_mail_id = Some("m-arch".into());
+    app.toggle_mail_flag(&mut ui);
+    assert_eq!(app.smart_counts(), (0, 1));
+    assert_eq!(flagged_badge(&app, &ui), Some(1));
+}
+
+#[test]
 fn search_generation_and_mail_history_seq_guards_drop_stale_messages() {
     let cfg = AppConfig::default();
     let auth = AuthManager::new(cfg.clone()).unwrap();

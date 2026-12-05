@@ -387,6 +387,7 @@ impl AppState {
             self.pinned_mail = None;
         }
         self.bump_mail_gen();
+        self.bump_flags_gen();
         self.search_results.retain(|h| h.id != id);
         if was_in_list || was_active {
             self.reselect_after_removal(ui, prev_sel);

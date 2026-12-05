@@ -223,6 +223,7 @@ impl AppState {
                 self.mail_detail_cache.insert(saved.id.clone(), saved);
             }
             self.bump_mail_gen();
+            self.bump_flags_gen();
         } else {
             self.mail_detail_cache.remove(&saved.id);
             self.bump_mail_gen();
@@ -413,6 +414,7 @@ impl AppState {
             revert(m);
         }
         self.bump_mail_gen();
+        self.bump_flags_gen();
         self.refresh_mail_folders_from_storage();
         if self.active_mail().is_none() || !self.active_mail_is_visible(ui) {
             self.select_first_visible_mail(ui);
