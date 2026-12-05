@@ -61,11 +61,11 @@ pub(super) fn tls_roots_label(native_roots: bool) -> &'static str {
 
 #[derive(Default, serde::Serialize)]
 struct CacheCounts {
-    mail_folders: usize,
-    mail_messages: usize,
-    calendar_events: usize,
-    contacts: usize,
-    todo_lists: usize,
+    mail_folders: i64,
+    mail_messages: i64,
+    calendar_events: i64,
+    contacts: i64,
+    todo_lists: i64,
 }
 
 fn collect_cache_counts(db: &Path) -> Result<CacheCounts> {
@@ -73,14 +73,14 @@ fn collect_cache_counts(db: &Path) -> Result<CacheCounts> {
         return Ok(CacheCounts::default());
     }
     let storage = Storage::open_readonly(db)?;
+    let (mail_folders, mail_messages, calendar_events, contacts, todo_lists) =
+        storage.cache_counts()?;
     Ok(CacheCounts {
-        mail_folders: storage.list_mail_folders()?.len(),
-        mail_messages: storage
-            .list_mail_messages(None, false, false, false, 10_000)?
-            .len(),
-        calendar_events: storage.list_calendar_events(None, None, 10_000)?.len(),
-        contacts: storage.list_contacts(None, 10_000)?.len(),
-        todo_lists: storage.list_todo_lists()?.len(),
+        mail_folders,
+        mail_messages,
+        calendar_events,
+        contacts,
+        todo_lists,
     })
 }
 

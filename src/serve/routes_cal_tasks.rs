@@ -19,6 +19,7 @@ use crate::{
     cli,
     models::{OutgoingEvent, OutgoingTodoTask},
     resolver,
+    storage::CalendarEventLookup,
 };
 
 // ---------------------------------------------------------------------------
@@ -82,14 +83,19 @@ pub(super) async fn get_calendar_event(
     Query(query): Query<OfflineQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let event = if query.offline {
-        let id_owned = id.clone();
-        let events = with_storage(&state.storage, |s| {
-            s.list_calendar_events(None, None, 10_000)
+        let id_for_db = id.clone();
+        let lookup = with_storage(&state.storage, move |s| {
+            s.lookup_calendar_event_for_query(&id_for_db, 10_000)
         })
         .await
         .map_err(anyhow_api_error)?;
-        resolver::resolve_calendar_event_from_slice(&events, &id_owned)
-            .map_err(map_resolve_error)?
+        match lookup {
+            CalendarEventLookup::Exact(event) => event,
+            CalendarEventLookup::Candidates(events) => {
+                resolver::resolve_calendar_event_from_slice(&events, &id)
+                    .map_err(map_resolve_error)?
+            }
+        }
     } else {
         let fetched = match state.graph.get_calendar_event(&id).await {
             Ok(ev) => ev,

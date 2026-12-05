@@ -216,6 +216,21 @@ Full tool schemas, engineering design & client setups: **[docs/MCP.md](https://g
 - Outlook uses delegated Microsoft Graph permissions. Sign-in tokens are stored in the OS keyring when available, with a local `credentials.json` fallback. Mail, calendar, contacts, and tasks can be cached in a local SQLite database. `outlook doctor` shows the paths in use. [Authentication and configuration](https://github.com/BiteFoundry/outlook/blob/master/docs/NPM.md)
 - MCP tools can return mailbox and workspace data to the connected client. Use `--read-only` for clients that only need to read, and pass `offline: true` to supported tools to read from the local cache. Outlook's HTTP server binds to loopback by default. [HTTP API security](https://github.com/BiteFoundry/outlook/blob/master/docs/API.md#security)
 
+### Verifying Release Binaries
+
+Download the release asset and its matching `SHA256SUMS.txt` from the same GitHub Release. Current releases publish `SHA256SUMS.txt` and GitHub build-provenance attestations for release archives (`.tar.gz`/`.zip`), standalone Windows x64 `outlook.exe`, and `SHA256SUMS.txt` itself (npm packages also publish with `--provenance`):
+
+```sh
+# Verify build provenance for a downloaded archive or outlook.exe (and optionally SHA256SUMS.txt)
+gh attestation verify outlook.exe --repo BiteFoundry/outlook
+gh attestation verify SHA256SUMS.txt --repo BiteFoundry/outlook
+
+# Verify SHA-256 checksum (confirm your downloaded filename prints "OK")
+sha256sum -c SHA256SUMS.txt --ignore-missing
+```
+
+Windows executables are not yet Authenticode-signed; verify downloaded binaries with `gh attestation verify` or `SHA256SUMS.txt` before running.
+
 ---
 
 ## `@bitefoundry` Enterprise Terminal Suite
