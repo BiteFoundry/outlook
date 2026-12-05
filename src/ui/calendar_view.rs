@@ -56,7 +56,7 @@ pub fn draw_list(
         return;
     }
 
-    let events = app.visible_calendar_events(ui);
+    let events = app.visible_calendar_event_refs(ui);
     let theme = &ui.theme;
     if events.is_empty() {
         ui.cal_list_scroll.total_lines = 0;
@@ -587,7 +587,7 @@ pub fn build_event_detail_lines(
     out
 }
 
-fn detect_conflicts(events: &[CalendarEvent]) -> Vec<bool> {
+fn detect_conflicts(events: &[&CalendarEvent]) -> Vec<bool> {
     let mut flags = vec![false; events.len()];
     let parsed: Vec<Option<(DateTime<chrono::FixedOffset>, DateTime<chrono::FixedOffset>)>> =
         events
@@ -712,7 +712,10 @@ mod tests {
                 true,
             ),
         ];
-        assert_eq!(detect_conflicts(&events), vec![true, true, false, false]);
+        assert_eq!(
+            detect_conflicts(&events.each_ref()),
+            vec![true, true, false, false]
+        );
     }
 
     #[test]

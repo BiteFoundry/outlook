@@ -9,14 +9,13 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use bitefoundry_media::pixel_layer::{
     clamp_pixel_rect_above_status, emit_pixel_payloads, erase_pixel_plan, mark_always_update_rects,
-    parse_pixel_key, reconcile_and_emit_pixels, PixelLayerTracker,
+    parse_pixel_key, PixelLayerTracker,
 };
 use bitefoundry_tui_chrome::{
     is_actionable_key, is_safe_terminal_area, PasteBurstDetector, SyncGuard,
 };
-use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{Event as CrosstermEvent, MouseEventKind};
-use ratatui::layout::Rect;
+use ratatui::layout::{Position, Rect};
 use tokio::sync::{mpsc, watch};
 
 use super::TuiTerminal;
@@ -404,92 +403,48 @@ pub(super) fn draw_frame(
     }
 
     let sync_guard = SyncGuard::begin()?;
-    let mut cursor_pos = None;
-    let mut cursor_set_in_draw = false;
-    let had_active_pixels = pixel_tracker.has_active();
-    let mut rendered_buf_for_pixel_erase: Option<Buffer> = None;
-
-    terminal.draw(|frame| {
-        cursor_pos = ui::draw(frame, app, ui);
-        if had_active_pixels {
-            rendered_buf_for_pixel_erase = Some(frame.buffer_mut().clone());
-        }
-        if ui.pending_pixel_graphics.is_empty() {
-            if let Some((cx, cy)) = cursor_pos {
-                frame.set_cursor_position((cx, cy));
-                cursor_set_in_draw = true;
-            }
-        }
-    })?;
+    terminal.autoresize()?;
+    let cursor_pos = ui::draw(&mut terminal.get_frame(), app, ui);
 
     let term_size = (ui.term_width, ui.term_height);
     let (desired, prebuilt_payloads) = build_desired_pixels(app, ui);
     let plan = pixel_tracker.plan_transition(&desired, term_size);
+    if plan.erase_and_redraw {
+        erase_pixel_plan(terminal.backend_mut().inner_mut(), &plan, term_size)?;
+        mark_always_update_rects(terminal.current_buffer_mut(), &plan.erase_rects);
+    }
 
-    let (committed, pixels_touched) = if plan.erase_and_redraw {
-        let erased = erase_pixel_plan(terminal.backend_mut().inner_mut(), &plan, term_size)?;
-        ui.active_pixel_graphics.clear();
-        let redraw_size = terminal.size()?;
-        if is_safe_terminal_area(Rect::new(0, 0, redraw_size.width, redraw_size.height)) {
-            if let Some(mut saved_buf) = rendered_buf_for_pixel_erase {
-                mark_always_update_rects(&mut saved_buf, &plan.erase_rects);
-                terminal.draw(|frame| {
-                    let dst = frame.buffer_mut();
-                    if dst.area == saved_buf.area {
-                        *dst = saved_buf;
-                    } else {
-                        cursor_pos = ui::draw(frame, app, ui);
-                        mark_always_update_rects(frame.buffer_mut(), &plan.erase_rects);
-                    }
-                })?;
-            }
+    // Pixel emission moves the cursor, so it is placed after the payloads in that case.
+    let apply_cursor = (!plan.emit_desired)
+        .then_some(cursor_pos)
+        .flatten()
+        .map(|(cx, cy)| Position::new(cx, cy));
+    terminal.apply_buffer_with_cursor(apply_cursor)?;
+
+    let committed = emit_pixel_payloads(
+        terminal.backend_mut().inner_mut(),
+        &desired,
+        &plan,
+        |idx, graphic| {
+            resolve_pixel_payload(
+                graphic,
+                prebuilt_payloads.get(idx).and_then(Option::as_ref),
+                app,
+            )
+        },
+    )?;
+    if plan.emit_desired {
+        if let Some((cx, cy)) = cursor_pos {
+            let _ = terminal.show_cursor();
+            let _ = terminal.set_cursor_position((cx, cy));
         }
-        let committed = emit_pixel_payloads(
-            terminal.backend_mut().inner_mut(),
-            &desired,
-            &plan,
-            |idx, graphic| {
-                resolve_pixel_payload(
-                    graphic,
-                    prebuilt_payloads.get(idx).and_then(Option::as_ref),
-                    app,
-                )
-            },
-        )?;
-        let emitted = plan.emit_desired && !committed.is_empty();
-        pixel_tracker.commit_with_plan(committed.clone(), term_size, &plan);
-        (committed, erased || emitted)
-    } else {
-        let outcome = reconcile_and_emit_pixels(
-            pixel_tracker,
-            terminal.backend_mut().inner_mut(),
-            &desired,
-            term_size,
-            |_, _| Ok(()),
-            |idx, graphic| {
-                resolve_pixel_payload(
-                    graphic,
-                    prebuilt_payloads.get(idx).and_then(Option::as_ref),
-                    app,
-                )
-            },
-        )?;
-        (outcome.committed, outcome.pixels_touched)
-    };
+    }
 
     ui.active_pixel_graphics = committed
         .iter()
         .map(|g| (g.cache_key.clone(), g.rect, g.protocol))
         .collect();
-
-    if pixels_touched || !cursor_set_in_draw {
-        if let Some((cx, cy)) = cursor_pos {
-            let _ = terminal.show_cursor();
-            let _ = terminal.set_cursor_position((cx, cy));
-        } else {
-            let _ = terminal.hide_cursor();
-        }
-    }
+    pixel_tracker.commit_with_plan(committed, term_size, &plan);
 
     terminal.backend_mut().inner_mut().flush()?;
     sync_guard.finish()?;

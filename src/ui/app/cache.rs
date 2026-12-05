@@ -610,8 +610,16 @@ impl AppState {
     }
 
     pub fn visible_calendar_events(&self, ui: &UiState) -> Vec<CalendarEvent> {
+        self.visible_calendar_event_refs(ui)
+            .into_iter()
+            .cloned()
+            .collect()
+    }
+
+    /// Borrowing form of [`Self::visible_calendar_events`] for the per-frame draw path.
+    pub fn visible_calendar_event_refs(&self, ui: &UiState) -> Vec<&CalendarEvent> {
         let today = Local::now().date_naive();
-        let mut list: Vec<CalendarEvent> = self
+        let mut list: Vec<&CalendarEvent> = self
             .calendar_events
             .iter()
             .filter(|ev| {
@@ -629,7 +637,6 @@ impl AppState {
                     CalendarRangeFilter::SpecificDate(target) => d == target,
                 }
             })
-            .cloned()
             .collect();
         list.sort_by(|a, b| a.start_iso.cmp(&b.start_iso));
         list
