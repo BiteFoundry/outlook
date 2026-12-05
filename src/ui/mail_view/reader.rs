@@ -29,8 +29,8 @@ use super::cache::RENDERED_MAIL_MESSAGES;
 use super::{
     cache::{
         compute_mail_msg_render_key, compute_reader_env_sig, compute_reader_sig,
-        render_scrolled_stream, ReaderMailContent, ReaderStream, MAIL_MSG_RENDER_CACHE,
-        MAIL_READER_CACHE,
+        render_scrolled_stream, ReaderInlineImages, ReaderMailContent, ReaderStream,
+        MAIL_MSG_RENDER_CACHE, MAIL_READER_CACHE,
     },
     thread_msg::render_single_thread_message,
     RenderedLine,
@@ -73,7 +73,7 @@ pub fn draw_reader(
         return;
     }
 
-    let Some(selected_mail) = app.active_mail().cloned() else {
+    let Some(selected_mail) = app.active_mail() else {
         ui.mail_read_scroll.total_lines = 0;
         frame.render_widget(
             Paragraph::new(" Select an email to read (c: compose · Ctrl+K: jump)")
@@ -94,17 +94,6 @@ pub fn draw_reader(
         img_preview::color_to_rgb(ui.theme.bg_card, (20, 22, 26)),
     );
 
-    if ui.inline_images {
-        request_thread_inline_images(
-            app,
-            ui,
-            &thread_msgs,
-            (thumb_cols, thumb_rows),
-            cell_px,
-            inline_bg,
-        );
-    }
-
     let sig = compute_reader_sig(
         &thread_msgs,
         app.active_mail_id.as_deref(),
@@ -120,9 +109,10 @@ pub fn draw_reader(
         &ui.theme,
     );
 
-    let stream = if let Some(cached) = MAIL_READER_CACHE.with(|c| c.borrow_mut().get(sig)) {
+    let reader = if let Some(cached) = MAIL_READER_CACHE.with(|c| c.borrow_mut().get(sig)) {
         cached
     } else {
+        let inline_images = thread_inline_images(app, ui, &thread_msgs);
         let thumbs = if ui.inline_images {
             Some(&app.image_cache)
         } else {
@@ -147,9 +137,22 @@ pub fn draw_reader(
             ui.show_link_urls,
             selected_blocks,
         );
+        let built = (built, inline_images);
         MAIL_READER_CACHE.with(|c| c.borrow_mut().insert(sig, built.clone()));
         built
     };
+    let (stream, inline_images) = reader;
+    // `thread_msgs` borrowed `app` until here; requesting images needs it mutably.
+    for (msg_id, att) in inline_images.iter() {
+        app.request_mail_image(
+            msg_id.clone(),
+            att.clone(),
+            thumb_cols,
+            thumb_rows,
+            cell_px,
+            inline_bg,
+        );
+    }
 
     let height = body_area.height as usize;
     let total_lines = stream.total_lines();
@@ -167,11 +170,11 @@ pub fn draw_reader(
     );
 }
 
-fn collect_thread_messages(
-    app: &AppState,
+fn collect_thread_messages<'a>(
+    app: &'a AppState,
     ui: &UiState,
-    selected_mail: MailMessage,
-) -> Vec<MailMessage> {
+    selected_mail: &'a MailMessage,
+) -> Vec<&'a MailMessage> {
     if !ui.group_threads {
         return vec![selected_mail];
     }
@@ -182,11 +185,10 @@ fn collect_thread_messages(
     else {
         return vec![selected_mail];
     };
-    let mut list: Vec<MailMessage> = app
+    let mut list: Vec<&MailMessage> = app
         .mail_messages
         .iter()
         .filter(|m| m.conversation_id.as_deref() == Some(cid))
-        .cloned()
         .collect();
     list.sort_by(|a, b| a.received_at.cmp(&b.received_at));
     let total = list.len();
@@ -197,9 +199,9 @@ fn collect_thread_messages(
             || app.expanded_thread_ids.contains(&msg.id);
         if is_expanded {
             if let Some(full) = app.mail_detail_cache.get(&msg.id) {
-                *msg = full.clone();
+                *msg = full;
             } else if let Some(pinned) = app.pinned_mail.as_ref().filter(|p| p.id == msg.id) {
-                *msg = pinned.clone();
+                *msg = pinned;
             }
         }
     }
@@ -210,14 +212,16 @@ fn collect_thread_messages(
     }
 }
 
-fn request_thread_inline_images(
-    app: &mut AppState,
+/// The images of the open thread items, as `(message id, attachment)` pairs for inline thumbnails.
+fn thread_inline_images(
+    app: &AppState,
     ui: &UiState,
-    thread_msgs: &[MailMessage],
-    thumb_dims: (u16, u16),
-    cell_px: (u16, u16),
-    inline_bg: (u8, u8, u8),
-) {
+    thread_msgs: &[&MailMessage],
+) -> ReaderInlineImages {
+    let mut images = Vec::new();
+    if !ui.inline_images {
+        return images.into();
+    }
     for (t_pos, msg) in thread_msgs.iter().enumerate() {
         let is_last = t_pos + 1 == thread_msgs.len();
         let is_active = app.active_mail_id.as_deref() == Some(msg.id.as_str());
@@ -231,31 +235,18 @@ fn request_thread_inline_images(
                 .filter(|c| c.mail_id == msg.id)
             {
                 for att in &content.image_attachments {
-                    app.request_mail_image(
-                        msg.id.clone(),
-                        att.clone(),
-                        thumb_dims.0,
-                        thumb_dims.1,
-                        cell_px,
-                        inline_bg,
-                    );
+                    images.push((msg.id.clone(), att.clone()));
                 }
                 continue;
             }
         }
         for att in parser::effective_mail_attachments(msg).iter() {
             if img_preview::is_image_mime_or_name(&att.content_type, Some(&att.name)) {
-                app.request_mail_image(
-                    msg.id.clone(),
-                    att.clone(),
-                    thumb_dims.0,
-                    thumb_dims.1,
-                    cell_px,
-                    inline_bg,
-                );
+                images.push((msg.id.clone(), att.clone()));
             }
         }
     }
+    images.into()
 }
 
 fn draw_reader_toolbar(
@@ -453,7 +444,7 @@ pub(super) fn reader_hairline(width: usize) -> String {
 
 #[allow(clippy::too_many_arguments)]
 fn build_reader_stream_cached(
-    thread_msgs: &[MailMessage],
+    thread_msgs: &[&MailMessage],
     active_id: Option<&str>,
     expanded_threads: &std::collections::HashSet<String>,
     expanded_quoted: &std::collections::HashSet<String>,
