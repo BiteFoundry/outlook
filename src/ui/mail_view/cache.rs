@@ -121,10 +121,13 @@ pub(super) type MailMsgRenderCache =
     FrameLruCache<MailMsgRenderKey, Arc<[RenderedLine]>, FxBuildHasher>;
 
 pub(super) type ReaderStream = SegmentedLineStream<RenderedLine, Option<usize>>;
+/// `(message id, attachment)` pairs of the inline images a reader layout requests every frame.
+pub(super) type ReaderInlineImages = Arc<[(String, MailAttachment)]>;
+pub(super) type ReaderEntry = (ReaderStream, ReaderInlineImages);
 
 pub(super) struct ReaderStreamCache {
-    inner: SmallLru<LineCacheKey, ReaderStream>,
-    pub(super) latest: Option<(LineCacheKey, ReaderStream)>,
+    inner: SmallLru<LineCacheKey, ReaderEntry>,
+    pub(super) latest: Option<(LineCacheKey, ReaderEntry)>,
 }
 
 impl ReaderStreamCache {
@@ -135,13 +138,13 @@ impl ReaderStreamCache {
         }
     }
 
-    pub(super) fn get(&mut self, sig: LineCacheKey) -> Option<ReaderStream> {
+    pub(super) fn get(&mut self, sig: LineCacheKey) -> Option<ReaderEntry> {
         let hit = self.inner.get_cloned(&sig)?;
         self.latest = Some((sig, hit.clone()));
         Some(hit)
     }
 
-    pub(super) fn insert(&mut self, sig: LineCacheKey, val: ReaderStream) {
+    pub(super) fn insert(&mut self, sig: LineCacheKey, val: ReaderEntry) {
         self.latest = Some((sig, val.clone()));
         self.inner.insert(sig, val);
     }
@@ -332,7 +335,7 @@ pub fn render_scrolled_lines(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn compute_reader_sig(
-    thread_msgs: &[MailMessage],
+    thread_msgs: &[&MailMessage],
     active_id: Option<&str>,
     expanded_threads: &std::collections::HashSet<String>,
     expanded_quoted: &std::collections::HashSet<String>,

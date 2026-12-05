@@ -590,7 +590,7 @@ fn leaving_mail_keeps_the_layout_reused_on_return_at_the_same_scroll_offset() {
     let latest_ptr = MAIL_READER_CACHE.with(|cache| {
         let cache = cache.borrow();
         assert_eq!(cache.len(), 6);
-        cache.latest.as_ref().unwrap().1.segments().as_ptr()
+        cache.latest.as_ref().unwrap().1 .0.segments().as_ptr()
     });
     dispatch(Action::SelectNavTab(TAB_CALENDAR), &mut app, &mut ui);
     MAIL_READER_CACHE.with(|cache| assert_eq!(cache.borrow().len(), 1));
@@ -603,7 +603,7 @@ fn leaving_mail_keeps_the_layout_reused_on_return_at_the_same_scroll_offset() {
         let cache = cache.borrow();
         assert_eq!(cache.len(), 1);
         assert_eq!(
-            cache.latest.as_ref().unwrap().1.segments().as_ptr(),
+            cache.latest.as_ref().unwrap().1 .0.segments().as_ptr(),
             latest_ptr
         );
     });
@@ -970,6 +970,48 @@ fn headers_attachments_and_code_block_wrap_losslessly_within_width() {
     assert!(code_joined.contains("very_long_identifier_for_wrapping_check"));
     assert!(code_joined.contains("third_arg);"));
     assert!(code_joined.contains("indented_second_line();"));
+}
+
+#[tokio::test]
+async fn reader_cache_hit_reissues_memoized_inline_images_and_new_attachment_rebuilds_them() {
+    MAIL_READER_CACHE.with(|c| c.borrow_mut().clear());
+    let (mut app, mut ui) = make_reader_test_app();
+    ui.inline_images = true;
+    let image = |id: &str| MailAttachment {
+        id: id.into(),
+        name: format!("{id}.png"),
+        content_type: "image/png".into(),
+        size: 10,
+        is_inline: false,
+        content_id: None,
+        content_bytes_b64: None,
+    };
+    let mut mail = sample_mail("img-1", "conv-img", "<p>Photo attached</p>");
+    mail.has_attachments = true;
+    mail.attachments = vec![image("att-a")];
+    app.mail_messages = vec![mail.clone()];
+    app.set_active_mail_id(Some("img-1".into()));
+    let requested = |app: &AppState, att: &str| {
+        app.image_pending
+            .iter()
+            .any(|key| key.starts_with(&format!("img-1:{att}:")))
+    };
+
+    render_reader_text(&mut app, &mut ui);
+    assert!(requested(&app, "att-a"));
+
+    // A cache hit still requests the memoized images (the decode may have been dropped since).
+    app.image_pending.clear();
+    render_reader_text(&mut app, &mut ui);
+    MAIL_READER_CACHE.with(|c| assert_eq!(c.borrow().len(), 1));
+    assert!(requested(&app, "att-a"));
+
+    // A new attachment changes the reader signature, so the descriptors are rebuilt.
+    mail.attachments.push(image("att-b"));
+    app.mail_messages = vec![mail];
+    app.bump_mail_gen();
+    render_reader_text(&mut app, &mut ui);
+    assert!(requested(&app, "att-b"));
 }
 
 #[test]
