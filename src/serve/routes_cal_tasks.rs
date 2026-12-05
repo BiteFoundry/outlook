@@ -5,18 +5,20 @@ use std::sync::Arc;
 
 use axum::{
     extract::{Path, Query, State},
+    http::HeaderMap,
     Json,
 };
 use serde_json::{json, Value};
 
 use super::{
-    anyhow_api_error, map_graph_error, map_resolve_error, resolve_todo_list_for_api, with_storage,
-    ApiError, AppState, CalendarEventsQuery, ContactsQuery, CreateCalendarEventBody,
-    CreateTodoTaskBody, DeleteTodoTaskQuery, OfflineQuery, PatchTodoTaskBody, RefreshOfflineQuery,
-    RsvpEventBody, TodoTasksQuery,
+    anyhow_api_error, if_match_header, map_graph_error, map_resolve_error,
+    resolve_todo_list_for_api, with_storage, ApiError, AppState, CalendarEventsQuery,
+    ContactsQuery, CreateCalendarEventBody, CreateTodoTaskBody, DeleteTodoTaskQuery, OfflineQuery,
+    PatchCalendarEventBody, PatchTodoTaskBody, RefreshOfflineQuery, RsvpEventBody, TodoTasksQuery,
 };
 use crate::{
     cli,
+    graph::calendar::{CalendarEditTime, CalendarEventEdit},
     models::{OutgoingEvent, OutgoingTodoTask},
     resolver,
     storage::CalendarEventLookup,
@@ -38,7 +40,16 @@ pub(super) async fn list_calendar_events(
     )
     .map_err(|e| ApiError::bad_request(format!("{e:#}")))?;
 
-    let events = if query.offline {
+    let window_key = cli::calendar_window_key(&start_iso, &end_iso);
+    let ttl = cli::cli_cache_ttl_secs(&state.config);
+    let key = window_key.clone();
+    let window_fresh = !query.refresh
+        && with_storage(&state.storage, move |s| {
+            Ok(cli::is_cursor_fresh(s, &[key.as_str()], ttl))
+        })
+        .await
+        .unwrap_or(false);
+    let events = if query.offline || window_fresh {
         let start_filter = start_iso.clone();
         let end_filter = end_iso.clone();
         with_storage(&state.storage, move |s| {
@@ -61,6 +72,7 @@ pub(super) async fn list_calendar_events(
         let _ = with_storage(&state.storage, move |s| {
             if reached_end {
                 s.replace_calendar_events_in_window(&s_iso, &e_iso, &fetched_clone)?;
+                cli::record_cli_sync_cursor(s, &window_key);
                 Ok(())
             } else {
                 s.upsert_calendar_events(&fetched_clone)
@@ -109,6 +121,41 @@ pub(super) async fn get_calendar_event(
         fetched
     };
     Ok(Json(json!({ "event": event })))
+}
+
+pub(super) async fn patch_calendar_event(
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<PatchCalendarEventBody>,
+) -> Result<Json<Value>, ApiError> {
+    let time = |raw: Option<&str>| {
+        raw.map(CalendarEditTime::parse)
+            .transpose()
+            .map_err(|e| ApiError::bad_request(format!("{e:#}")))
+    };
+    let (start, end) = (time(body.start.as_deref())?, time(body.end.as_deref())?);
+    let body_html = cli::draft_edit_html(body.markdown.as_deref(), None);
+    let edit = CalendarEventEdit {
+        subject: body.subject.as_deref(),
+        start: start.as_ref(),
+        end: end.as_ref(),
+        location: body.location.as_deref(),
+        body_html: body_html.as_deref(),
+        if_match: if_match_header(&headers)?,
+    };
+    if edit.is_empty() {
+        return Err(ApiError::bad_request(
+            "Provide subject, start, end, location, or body to update.",
+        ));
+    }
+    let updated = match state.graph.edit_calendar_event(&id, &edit).await {
+        Ok(ev) => ev,
+        Err(err) => return Err(map_graph_error(&state.graph, err).await),
+    };
+    let cached = updated.clone();
+    let _ = with_storage(&state.storage, move |s| s.upsert_calendar_events(&[cached])).await;
+    Ok(Json(json!({ "ok": true, "event": updated })))
 }
 
 pub(super) async fn create_calendar_event(
@@ -256,8 +303,7 @@ pub(super) async fn list_todo_tasks(
     let lid_for_read = list_id.clone();
     let include_completed = query.all;
     let (cached, fresh) = with_storage(&state.storage, move |s| {
-        let cursor_key = format!("cli:todo_tasks:{lid_for_read}");
-        let is_fresh = cli::is_cursor_fresh(s, &[cursor_key.as_str()], ttl);
+        let is_fresh = cli::todo_tasks_fresh(s, &lid_for_read, include_completed, ttl);
         let tasks = s.list_todo_tasks(Some(&lid_for_read), include_completed)?;
         Ok((tasks, is_fresh))
     })
@@ -278,10 +324,11 @@ pub(super) async fn list_todo_tasks(
         with_storage(&state.storage, move |s| {
             if reached_end {
                 s.replace_todo_tasks_for_list(&lid_for_store, include_completed, &fetched_clone)?;
+                let key = cli::todo_tasks_key(&lid_for_store, include_completed);
+                cli::record_cli_sync_cursor(s, &key);
             } else {
                 s.upsert_todo_tasks(&fetched_clone)?;
             }
-            cli::record_cli_sync_cursor(s, &format!("cli:todo_tasks:{lid_for_store}"));
             s.list_todo_tasks(Some(&lid_for_store), include_completed)
         })
         .await
@@ -352,8 +399,10 @@ pub(super) async fn create_todo_task(
 pub(super) async fn patch_todo_task(
     State(state): State<Arc<AppState>>,
     Path(task_id): Path<String>,
+    headers: HeaderMap,
     Json(body): Json<PatchTodoTaskBody>,
 ) -> Result<Json<Value>, ApiError> {
+    let if_match = if_match_header(&headers)?;
     let list_query = body
         .list
         .as_deref()
@@ -363,7 +412,7 @@ pub(super) async fn patch_todo_task(
     let resolved = resolve_todo_list_for_api(&state, list_query, false).await?;
     let updated = match state
         .graph
-        .set_todo_task_completed(&resolved.id, &task_id, body.completed)
+        .set_todo_task_completed(&resolved.id, &task_id, body.completed, if_match)
         .await
     {
         Ok(t) => t,
@@ -422,6 +471,7 @@ pub(super) async fn list_contacts(
         .filter(|s| !s.is_empty())
         .map(str::to_string);
 
+    let mut directory = cli::directory_status_json(false, None);
     let contacts = if query.offline {
         let q_clone = q.clone();
         with_storage(&state.storage, move |s| {
@@ -430,14 +480,16 @@ pub(super) async fn list_contacts(
         .await
         .map_err(anyhow_api_error)?
     } else if let Some(ref q_str) = q {
-        let fetched = match state
+        let outcome = match state
             .graph
-            .search_contacts_and_directory(q_str, limit)
+            .search_contacts_and_directory_detailed(q_str, limit)
             .await
         {
             Ok(c) => c,
             Err(err) => return Err(map_graph_error(&state.graph, err).await),
         };
+        directory = cli::directory_status_json(true, outcome.directory_error.as_ref());
+        let fetched = outcome.contacts;
         let fetched_clone = fetched.clone();
         let _ = with_storage(&state.storage, move |s| s.upsert_contacts(&fetched_clone)).await;
         fetched
@@ -458,5 +510,7 @@ pub(super) async fn list_contacts(
         fetched
     };
 
-    Ok(Json(json!({ "contacts": contacts })))
+    Ok(Json(
+        json!({ "contacts": contacts, "directory": directory }),
+    ))
 }

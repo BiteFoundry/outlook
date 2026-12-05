@@ -77,6 +77,8 @@ pub(super) struct GraphOnlineMeetingInfo {
 pub(super) struct GraphCalendarEvent {
     #[serde(default)]
     id: String,
+    #[serde(rename = "@odata.etag", default)]
+    etag: Option<String>,
     #[serde(default)]
     subject: Option<String>,
     #[serde(default)]
@@ -125,6 +127,31 @@ pub(super) struct GraphCalendarEvent {
     recurrence: Option<serde_json::Value>,
     #[serde(rename = "seriesMasterId", default)]
     series_master_id: Option<String>,
+}
+
+/// Teams fences an online meeting's join block with a line of underscores.
+const JOIN_BLOCK_FENCE: &str = "________________";
+
+impl GraphCalendarEvent {
+    /// `new_html` followed by the join block of an online meeting's current body, which a body
+    /// PATCH would otherwise drop.
+    pub(super) fn body_keeping_join_info(&self, new_html: &str) -> String {
+        let old = self
+            .body
+            .as_ref()
+            .and_then(|b| b.content.as_deref())
+            .unwrap_or_default();
+        let keep = self.is_online_meeting == Some(true) && !new_html.contains(JOIN_BLOCK_FENCE);
+        let Some(fence) = old.find(JOIN_BLOCK_FENCE).filter(|_| keep) else {
+            return new_html.to_string();
+        };
+        // Start at the <div> that wraps the fence line, when it is still open there.
+        let start = old[..fence]
+            .rfind("<div")
+            .filter(|&div| !old[div..fence].contains("</div>"))
+            .unwrap_or(fence);
+        crate::graph::mail::splice_body_before(old, start, new_html)
+    }
 }
 
 impl From<GraphCalendarEvent> for CalendarEvent {
@@ -207,6 +234,7 @@ impl From<GraphCalendarEvent> for CalendarEvent {
 
         Self {
             id: raw.id,
+            etag: raw.etag,
             subject: raw.subject.unwrap_or_default(),
             start_iso,
             end_iso,

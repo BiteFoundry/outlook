@@ -249,8 +249,9 @@ impl GraphClient {
             }
             if changed_fields != Some(&[]) {
                 let patch_path = format!("/me/messages/{}", urlencoding::encode(id));
-                let updated: Option<GraphMailMessage> =
-                    self.patch_json_optional(&patch_path, &message).await?;
+                let updated: Option<GraphMailMessage> = self
+                    .patch_json_optional(&patch_path, &message, None)
+                    .await?;
                 progress(DraftSaveChange::Fields {
                     id: id.to_string(),
                     included_attachments: false,
@@ -297,6 +298,7 @@ impl GraphClient {
         subject: Option<&str>,
         body_html: Option<&str>,
         preserve_quote: bool,
+        if_match: Option<&str>,
     ) -> Result<bool> {
         if subject.is_none() && body_html.is_none() {
             bail!("Provide a draft subject or body to update.");
@@ -334,7 +336,8 @@ impl GraphClient {
                 serde_json::json!({ "contentType": "HTML", "content": final_html }),
             );
         }
-        self.patch_json(&path, &fields).await?;
+        self.patch_json_optional::<_, serde::de::IgnoredAny>(&path, &fields, if_match)
+            .await?;
         Ok(quote_preserved)
     }
 

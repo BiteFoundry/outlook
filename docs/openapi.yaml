@@ -348,6 +348,12 @@ paths:
             type: integer
             default: 7
         - $ref: "#/components/parameters/Limit"
+        - name: refresh
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
         - name: offline
           in: query
           required: false
@@ -395,6 +401,37 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [calendar]
+      summary: Update an event's subject, times, location, or body
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                subject:
+                  type: string
+                start:
+                  type: string
+                end:
+                  type: string
+                location:
+                  type: string
+                markdown:
+                  type: string
+      responses:
+        "200":
+          description: Event updated
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
     delete:
       tags: [calendar]
       summary: Delete a calendar event
@@ -508,6 +545,8 @@ paths:
     patch:
       tags: [todo]
       summary: Complete or reopen a To Do task
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
       requestBody:
         required: true
         content:
@@ -525,6 +564,8 @@ paths:
           description: Task updated
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "412":
+          $ref: "#/components/responses/PreconditionFailed"
     delete:
       tags: [todo]
       summary: Delete a To Do task
@@ -586,6 +627,13 @@ components:
         type: integer
         minimum: 1
         maximum: 1000
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: The item's etag, passed to Graph verbatim
+      schema:
+        type: string
   responses:
     BadRequest:
       description: Invalid request
@@ -607,6 +655,12 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
     NotFound:
       description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    PreconditionFailed:
+      description: Graph rejected the If-Match etag because the item changed
       content:
         application/json:
           schema:

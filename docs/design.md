@@ -31,7 +31,7 @@ flowchart LR
         TUI["3-Pane Minimal-Chrome TUI<br/>(src/tui.rs, src/ui/)<br/>Ratatui 0.30 + bitefoundry-tui-chrome"]
         CLI["Scriptable CLI (src/cli/)<br/>--json / -p --print / --pager"]
         API["Local HTTP JSON API (src/serve.rs)<br/>Axum 0.8 on 127.0.0.1:3939"]
-        MCP["MCP Server (src/mcp/)<br/>stdio JSON-RPC 2.0 (24 tools)"]
+        MCP["MCP Server (src/mcp/)<br/>stdio JSON-RPC 2.0 (26 tools)"]
     end
 
     KR --> HTTP

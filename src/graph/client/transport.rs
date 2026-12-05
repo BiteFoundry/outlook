@@ -125,19 +125,25 @@ impl GraphClient {
     }
 
     /// Executes a Graph PATCH request with JSON body and deserializes an optional JSON response (returning `None` on empty/204 body).
+    /// `if_match` (an `@odata.etag` such as `W/"…"`) is sent verbatim as `If-Match`.
     pub async fn patch_json_optional<B: Serialize + ?Sized, T: DeserializeOwned>(
         &self,
         path_or_url: &str,
         body: &B,
+        if_match: Option<&str>,
     ) -> Result<Option<T>> {
         let url = self.resolve_url(path_or_url);
         let json_val = serde_json::to_value(body)?;
+        let headers: Vec<(&str, String)> = if_match
+            .map(|etag| ("If-Match", etag.to_string()))
+            .into_iter()
+            .collect();
         let resp = self
             .execute_with_retry(
                 Method::PATCH,
                 &url,
                 RequestBody::Json(json_val),
-                &[],
+                &headers,
                 true,
                 STANDARD_REQUEST_TIMEOUT,
             )

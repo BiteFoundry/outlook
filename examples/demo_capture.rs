@@ -764,6 +764,7 @@ fn main() {
     app.active_todo_list_id = Some("list-release".to_string());
     app.todo_tasks = vec![
         TodoTask {
+            etag: None,
             id: "t-1".into(),
             list_id: "list-release".into(),
             title: "Promote EU-West & US-East canary to 100%".into(),
@@ -777,6 +778,7 @@ fn main() {
             updated_at: None,
         },
         TodoTask {
+            etag: None,
             id: "t-2".into(),
             list_id: "list-release".into(),
             title: "Publish release notes & SHA256SUMS checksums".into(),
@@ -790,6 +792,7 @@ fn main() {
             updated_at: None,
         },
         TodoTask {
+            etag: None,
             id: "t-3".into(),
             list_id: "list-release".into(),
             title: "Review PR #482 connection pool backpressure tests".into(),
@@ -803,6 +806,7 @@ fn main() {
             updated_at: None,
         },
         TodoTask {
+            etag: None,
             id: "t-4".into(),
             list_id: "list-release".into(),
             title: "Verify Entra ID PKCE scopes & keyring fallback".into(),
@@ -816,6 +820,7 @@ fn main() {
             updated_at: None,
         },
         TodoTask {
+            etag: None,
             id: "t-5".into(),
             list_id: "list-release".into(),
             title: "Enable WAL + FTS5 cache warm-up in daemon".into(),

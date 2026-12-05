@@ -209,8 +209,9 @@ pub struct AppConfig {
     pub token_refresh_mins: u64,
     /// Allow falling back to `TEAMS_TOKEN_FILE` or `teams-cli` stored M365 tokens when no `outlook-cli` token is configured (`OUTLOOK_SHARE_M365_AUTH`, default `true`).
     pub share_m365_auth: bool,
-    /// CLI local cache TTL in seconds (`OUTLOOK_CLI_CACHE_SECS`, default `0`).
-    /// Defaults to `0` so CLI invocations fetch fresh unless `OUTLOOK_CLI_CACHE_SECS`, `cli_cache_ttl_secs`, or `--cached` is used.
+    /// Local cache TTL in seconds for CLI, HTTP and MCP listings (`OUTLOOK_CLI_CACHE_SECS`, default `60`).
+    /// A listing reuses the cache only while a complete fetch of the same folder, calendar window or
+    /// task filter is younger than this; `0` always fetches fresh.
     pub cli_cache_ttl_secs: u64,
     /// Automatically start and attach to the lightweight background sync daemon (`OUTLOOK_AUTO_DAEMON=1|true`, default `false`).
     pub auto_daemon: bool,
@@ -309,7 +310,7 @@ impl AppConfig {
             token_refresh_cmd: String::new(),
             token_refresh_mins: 5,
             share_m365_auth: true,
-            cli_cache_ttl_secs: 0,
+            cli_cache_ttl_secs: 60,
             auto_daemon: false,
             density: DensityMode::default(),
             theme: ThemePreset::default(),

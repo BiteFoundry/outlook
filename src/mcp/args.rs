@@ -59,12 +59,15 @@ fn validate_mail_read_args(name: &str, args: &Args<'_>) -> Result<(), String> {
                 name,
                 &[
                     "folder", "limit", "cursor", "unread", "flagged", "focused", "compact",
-                    "offline",
+                    "offline", "refresh",
                 ],
             )?;
             args.optional_str("folder").map_err(err_msg)?;
             args.bounded_usize("limit", 25, 1, 200).map_err(err_msg)?;
-            args.optional_str("cursor").map_err(err_msg)?;
+            let cursor = args.optional_str("cursor").map_err(err_msg)?;
+            if cursor.is_some() && args.optional_bool("refresh").map_err(err_msg)? == Some(true) {
+                return Err("cursor cannot be combined with refresh".to_string());
+            }
             args.optional_bool("unread").map_err(err_msg)?;
             args.optional_bool("flagged").map_err(err_msg)?;
             args.optional_bool("focused").map_err(err_msg)?;
@@ -113,7 +116,7 @@ fn validate_mail_read_args(name: &str, args: &Args<'_>) -> Result<(), String> {
 
 fn validate_mail_write_args(name: &str, args: &Args<'_>) -> Result<(), String> {
     match name {
-        "send_mail" => {
+        "send_mail" | "create_draft" => {
             let to = args.required_str_array("to").map_err(err_msg)?;
             cli::check_recipient_addresses(&to).map_err(format_error)?;
             args.required_str("subject").map_err(err_msg)?;
@@ -131,6 +134,11 @@ fn validate_mail_write_args(name: &str, args: &Args<'_>) -> Result<(), String> {
             args.optional_bool("save_to_sent_items").map_err(err_msg)?;
             Ok(())
         }
+        "send_draft" => {
+            only(args, name, &["message_id"])?;
+            args.required_str("message_id").map_err(err_msg)?;
+            Ok(())
+        }
         "reply_mail" => {
             args.required_str("message_id").map_err(err_msg)?;
             args.required_text("body").map_err(err_msg)?;
@@ -145,8 +153,10 @@ fn validate_mail_write_args(name: &str, args: &Args<'_>) -> Result<(), String> {
             Ok(())
         }
         "update_draft" => {
-            only(args, name, &["message_id", "subject", "body", "body_html"])?;
+            let allowed = ["message_id", "subject", "body", "body_html", "if_match"];
+            only(args, name, &allowed)?;
             args.required_str("message_id").map_err(err_msg)?;
+            args.optional_str("if_match").map_err(err_msg)?;
             let subject = args.optional_text("subject").map_err(err_msg)?;
             let body = args.optional_text("body").map_err(err_msg)?;
             let html = args.optional_text("body_html").map_err(err_msg)?;
@@ -259,9 +269,29 @@ fn validate_calendar_args(name: &str, args: &Args<'_>) -> Result<(), String> {
             Ok(())
         }
         "update_event" => {
-            only(args, name, &["event_id", "subject", "start", "end"])?;
+            only(
+                args,
+                name,
+                &[
+                    "event_id",
+                    "subject",
+                    "start",
+                    "end",
+                    "location",
+                    "body",
+                    "body_html",
+                    "if_match",
+                ],
+            )?;
             args.required_str("event_id").map_err(err_msg)?;
+            args.optional_str("if_match").map_err(err_msg)?;
             let subject = args.optional_text("subject").map_err(err_msg)?;
+            let location = args.optional_str("location").map_err(err_msg)?;
+            let body = args.optional_text("body").map_err(err_msg)?;
+            let html = args.optional_text("body_html").map_err(err_msg)?;
+            if body.is_some() && html.is_some() {
+                return Err("Provide either body or body_html.".into());
+            }
             let start = args
                 .optional_text("start")
                 .map_err(err_msg)?
@@ -276,8 +306,16 @@ fn validate_calendar_args(name: &str, args: &Args<'_>) -> Result<(), String> {
                 .map(CalendarEditTime::parse)
                 .transpose()
                 .map_err(format_error)?;
-            if subject.is_none() && start.is_none() && end.is_none() {
-                return Err("Provide an event subject, start, or end to update.".into());
+            if subject.is_none()
+                && start.is_none()
+                && end.is_none()
+                && location.is_none()
+                && body.is_none()
+                && html.is_none()
+            {
+                return Err(
+                    "Provide an event subject, start, end, location, or body to update.".into(),
+                );
             }
             Ok(())
         }
@@ -344,8 +382,9 @@ fn validate_workspace_args(name: &str, args: &Args<'_>) -> Result<(), String> {
             Ok(())
         }
         "update_task" => {
-            only(args, name, &["task_id", "list", "title", "due"])?;
+            only(args, name, &["task_id", "list", "title", "due", "if_match"])?;
             args.required_str("task_id").map_err(err_msg)?;
+            args.optional_str("if_match").map_err(err_msg)?;
             args.optional_str("list").map_err(err_msg)?;
             let title = args.optional_text("title").map_err(err_msg)?;
             let due = args
@@ -382,8 +421,10 @@ pub fn validate_tool_args(name: &str, arguments: &Value) -> Result<(), String> {
         | "get_message"
         | "download_attachment"
         | "search_mail" => validate_mail_read_args(name, &args),
-        "send_mail" | "reply_mail" | "forward_mail" | "update_draft" | "update_message"
-        | "delete_message" => validate_mail_write_args(name, &args),
+        "send_mail" | "create_draft" | "send_draft" | "reply_mail" | "forward_mail"
+        | "update_draft" | "update_message" | "delete_message" => {
+            validate_mail_write_args(name, &args)
+        }
         "list_events" | "get_event" | "create_event" | "update_event" | "respond_event"
         | "delete_event" => validate_calendar_args(name, &args),
         "whoami" | "list_todo_lists" | "list_tasks" | "create_task" | "complete_task"

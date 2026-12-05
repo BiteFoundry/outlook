@@ -63,6 +63,9 @@ pub(crate) fn error_code(err: &anyhow::Error) -> &'static str {
         .strip_prefix(crate::graph::GRAPH_API_ERROR_PREFIX)
         .and_then(|rest| rest.split_once("): ").map(|(_, d)| d))
         .unwrap_or(&msg);
+    if graph_detail.starts_with("412 ") {
+        return "precondition_failed";
+    }
     if msg.starts_with("Sign-in required")
         || graph_detail.starts_with("401 ")
         || graph_detail
@@ -380,6 +383,35 @@ pub(crate) fn is_cursor_fresh(storage: &Storage, scope_keys: &[&str], ttl_secs: 
     }
     false
 }
+
+/// A folder's cached mail answers any filter and limit once its delta sync has run to the end.
+pub(crate) fn mail_cache_fresh(storage: &Storage, folder_id: &str, ttl_secs: u64) -> bool {
+    let key = format!("mail_delta:{folder_id}");
+    is_cursor_fresh(storage, &[key.as_str()], ttl_secs)
+        && matches!(storage.get_sync_cursor(&key), Ok(Some(c)) if c.delta_link.is_some())
+}
+
+/// Cursor recorded after the whole `start..end` calendar window was fetched.
+pub(crate) fn calendar_window_key(start_iso: &str, end_iso: &str) -> String {
+    format!("cli:cal:{start_iso}..{end_iso}")
+}
+
+/// Cursor recorded after every open task (or every task) of a list was fetched.
+pub(crate) fn todo_tasks_key(list_id: &str, include_completed: bool) -> String {
+    let kind = if include_completed { "all" } else { "open" };
+    format!("cli:todo_tasks:{kind}:{list_id}")
+}
+
+/// The listing's own complete fetch, or one of every task (which covers the open-only listing).
+pub(crate) fn todo_tasks_fresh(storage: &Storage, list_id: &str, all: bool, ttl: u64) -> bool {
+    let this = todo_tasks_key(list_id, all);
+    let every = todo_tasks_key(list_id, true);
+    is_cursor_fresh(storage, &[this.as_str(), every.as_str()], ttl)
+}
+
+/// Attached to a folder listing when Graph could not return the whole folder tree.
+pub(crate) const PARTIAL_FOLDERS_WARNING: &str =
+    "Some mail folders could not be listed from Graph; cached folders fill the gaps until a full listing succeeds.";
 
 pub(crate) fn record_cli_sync_cursor(storage: &Storage, scope_key: &str) {
     let cursor = SyncCursor {

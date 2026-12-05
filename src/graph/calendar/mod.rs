@@ -18,6 +18,29 @@ use crate::models::{CalendarEvent, EventRsvpAction, OutgoingEvent};
 pub(crate) use time::{normalize_graph_event_time, resolve_new_event_times, CalendarEditTime};
 use wire::{build_event_payload, GraphCalendarEvent};
 
+/// Fields an event edit changes; `None` leaves a field as it is.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct CalendarEventEdit<'a> {
+    pub subject: Option<&'a str>,
+    pub start: Option<&'a CalendarEditTime>,
+    pub end: Option<&'a CalendarEditTime>,
+    pub location: Option<&'a str>,
+    pub body_html: Option<&'a str>,
+    /// `@odata.etag` sent verbatim as `If-Match`.
+    pub if_match: Option<&'a str>,
+}
+
+impl CalendarEventEdit<'_> {
+    /// `true` when the edit would change nothing.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.subject.is_none()
+            && self.start.is_none()
+            && self.end.is_none()
+            && self.location.is_none()
+            && self.body_html.is_none()
+    }
+}
+
 /// Allows `GraphClient::respond_calendar_event` to accept either `EventRsvpAction` or `&str` / `String`.
 pub trait IntoEventRsvp {
     fn into_rsvp_str(self) -> Cow<'static, str>;
@@ -187,25 +210,28 @@ impl GraphClient {
         event: &OutgoingEvent,
     ) -> Result<CalendarEvent> {
         let payload = build_event_payload(event);
-        self.patch_calendar_event(event_id, &payload).await
+        self.patch_calendar_event(event_id, &payload, None).await
     }
 
     pub(crate) async fn edit_calendar_event(
         &self,
         event_id: &str,
-        subject: Option<&str>,
-        start: Option<&CalendarEditTime>,
-        end: Option<&CalendarEditTime>,
+        edit: &CalendarEventEdit<'_>,
     ) -> Result<CalendarEvent> {
-        if subject.is_none() && start.is_none() && end.is_none() {
-            bail!("Provide an event subject, start, or end to update.");
+        if edit.is_empty() {
+            bail!("Provide an event subject, start, end, location, or body to update.");
         }
         let mut payload = serde_json::json!({});
-        if let Some(subject) = subject {
+        if let Some(subject) = edit.subject {
             payload["subject"] = serde_json::json!(subject);
         }
-        if start.is_some() || end.is_some() {
-            let path = format!("/me/events/{}?$select=id,start,end,isAllDay,type,originalStartTimeZone,originalEndTimeZone",
+        if let Some(location) = edit.location {
+            payload["location"] = serde_json::json!({ "displayName": location });
+        }
+        let (start, end) = (edit.start, edit.end);
+        if start.is_some() || end.is_some() || edit.body_html.is_some() {
+            let body_fields = edit.body_html.map_or("", |_| ",isOnlineMeeting,body");
+            let path = format!("/me/events/{}?$select=id,start,end,isAllDay,type,originalStartTimeZone,originalEndTimeZone{body_fields}",
                 urlencoding::encode(event_id.trim()));
             let current: GraphCalendarEvent = self.get_json(&path).await?;
             if let Some(start) = start {
@@ -221,17 +247,26 @@ impl GraphClient {
             {
                 bail!("Event end must be after start.");
             }
+            if let Some(html) = edit.body_html {
+                payload["body"] = serde_json::json!({
+                    "contentType": "HTML",
+                    "content": current.body_keeping_join_info(html),
+                });
+            }
         }
-        self.patch_calendar_event(event_id, &payload).await
+        self.patch_calendar_event(event_id, &payload, edit.if_match)
+            .await
     }
 
     async fn patch_calendar_event(
         &self,
         event_id: &str,
         payload: &serde_json::Value,
+        if_match: Option<&str>,
     ) -> Result<CalendarEvent> {
         let path = format!("/me/events/{}", urlencoding::encode(event_id.trim()));
-        let updated: Option<GraphCalendarEvent> = self.patch_json_optional(&path, payload).await?;
+        let updated: Option<GraphCalendarEvent> =
+            self.patch_json_optional(&path, payload, if_match).await?;
         match updated {
             Some(ev) => Ok(CalendarEvent::from(ev)),
             None => self.get_calendar_event(event_id).await,

@@ -307,6 +307,7 @@ impl AppState {
 
     pub(crate) fn mail_summary_from(msg: &MailMessage) -> MailMessage {
         MailMessage {
+            etag: None,
             id: msg.id.clone(),
             internet_message_id: msg.internet_message_id.clone(),
             conversation_id: msg.conversation_id.clone(),

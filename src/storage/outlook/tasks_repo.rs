@@ -254,6 +254,7 @@ pub fn delete_todo_task(conn: &Connection, task_id: &str) -> Result<()> {
 
 fn map_todo_task_row(row: &Row<'_>) -> rusqlite::Result<TodoTask> {
     Ok(TodoTask {
+        etag: None,
         id: row.get(0)?,
         list_id: row.get(1)?,
         title: row.get(2)?,

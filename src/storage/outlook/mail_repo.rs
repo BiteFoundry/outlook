@@ -409,6 +409,7 @@ pub(super) fn map_mail_message_row(row: &Row<'_>) -> rusqlite::Result<MailMessag
         meeting_req_json.and_then(|s| serde_json::from_str(&s).ok());
 
     Ok(MailMessage {
+        etag: None,
         id: row.get(0)?,
         internet_message_id: row.get(1)?,
         conversation_id: row.get(2)?,
@@ -463,6 +464,7 @@ fn map_mail_summary_row(row: &Row<'_>) -> rusqlite::Result<MailMessage> {
         meeting_req_json.and_then(|s| serde_json::from_str(&s).ok());
 
     Ok(MailMessage {
+        etag: None,
         id: row.get(0)?,
         internet_message_id: row.get(1)?,
         conversation_id: row.get(2)?,

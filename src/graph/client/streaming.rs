@@ -84,10 +84,12 @@ impl GraphClient {
         Ok(out)
     }
 
-    /// Streams a Graph or external asset download directly to `dest_path` using a 64 KiB `BufWriter`.
+    /// Streams a Graph or external asset download into `file` through a 64 KiB `BufWriter`;
+    /// `dest_path` names the file in errors, and the caller removes it when this fails.
     pub async fn get_to_file(
         &self,
         url_or_path: &str,
+        file: &mut tokio::fs::File,
         dest_path: &Path,
         use_bearer: bool,
     ) -> Result<u64> {
@@ -103,38 +105,24 @@ impl GraphClient {
             )
             .await?;
 
-        let file = tokio::fs::File::create(dest_path).await.with_context(|| {
-            format!("Failed to create destination file: {}", dest_path.display())
-        })?;
         let mut writer = tokio::io::BufWriter::with_capacity(64 * 1024, file);
         let mut stream = resp.bytes_stream();
         let mut total_written: u64 = 0;
 
         while let Some(chunk_res) = stream.next().await {
-            let chunk = match chunk_res {
-                Ok(c) => c,
-                Err(err) => {
-                    let _ = tokio::fs::remove_file(dest_path).await;
-                    return Err(err).context("Failed to stream download chunk");
-                }
-            };
-            if let Err(err) = writer.write_all(&chunk).await {
-                let _ = tokio::fs::remove_file(dest_path).await;
-                return Err(err).with_context(|| {
-                    format!(
-                        "Failed to write downloaded bytes to {}",
-                        dest_path.display()
-                    )
-                });
-            }
+            let chunk = chunk_res.context("Failed to stream download chunk")?;
+            writer.write_all(&chunk).await.with_context(|| {
+                format!(
+                    "Failed to write downloaded bytes to {}",
+                    dest_path.display()
+                )
+            })?;
             total_written += chunk.len() as u64;
         }
-        if let Err(err) = writer.flush().await {
-            let _ = tokio::fs::remove_file(dest_path).await;
-            return Err(err).with_context(|| {
-                format!("Failed to flush downloaded file {}", dest_path.display())
-            });
-        }
+        writer
+            .flush()
+            .await
+            .with_context(|| format!("Failed to flush downloaded file {}", dest_path.display()))?;
         Ok(total_written)
     }
 }

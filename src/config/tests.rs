@@ -166,7 +166,7 @@ fn test_app_config_env_overrides_and_fallbacks() {
         ]);
         assert_eq!(data_dir(), PathBuf::from(&dir_str));
         let def = AppConfig::default();
-        assert_eq!(def.cli_cache_ttl_secs, 0);
+        assert_eq!(def.cli_cache_ttl_secs, 60);
         assert_eq!(def.client_id, "azure-cid");
         assert!(def.share_m365_auth);
         assert!(def.group_threads);
@@ -189,6 +189,20 @@ fn test_app_config_env_overrides_and_fallbacks() {
                 Some(LEGACY_TEAMS_APP_DIR_NAME)
             );
         }
+    }
+
+    {
+        // `0` in the environment always fetches, over config.toml and the default of 60.
+        let _guard = EnvVarGuard::set(&[
+            ("OUTLOOK_CONFIG_DIR", Some(&dir_str)),
+            ("OUTLOOK_CLI_CACHE_SECS", Some("0")),
+        ]);
+        assert_eq!(AppConfig::load().cli_cache_ttl_secs, 0);
+        let configured = AppConfig {
+            cli_cache_ttl_secs: 60,
+            ..AppConfig::default()
+        };
+        assert_eq!(crate::cli::cli_cache_ttl_secs(&configured), 0);
     }
     assert_eq!(Persona::detect(), Persona::Outlook);
     assert_eq!(Persona::Outlook.bin_name(), "outlook");

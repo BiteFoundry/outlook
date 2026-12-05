@@ -19,7 +19,7 @@ Environment Variables:
   OUTLOOK_CLIENT_ID / OUTLOOK_TENANT_ID Override Entra app Client ID / Tenant ID
   OUTLOOK_CONFIG_DIR / OUTLOOK_DATA_DIR Override config and local SQLite cache directories
   OUTLOOK_SERVE_ALLOWED_HOSTS=<HOSTS>   Extra Host names (comma-separated) a keyless `serve` accepts besides loopback
-  OUTLOOK_CLI_CACHE_SECS=<SECS>         Local cache TTL in seconds for CLI read commands [default: 0; --cached/--fast prefers cache]
+  OUTLOOK_CLI_CACHE_SECS=<SECS>         Local cache TTL in seconds for CLI/HTTP/MCP listings [default: 60; 0 always fetches; --cached/--fast prefers cache]
   OUTLOOK_AUTO_DAEMON=1                 Auto-start/connect to background sync daemon (config.toml: auto_daemon = true) [default: false]
   OUTLOOK_IMAGE_PROTOCOL=<PROTO>        Terminal image protocol (auto, kitty, iterm2, sixel, halfblock)
 

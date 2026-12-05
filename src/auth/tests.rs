@@ -1323,3 +1323,85 @@ async fn test_from_tokens_is_ephemeral_and_never_persists_to_disk() {
     assert!(mgr.current_tokens().await.is_none());
     assert!(cred_path.exists());
 }
+
+#[tokio::test]
+async fn diagnostic_auth_refreshes_in_memory_and_leaves_the_credential_file_untouched() {
+    use axum::{routing::post, Json, Router};
+
+    let _env_lock = ENV_LOCK.lock().await;
+    let _env_guard = EnvVarGuard::clear_auth_env();
+    let dir = tempdir().unwrap();
+    let config_dir_str = dir.path().to_string_lossy().to_string();
+    let _override_guard = EnvVarGuard::set(&[
+        ("OUTLOOK_CONFIG_DIR", Some(&config_dir_str)),
+        ("OUTLOOK_DISABLE_KEYRING", Some("1")),
+    ]);
+    let app = Router::new().route(
+        "/tenant-diag/oauth2/v2.0/token",
+        post(|| async {
+            Json(serde_json::json!({
+                "access_token": "diag-refreshed-tok",
+                "refresh_token": "diag-new-rt",
+                "expires_in": 3600
+            }))
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let cfg = AppConfig {
+        auth_base_url: format!("http://{addr}"),
+        client_id: "cid-diag".into(),
+        tenant_id: "tenant-diag".into(),
+        share_m365_auth: false,
+        ..AppConfig::default()
+    };
+    let cred_path = dir.path().join("credentials.json");
+    let expiring = StoredTokens {
+        access_token: "diag-old-tok".into(),
+        refresh_token: Some("diag-rt-0".into()),
+        expires_at: chrono::Utc::now().timestamp() + 30,
+        client_id: "cid-diag".into(),
+        tenant_id: "tenant-diag".into(),
+        user_id: None,
+        user_display_name: None,
+        user_email: None,
+        auth_mode: "pkce".into(),
+    };
+    save_tokens_to_path(&expiring, &cred_path).unwrap();
+    let before = std::fs::read(&cred_path).unwrap();
+
+    // `whoami`/`doctor`: read the stored sign-in, refresh it (expiring soon), record the /me profile.
+    let diag = AuthManager::new(cfg.clone()).unwrap().without_persistence();
+    assert_eq!(
+        diag.current_tokens().await.unwrap().access_token,
+        "diag-old-tok"
+    );
+    assert_eq!(
+        diag.refresh_now().await.unwrap().access_token,
+        "diag-refreshed-tok"
+    );
+    diag.update_identity("u1".into(), "Diag User".into(), None)
+        .await
+        .unwrap();
+    assert_eq!(
+        diag.current_tokens().await.unwrap().user_id.as_deref(),
+        Some("u1")
+    );
+    assert_eq!(
+        std::fs::read(&cred_path).unwrap(),
+        before,
+        "diagnostics rewrote credentials.json"
+    );
+
+    // Real commands keep persisting the refreshed sign-in.
+    let real = AuthManager::new(cfg).unwrap();
+    assert_eq!(
+        real.refresh_now().await.unwrap().access_token,
+        "diag-refreshed-tok"
+    );
+    let stored = load_tokens_from_path(&cred_path).unwrap().unwrap();
+    assert_eq!(stored.access_token, "diag-refreshed-tok");
+}

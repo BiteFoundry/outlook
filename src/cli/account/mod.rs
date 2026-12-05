@@ -124,16 +124,16 @@ pub(super) async fn cmd_login(
             config_changed = true;
         }
     }
-    if config_changed {
-        cfg.save()?;
-    }
-
     let auth = AuthManager::new(cfg.clone())?;
     let tokens = auth.login(&opts).await?;
     let graph = GraphClient::new(cfg.clone(), auth.clone())?;
     let me = graph.get_me().await?;
     auth.update_identity(me.id.clone(), me.display_name.clone(), me.email.clone())
         .await?;
+    // Only a sign-in that reached the profile keeps the new client/tenant ids.
+    if config_changed {
+        cfg.save()?;
+    }
 
     let updated = auth.current_tokens().await.unwrap_or(tokens);
 
@@ -322,7 +322,7 @@ fn print_whoami_text(
 }
 
 pub(super) async fn cmd_whoami(cfg: &AppConfig, persona: Persona, json_out: bool) -> Result<()> {
-    let auth = AuthManager::new(cfg.clone())?;
+    let auth = AuthManager::new(cfg.clone())?.without_persistence();
     let mut tokens = match auth.current_tokens().await {
         Some(t) => t,
         None => return bail_not_signed_in(cfg, persona).map(|_| ()),

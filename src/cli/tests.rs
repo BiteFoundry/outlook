@@ -290,12 +290,16 @@ fn parses_calendar_tasks_contacts_serve_mcp_and_daemon() {
             api_key,
             allow_keyless,
             cors_origin,
+            mcp_allow_write,
+            mcp_max_output_chars,
         } => {
             assert_eq!(bind, "127.0.0.1");
             assert_eq!(port, 3939);
             assert!(api_key.is_none());
             assert!(!allow_keyless);
             assert!(cors_origin.is_empty());
+            assert!(!mcp_allow_write, "POST /mcp is read-only unless opted in");
+            assert_eq!(mcp_max_output_chars, 32_000);
         }
         other => panic!("unexpected command: {other:?}"),
     }
@@ -523,9 +527,10 @@ fn parses_hyphen_text_and_markdown_values_across_all_audit_paths() {
             cli.command.unwrap(),
             Command::Reply {
                 message_id,
-                body_md,
+                body_md: Some(body_md),
                 all: true,
                 json: true,
+                ..
             } if message_id == "id" && body_md == sample
         ));
         let cli = parse_cli_from(["outlook", "reply", "id", "--all", sample]).unwrap();
@@ -533,9 +538,10 @@ fn parses_hyphen_text_and_markdown_values_across_all_audit_paths() {
             cli.command.unwrap(),
             Command::Reply {
                 message_id,
-                body_md,
+                body_md: Some(body_md),
                 all: true,
                 json: false,
+                ..
             } if message_id == "id" && body_md == sample
         ));
 
@@ -557,6 +563,7 @@ fn parses_hyphen_text_and_markdown_values_across_all_audit_paths() {
                 to,
                 comment_md: Some(comment),
                 json: true,
+                ..
             } if message_id == "id" && to == vec!["audit@example.invalid"] && comment == sample
         ));
         let cli = parse_cli_from([
@@ -586,7 +593,9 @@ fn parses_hyphen_text_and_markdown_values_across_all_audit_paths() {
                 subject: None,
                 body: Some(body),
                 body_html: None,
+                if_match: None,
                 json: true,
+                ..
             } if message_id == "id" && body == sample
         ));
         let cli =
@@ -671,6 +680,7 @@ fn parses_hyphen_text_and_markdown_values_across_all_audit_paths() {
                 response,
                 comment: Some(comment),
                 json: true,
+                ..
             } if event_id == "id" && response == "accept" && comment == sample
         ));
 
@@ -737,6 +747,7 @@ fn parses_hyphen_text_and_markdown_values_across_all_audit_paths() {
             to,
             comment_md: None,
             json: true,
+            ..
         } if message_id == "id" && to == vec!["audit@example.invalid"]
     ));
 }
@@ -789,7 +800,7 @@ fn preserves_equals_positional_separator_flags_missing_values_and_help() {
         assert!(matches!(
             cli.command.unwrap(),
             Command::Reply {
-                body_md,
+                body_md: Some(body_md),
                 all: false,
                 json: true,
                 ..
@@ -1626,5 +1637,75 @@ async fn non_tty_or_json_never_auto_launches_browser_login_and_returns_not_authe
             .await
             .expect_err("expected cmd_tui in non-TTY without auth to fail fast");
         assert_eq!(error_code(&tui_err), "not_authenticated");
+    }
+}
+
+#[tokio::test]
+async fn text_inputs_accept_a_file_or_stdin_slot_but_not_both_forms() {
+    let cli = parse_cli_from(["outlook", "reply", "id", "--body-file", "-"]).unwrap();
+    assert!(matches!(
+        cli.command.unwrap(),
+        Command::Reply { body_md: None, body_file: Some(path), .. } if path.as_os_str() == "-"
+    ));
+    assert!(parse_cli_from(["outlook", "reply", "id"]).is_err());
+    let cli = parse_cli_from(["outlook", "edit-draft", "id", "--body-html", "- <b>x</b>"]).unwrap();
+    assert!(matches!(
+        cli.command.unwrap(),
+        Command::EditDraft { body_html: Some(html), .. } if html == "- <b>x</b>"
+    ));
+    let both_bodies = [
+        "outlook",
+        "edit-draft",
+        "id",
+        "--body-file",
+        "a.md",
+        "--body-html-file",
+        "b.html",
+    ];
+    assert!(parse_cli_from(both_bodies).is_err());
+
+    // Inline text and its file slot together fail before any sign-in or network use.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("text.md");
+    std::fs::write(&path, "from file").unwrap();
+    let path = path.to_str().unwrap();
+    let cfg = AppConfig::default();
+    let cases: [&[&str]; 3] = [
+        &["outlook", "reply", "m", "inline", "--body-file", path],
+        &[
+            "outlook",
+            "rsvp",
+            "e",
+            "accept",
+            "--comment",
+            "inline",
+            "--comment-file",
+            path,
+        ],
+        &[
+            "outlook",
+            "add-task",
+            "t",
+            "--notes",
+            "inline",
+            "--notes-file",
+            path,
+        ],
+    ];
+    for argv in cases {
+        let cmd = parse_cli_from(argv.iter().copied())
+            .unwrap()
+            .command
+            .unwrap();
+        let err = match cmd {
+            cmd @ Command::Reply { .. } => dispatch_mail_write_command(&cfg, cmd).await,
+            cmd @ Command::Rsvp { .. } => super::dispatch_calendar_command(&cfg, cmd).await,
+            cmd => super::dispatch_workspace_command(&cfg, cmd).await,
+        }
+        .unwrap_err();
+        assert!(
+            format!("{err:#}").contains("cannot be used together"),
+            "{argv:?}: {err:#}"
+        );
     }
 }

@@ -470,6 +470,7 @@ mod tests {
         assert!(notes.chars().count() >= 150);
 
         let task = TodoTask {
+            etag: None,
             id: "t1".into(),
             list_id: "l1".into(),
             title: title.to_string(),

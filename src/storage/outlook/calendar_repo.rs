@@ -311,6 +311,7 @@ fn map_calendar_event_row(row: &Row<'_>) -> rusqlite::Result<CalendarEvent> {
         crate::graph::calendar::normalize_graph_event_time(&end_raw, &time_zone, is_all_day);
 
     Ok(CalendarEvent {
+        etag: None,
         id: row.get(0)?,
         subject: row.get(1)?,
         start_iso,

@@ -12,6 +12,7 @@ outlook serve --api-key secret123     # require Bearer secret123 or x-api-key: s
 outlook serve --token secret123       # --token is an alias for --api-key
 outlook serve --allow-keyless         # loopback only, no authentication
 outlook serve --cors-origin http://localhost:5173   # let one browser app call the API
+outlook serve --mcp-allow-write       # also expose write tools on POST /mcp
 outlook api                           # alias for `serve`
 ```
 
@@ -23,11 +24,13 @@ outlook api                           # alias for `serve`
 - `--cors-origin <ORIGIN>` (repeatable) allows one browser origin, written as `scheme://host[:port]`. No origin is allowed by default.
 - Requires an existing login (`outlook login`), `OUTLOOK_ACCESS_TOKEN`, `OUTLOOK_TOKEN_FILE`, or a shared M365 session (`teams-cli` / `TEAMS_TOKEN_FILE` when `OUTLOOK_SHARE_M365_AUTH=true`).
 - On startup, `outlook serve` spawns the background sync engine so the local SQLite cache stays warm while serving requests.
+- `POST /mcp` serves the [MCP tools](MCP.md) over Streamable HTTP behind the same key. It is read-only by default: write tools are hidden and rejected (`get_message` with `mark_read: true` included) until `--mcp-allow-write` is given. `--mcp-max-output-chars` (default 32,000) sets its truncation threshold. Arguments that name files on the server host (`attachments`, `output_dir`) are rejected.
 
 ## Conventions
 
 - All responses are JSON (`Content-Type: application/json`).
-- Errors use `{"error": "<message>"}` with HTTP `400`, `401`, `403`, `404`, or `500`.
+- Errors use `{"error": "<message>"}` with HTTP `400`, `401`, `403`, `404`, `412`, or `500`.
+- Mail messages, events, and tasks include `etag` (Graph `@odata.etag`) when Graph returned one. `PATCH /v1/calendar/events/{id}` and `PATCH /v1/todo/tasks/{id}` pass an `If-Match` header to Graph verbatim. Graph v1.0 does not document `If-Match` for these updates, so a stale value returns `412` only where Graph enforces it.
 - `limit` is clamped to `1..=1000`.
 - Mail folder parameters accept a folder ID, display name/prefix, or well-known alias (`inbox`, `sent`, `drafts`, `archive`, `trash`, `junk`).
 - To Do list parameters default to `"tasks"` and accept a list ID, display name, or `"default"` / `"tasks"` / `"defaultList"`.
@@ -99,7 +102,7 @@ curl http://127.0.0.1:3939/v1/whoami -H "Authorization: Bearer secret123"
 
 #### `GET /v1/mail/folders?refresh=false&offline=false`
 
-Lists Outlook mail folders with unread and total item counts.
+Lists Outlook mail folders with unread and total item counts. When Graph cannot list the whole folder tree, the response adds `warnings` and keeps the cached folders the listing missed.
 
 ```bash
 curl "http://127.0.0.1:3939/v1/mail/folders?refresh=true"
@@ -263,9 +266,9 @@ curl "http://127.0.0.1:3939/v1/mail/search?q=quarterly&remote=true&limit=20"
 
 ### Calendar
 
-#### `GET /v1/calendar/events?from=&to=&days=7&limit=50&offline=false`
+#### `GET /v1/calendar/events?from=&to=&days=7&limit=50&refresh=false&offline=false`
 
-Lists calendar events within a time window (`from` / `to` accept aliases `start` / `end` as ISO-8601 or `YYYY-MM-DD`; defaults to now through `+7` days).
+Lists calendar events within a time window (`from` / `to` accept aliases `start` / `end` as ISO-8601 or `YYYY-MM-DD`; defaults to now through `+7` days). A window fetched completely within `OUTLOOK_CLI_CACHE_SECS` (default 60) is answered from the cache; `refresh=true` fetches it again.
 
 ```bash
 curl "http://127.0.0.1:3939/v1/calendar/events?days=14"
@@ -319,6 +322,16 @@ Reads full details and attendees for a calendar event.
 curl "http://127.0.0.1:3939/v1/calendar/events/AAMkAGI2..."
 ```
 
+#### `PATCH /v1/calendar/events/{id}`
+
+Updates only the fields given: `subject`, `start` / `end` (aliases `start_iso` / `end_iso`; wall-clock values use the event's own time zone, RFC3339 values are instants), `location`, and `markdown` (alias `body`). A body edit on an online meeting keeps its join block. Send the event's `etag` as `If-Match` to make the edit conditional.
+
+```bash
+curl -X PATCH http://127.0.0.1:3939/v1/calendar/events/AAMkAGI2... \
+  -H "Content-Type: application/json" -H 'If-Match: W/"DwAAABYAAAA..."' \
+  -d '{"location":"Room 5A","markdown":"Moved to **Room 5A**."}'
+```
+
 #### `POST /v1/calendar/events/{id}/rsvp`
 
 Responds to a meeting invitation (`response`: `"accept"` | `"tentative"` | `"decline"`, optional `comment`).
@@ -367,7 +380,7 @@ curl -X POST http://127.0.0.1:3939/v1/todo/tasks \
 
 #### `PATCH /v1/todo/tasks/{id}`
 
-Marks a To Do task completed or incomplete (`{ "list"?: "tasks", "completed": true }`).
+Marks a To Do task completed or incomplete (`{ "list"?: "tasks", "completed": true }`). Accepts `If-Match` like the calendar `PATCH`.
 
 ```bash
 curl -X PATCH http://127.0.0.1:3939/v1/todo/tasks/TASK_ID \
@@ -387,7 +400,7 @@ curl -X DELETE "http://127.0.0.1:3939/v1/todo/tasks/TASK_ID?list=tasks"
 
 #### `GET /v1/contacts?q=&limit=50&offline=false`
 
-Lists personal Outlook contacts (`/me/contacts`) or, when `q` (alias `query`) is provided, searches both personal contacts and the Entra ID organization directory (`/users`).
+Lists personal Outlook contacts (`/me/contacts`) or, when `q` (alias `query`) is provided, searches both personal contacts and the Entra ID organization directory (`/users`). The response's `directory` (`{ "status": "ok|forbidden|error|not_queried", "error": string|null }`) reports a failed directory search while personal contacts are still returned.
 
 ```bash
 curl "http://127.0.0.1:3939/v1/contacts?q=alice&limit=20"

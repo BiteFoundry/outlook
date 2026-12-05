@@ -11,10 +11,8 @@ use super::super::{
     context::{map_graph_err, map_graph_result, resolve_mail_folder_mcp, with_storage},
 };
 
-pub(in crate::mcp) async fn handle_send_mail(
-    graph: &GraphClient,
-    args: Args<'_>,
-) -> Result<Value, String> {
+/// The message `send_mail` sends and `create_draft` saves.
+fn outgoing_mail(args: &Args<'_>) -> Result<OutgoingMail, String> {
     let to = args.required_str_array("to").map_err(err_msg)?;
     let subject = args.required_str("subject").map_err(err_msg)?;
     let body = args.required_text("body").map_err(err_msg)?;
@@ -53,11 +51,11 @@ pub(in crate::mcp) async fn handle_send_mail(
         .unwrap_or(true);
     let body_html = crate::parser::compile_outgoing_mail_html(&body, &[], None);
 
-    let outgoing = OutgoingMail {
-        subject: subject.clone(),
+    Ok(OutgoingMail {
+        subject,
         body_html,
         body_markdown: Some(body),
-        to: to.clone(),
+        to,
         cc,
         bcc,
         importance,
@@ -68,14 +66,44 @@ pub(in crate::mcp) async fn handle_send_mail(
         forward_of_id: None,
         draft_id: None,
         save_to_sent_items,
-    };
+    })
+}
+
+pub(in crate::mcp) async fn handle_send_mail(
+    graph: &GraphClient,
+    args: Args<'_>,
+) -> Result<Value, String> {
+    let outgoing = outgoing_mail(&args)?;
     map_graph_result(graph, graph.send_mail(&outgoing).await).await?;
 
     Ok(json!({
         "ok": true,
-        "to": to,
-        "subject": subject,
+        "to": outgoing.to,
+        "subject": outgoing.subject,
     }))
+}
+
+/// Saves a new draft; `send_draft` sends it by the returned `message_id`.
+pub(in crate::mcp) async fn handle_create_draft(
+    graph: &GraphClient,
+    storage: &Storage,
+    args: Args<'_>,
+) -> Result<Value, String> {
+    let saved = map_graph_result(graph, graph.save_draft(&outgoing_mail(&args)?).await).await?;
+    let payload =
+        json!({ "ok": true, "message_id": saved.id, "etag": saved.etag, "subject": saved.subject });
+    let _ = with_storage(storage, move |s| s.upsert_mail_messages(&[saved])).await;
+    Ok(payload)
+}
+
+/// Sends a saved draft with one `POST …/send`; an unconfirmed send is reported, never repeated.
+pub(in crate::mcp) async fn handle_send_draft(
+    graph: &GraphClient,
+    args: Args<'_>,
+) -> Result<Value, String> {
+    let id = args.required_str("message_id").map_err(err_msg)?;
+    map_graph_result(graph, graph.send_saved_draft(&id).await).await?;
+    Ok(json!({ "ok": true, "message_id": id }))
 }
 
 pub(in crate::mcp) async fn handle_reply_mail(
@@ -136,17 +164,25 @@ pub(in crate::mcp) async fn handle_update_draft(
     let body_html = args.optional_text("body_html").map_err(err_msg)?;
     let html = cli::draft_edit_html(body.as_deref(), body_html.as_deref());
     let preserve_quote = body.is_some();
+    let if_match = args.optional_str("if_match").map_err(err_msg)?;
     let quote_preserved = map_graph_result(
         graph,
         graph
-            .edit_mail_draft(&id, subject.as_deref(), html.as_deref(), preserve_quote)
+            .edit_mail_draft(
+                &id,
+                subject.as_deref(),
+                html.as_deref(),
+                preserve_quote,
+                if_match.as_deref(),
+            )
             .await,
     )
     .await?;
+    let mut payload = json!({ "ok": true, "message_id": id });
     if let Ok(updated) = graph.get_mail_message(&id).await {
+        payload["etag"] = json!(updated.etag);
         let _ = with_storage(storage, move |s| s.upsert_mail_messages(&[updated])).await;
     }
-    let mut payload = json!({ "ok": true, "message_id": id });
     if html.is_some() {
         payload["quote_preserved"] = json!(quote_preserved);
     }

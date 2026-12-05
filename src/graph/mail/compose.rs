@@ -112,6 +112,12 @@ pub(super) fn splice_draft_body_preserving_quote(
     let Some(boundary) = find_quote_boundary(existing_html) else {
         return (new_html.to_string(), false);
     };
+    (splice_body_before(existing_html, boundary, new_html), true)
+}
+
+/// Replaces the body content before `boundary` with `new_html`, keeping the HTML shell and the
+/// content from `boundary` on.
+pub(crate) fn splice_body_before(existing_html: &str, boundary: usize, new_html: &str) -> String {
     let head = &existing_html[..boundary];
     let tail = &existing_html[boundary..];
     let head_lower = head.to_ascii_lowercase();
@@ -125,9 +131,9 @@ pub(super) fn splice_draft_body_preserving_quote(
         }
     }) {
         let shell = format!("{}{tail}", &head[..body_end]);
-        (prepend_to_thread_html(new_html, &shell), true)
+        prepend_to_thread_html(new_html, &shell)
     } else {
-        (format!("{new_html}{tail}"), true)
+        format!("{new_html}{tail}")
     }
 }
 

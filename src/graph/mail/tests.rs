@@ -1496,3 +1496,172 @@ async fn test_save_draft_with_progress_skips_trailing_get_when_fetch_saved_false
         "fetch_saved=false must skip trailing GET /me/messages/{{id}}"
     );
 }
+
+type Recorded = std::sync::Arc<std::sync::Mutex<Vec<(String, Option<String>, serde_json::Value)>>>;
+
+/// A Graph stand-in that records each request's route, `If-Match` and JSON body, and answers an
+/// `If-Match: W/"stale"` with Graph's 412.
+async fn spawn_patch_recorder() -> (GraphClient, Recorded) {
+    use axum::{
+        body::Bytes,
+        http::{HeaderMap, Method, StatusCode, Uri},
+        response::IntoResponse,
+        Json, Router,
+    };
+    use serde_json::json;
+
+    let seen = Recorded::default();
+    let log = std::sync::Arc::clone(&seen);
+    let app = Router::new().fallback(
+        move |method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
+            let log = std::sync::Arc::clone(&log);
+            async move {
+                let route = format!("{method} {}", uri.path());
+                let if_match = headers
+                    .get("if-match")
+                    .map(|v| v.to_str().unwrap().to_string());
+                let sent = serde_json::from_slice(&body).unwrap_or_default();
+                log.lock()
+                    .unwrap()
+                    .push((route.clone(), if_match.clone(), sent));
+                if if_match.as_deref() == Some("W/\"stale\"") {
+                    let error = json!({ "error": {
+                        "code": "ErrorIrresolvableConflict",
+                        "message": "The change key does not match the current item."
+                    } });
+                    return (StatusCode::PRECONDITION_FAILED, Json(error)).into_response();
+                }
+                let reply = match route.as_str() {
+                    "GET /v1.0/me/messages/d1" => json!({ "id": "d1", "isDraft": true }),
+                    "PATCH /v1.0/me/messages/d1" => json!({ "id": "d1", "@odata.etag": "W/\"m3\"" }),
+                    "GET /v1.0/me/events/e1" => json!({
+                        "id": "e1",
+                        "isOnlineMeeting": true,
+                        "start": { "dateTime": "2026-12-10T09:00:00.0000000", "timeZone": "UTC" },
+                        "end": { "dateTime": "2026-12-10T10:00:00.0000000", "timeZone": "UTC" },
+                        "body": { "contentType": "html", "content": "<html><body><p>Old agenda</p><div>________________________________<br>Microsoft Teams meeting<br><a href=\"https://teams.microsoft.com/l/meetup-join/abc\">Join the meeting now</a></div></body></html>" }
+                    }),
+                    "PATCH /v1.0/me/events/e1" => {
+                        json!({ "id": "e1", "@odata.etag": "W/\"e3\"", "subject": "Moved" })
+                    }
+                    "PATCH /v1.0/me/todo/lists/L1/tasks/t1" => {
+                        json!({ "id": "t1", "@odata.etag": "W/\"t3\"", "title": "Done" })
+                    }
+                    _ => return StatusCode::NOT_FOUND.into_response(),
+                };
+                Json(reply).into_response()
+            }
+        },
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    (test_graph_client(&format!("http://{addr}/v1.0")), seen)
+}
+
+#[tokio::test]
+async fn draft_event_and_task_edits_send_if_match_verbatim_and_surface_412() {
+    use crate::graph::calendar::CalendarEventEdit;
+
+    let (client, seen) = spawn_patch_recorder().await;
+    let event_edit = |etag| CalendarEventEdit {
+        subject: Some("Moved"),
+        if_match: etag,
+        ..CalendarEventEdit::default()
+    };
+
+    client
+        .edit_mail_draft("d1", Some("Subject"), None, false, Some("W/\"m2\""))
+        .await
+        .unwrap();
+    let event = client
+        .edit_calendar_event("e1", &event_edit(Some("W/\"e2\"")))
+        .await
+        .unwrap();
+    assert_eq!(event.etag.as_deref(), Some("W/\"e3\""));
+    let task = client
+        .edit_todo_task("L1", "t1", Some("Done"), None, Some("W/\"t2\""))
+        .await
+        .unwrap();
+    assert_eq!(task.etag.as_deref(), Some("W/\"t3\""));
+    client
+        .edit_mail_draft("d1", Some("Subject"), None, false, None)
+        .await
+        .unwrap();
+
+    let patches = |seen: &Recorded| -> Vec<(String, Option<String>)> {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .filter(|(route, _, _)| route.starts_with("PATCH"))
+            .map(|(route, etag, _)| (route.clone(), etag.clone()))
+            .collect()
+    };
+    let etag = |s: &str| Some(s.to_string());
+    assert_eq!(
+        patches(&seen),
+        vec![
+            ("PATCH /v1.0/me/messages/d1".to_string(), etag("W/\"m2\"")),
+            ("PATCH /v1.0/me/events/e1".to_string(), etag("W/\"e2\"")),
+            (
+                "PATCH /v1.0/me/todo/lists/L1/tasks/t1".to_string(),
+                etag("W/\"t2\"")
+            ),
+            ("PATCH /v1.0/me/messages/d1".to_string(), None),
+        ]
+    );
+
+    // A stale etag is reported as a failed precondition, and the edit is not retried without it.
+    let stale = Some("W/\"stale\"");
+    let errors = [
+        client
+            .edit_mail_draft("d1", Some("Subject"), None, false, stale)
+            .await
+            .unwrap_err(),
+        client
+            .edit_calendar_event("e1", &event_edit(stale))
+            .await
+            .unwrap_err(),
+        client
+            .edit_todo_task("L1", "t1", Some("Done"), None, stale)
+            .await
+            .unwrap_err(),
+    ];
+    for err in &errors {
+        assert_eq!(
+            crate::cli::error_code(err),
+            "precondition_failed",
+            "{err:#}"
+        );
+    }
+    let after = patches(&seen);
+    assert_eq!(after.len(), 7);
+    assert!(after[4..].iter().all(|(_, sent)| sent.as_deref() == stale));
+}
+
+#[tokio::test]
+async fn event_body_edit_keeps_the_online_meeting_join_block() {
+    use crate::graph::calendar::CalendarEventEdit;
+
+    let (client, seen) = spawn_patch_recorder().await;
+    let edit = CalendarEventEdit {
+        body_html: Some("<p>New agenda</p>"),
+        location: Some("Room 1"),
+        ..CalendarEventEdit::default()
+    };
+    client.edit_calendar_event("e1", &edit).await.unwrap();
+
+    let seen = seen.lock().unwrap();
+    let (_, if_match, sent) = seen
+        .iter()
+        .find(|(route, _, _)| route == "PATCH /v1.0/me/events/e1")
+        .unwrap();
+    assert_eq!(*if_match, None);
+    assert_eq!(sent["location"]["displayName"], "Room 1");
+    let html = sent["body"]["content"].as_str().unwrap();
+    assert!(html.contains("<p>New agenda</p>"), "{html}");
+    assert!(html.contains("meetup-join/abc"), "join link kept: {html}");
+    assert!(!html.contains("Old agenda"), "{html}");
+}

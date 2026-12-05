@@ -974,6 +974,7 @@ mod tests {
             .unwrap();
         storage
             .upsert_todo_tasks(&[TodoTask {
+                etag: None,
                 id: "t-1".to_string(),
                 list_id: "list-1".to_string(),
                 title: "Ship Outlook".to_string(),
@@ -1583,6 +1584,7 @@ mod tests {
                 true,
                 &[
                     TodoTask {
+                        etag: None,
                         id: "t1".into(),
                         list_id: "l1".into(),
                         title: "Keep".into(),
@@ -1596,6 +1598,7 @@ mod tests {
                         updated_at: None,
                     },
                     TodoTask {
+                        etag: None,
                         id: "t2".into(),
                         list_id: "l1".into(),
                         title: "Delete me".into(),
@@ -1616,6 +1619,7 @@ mod tests {
                 "l1",
                 true,
                 &[TodoTask {
+                    etag: None,
                     id: "t1".into(),
                     list_id: "l1".into(),
                     title: "Keep".into(),

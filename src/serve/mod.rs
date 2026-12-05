@@ -28,8 +28,8 @@ use tokio::{net::TcpListener, sync::mpsc};
 pub use self::types::{
     AttachmentDownloadBody, CalendarEventsQuery, ContactsQuery, CreateCalendarEventBody,
     CreateTodoTaskBody, DeleteTodoTaskQuery, ForwardMailBody, HealthResponse, MailMessagesQuery,
-    MailSearchQuery, OfflineQuery, PatchMailBody, PatchTodoTaskBody, RefreshOfflineQuery,
-    ReplyMailBody, RsvpEventBody, SendMailBody, TodoTasksQuery,
+    MailSearchQuery, OfflineQuery, PatchCalendarEventBody, PatchMailBody, PatchTodoTaskBody,
+    RefreshOfflineQuery, ReplyMailBody, RsvpEventBody, SendMailBody, TodoTasksQuery,
 };
 use crate::{
     auth::diagnose_access_token_scopes,
@@ -51,6 +51,10 @@ pub struct ServeOptions {
     pub allow_keyless: bool,
     /// Browser origins allowed to call the API (exact match). Empty: no browser origin is allowed.
     pub cors_origins: Vec<String>,
+    /// Expose write tools on `POST /mcp` (`--mcp-allow-write`).
+    pub mcp_allow_write: bool,
+    /// Truncation threshold for `POST /mcp` tool results (`--mcp-max-output-chars`).
+    pub mcp_max_output_chars: usize,
 }
 
 impl Default for ServeOptions {
@@ -61,6 +65,8 @@ impl Default for ServeOptions {
             api_key: None,
             allow_keyless: false,
             cors_origins: Vec::new(),
+            mcp_allow_write: false,
+            mcp_max_output_chars: bitefoundry_mcp::DEFAULT_MAX_OUTPUT_CHARS,
         }
     }
 }
@@ -88,6 +94,8 @@ pub struct RouterSecurity {
     pub allowed_hosts: Vec<String>,
     /// Browser origins allowed to call the API, compared exactly with the `Origin` header.
     pub cors_origins: Vec<String>,
+    /// Expose write tools on `POST /mcp`; read-only by default.
+    pub mcp_allow_write: bool,
 }
 
 /// Shared state passed to every axum request handler.
@@ -97,7 +105,21 @@ pub struct AppState {
     pub storage: Storage,
 }
 
-fn build_inner_router(config: AppConfig, graph: GraphClient, storage: Storage) -> Router {
+/// The REST routes and `POST /mcp`, shared by [`build_router_with_security`] and [`run`].
+fn build_inner_router(
+    config: AppConfig,
+    graph: GraphClient,
+    storage: Storage,
+    mcp_allow_write: bool,
+    mcp_max_output_chars: usize,
+) -> Router {
+    let mcp = crate::mcp::http_router(
+        config.clone(),
+        graph.clone(),
+        storage.clone(),
+        mcp_allow_write,
+        mcp_max_output_chars,
+    );
     let state = Arc::new(AppState {
         config,
         graph,
@@ -138,6 +160,7 @@ fn build_inner_router(config: AppConfig, graph: GraphClient, storage: Storage) -
         .route(
             "/v1/calendar/events/{id}",
             get(routes_cal_tasks::get_calendar_event)
+                .patch(routes_cal_tasks::patch_calendar_event)
                 .delete(routes_cal_tasks::delete_calendar_event),
         )
         .route(
@@ -155,6 +178,7 @@ fn build_inner_router(config: AppConfig, graph: GraphClient, storage: Storage) -
         )
         .route("/v1/contacts", get(routes_cal_tasks::list_contacts))
         .with_state(state)
+        .merge(mcp)
 }
 
 /// Build the `axum::Router` for the local Outlook HTTP JSON API with the given key (`None`: keyless)
@@ -204,7 +228,13 @@ pub fn build_router_with_security(
     .with_allowed_hosts(security.allowed_hosts);
     let auth_cfg = AuthConfig::new(auth).with_accept_x_api_key(true);
     let hardened_cfg = HardenedServeConfig::new(guard, auth_cfg);
-    let inner = build_inner_router(config, graph, storage);
+    let inner = build_inner_router(
+        config,
+        graph,
+        storage,
+        security.mcp_allow_write,
+        bitefoundry_mcp::DEFAULT_MAX_OUTPUT_CHARS,
+    );
     harden_router(inner, &hardened_cfg)
 }
 
@@ -225,7 +255,13 @@ pub async fn run(
         hardened_cfg.guard = hardened_cfg.guard.with_allowed_hosts(extra_hosts);
     }
     let auth = hardened_cfg.auth.auth.clone();
-    let inner = build_inner_router(config.clone(), graph.clone(), storage.clone());
+    let inner = build_inner_router(
+        config.clone(),
+        graph.clone(),
+        storage.clone(),
+        opts.mcp_allow_write,
+        opts.mcp_max_output_chars,
+    );
     let app = harden_router(inner, &hardened_cfg);
 
     let listener = TcpListener::bind(addr)
@@ -300,8 +336,20 @@ pub(super) fn anyhow_api_error(err: anyhow::Error) -> ApiError {
         "not_found" => ApiError::not_found(msg),
         "not_authenticated" | "token_expired" => ApiError::unauthorized(msg),
         "forbidden" => ApiError::forbidden(msg),
+        "precondition_failed" => {
+            ApiError::new(StatusCode::PRECONDITION_FAILED, "precondition_failed", msg)
+        }
         _ => ApiError::internal(msg),
     }
+}
+
+/// The request's `If-Match` value, passed to Graph verbatim.
+pub(super) fn if_match_header(headers: &axum::http::HeaderMap) -> Result<Option<&str>, ApiError> {
+    let invalid = |_| ApiError::bad_request("If-Match must be visible ASCII");
+    headers
+        .get(axum::http::header::IF_MATCH)
+        .map(|value| value.to_str().map_err(invalid))
+        .transpose()
 }
 
 pub(super) async fn map_graph_error(graph: &GraphClient, err: anyhow::Error) -> ApiError {
@@ -457,8 +505,8 @@ pub fn openapi_document() -> Value {
         ),
         (
             "/v1/calendar/events/{id}",
-            "get delete",
-            "Read or delete a calendar event",
+            "get patch delete",
+            "Read, update (subject, times, location, body), or delete a calendar event",
         ),
         (
             "/v1/calendar/events/{id}/rsvp",

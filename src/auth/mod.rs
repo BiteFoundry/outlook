@@ -168,6 +168,8 @@ pub struct AuthManager {
     tokens: Arc<RwLock<Option<StoredTokens>>>,
     refresh_mutex: Arc<tokio::sync::Mutex<()>>,
     ephemeral: bool,
+    /// `false` keeps refreshed tokens and profile updates in memory ([`Self::without_persistence`]).
+    persist: bool,
     #[cfg(test)]
     token_path_override: Option<PathBuf>,
     #[cfg(test)]
@@ -193,6 +195,7 @@ impl AuthManager {
             tokens: Arc::new(RwLock::new(loaded)),
             refresh_mutex: Arc::new(tokio::sync::Mutex::new(())),
             ephemeral: false,
+            persist: true,
             #[cfg(test)]
             token_path_override: None,
             #[cfg(test)]
@@ -214,6 +217,7 @@ impl AuthManager {
             tokens: Arc::new(RwLock::new(Some(tokens))),
             refresh_mutex: Arc::new(tokio::sync::Mutex::new(())),
             ephemeral: true,
+            persist: true,
             #[cfg(test)]
             token_path_override: None,
             #[cfg(test)]
@@ -236,9 +240,17 @@ impl AuthManager {
             tokens: Arc::new(RwLock::new(None)),
             refresh_mutex: Arc::new(tokio::sync::Mutex::new(())),
             ephemeral: true,
+            persist: true,
             token_path_override: None,
             legacy_teams_dir_override: None,
         }
+    }
+
+    /// For diagnostics (`whoami`, `doctor`): refreshes, shared-session exchanges and profile
+    /// updates stay in memory; nothing is written to the keyring or the credential file.
+    pub fn without_persistence(mut self) -> Self {
+        self.persist = false;
+        self
     }
 
     #[cfg(test)]
@@ -254,6 +266,9 @@ impl AuthManager {
     }
 
     fn persist_tokens(&self, tokens: &StoredTokens) -> Result<()> {
+        if !self.persist {
+            return Ok(());
+        }
         #[cfg(test)]
         if let Some(ref path) = self.token_path_override {
             return save_tokens_to_path(tokens, path);

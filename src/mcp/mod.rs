@@ -53,6 +53,8 @@ struct OutlookMcpHandler {
     graph: GraphClient,
     storage: Storage,
     read_only: bool,
+    /// Serving `POST /mcp`: the client runs elsewhere and may not name files on this host.
+    remote: bool,
     tools: Vec<McpToolDef>,
 }
 
@@ -63,8 +65,24 @@ impl OutlookMcpHandler {
             graph,
             storage,
             read_only,
+            remote: false,
             tools: tool_defs(),
         }
+    }
+
+    /// Rejects the arguments that name a file on this host when the client is remote.
+    fn check_remote(&self, name: &str, args: &Value) -> Result<(), String> {
+        let field = match name {
+            "download_attachment" => "output_dir",
+            "send_mail" | "create_draft" => "attachments",
+            _ => return Ok(()),
+        };
+        if self.remote && args.get(field).is_some_and(|v| !v.is_null()) {
+            return Err(format!(
+                "{name}: {field} names files on the server host and is not available over HTTP MCP"
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -79,23 +97,46 @@ impl McpHandler for OutlookMcpHandler {
         args: Value,
     ) -> BoxFuture<'a, Result<ToolCallOutput, McpError>> {
         Box::pin(async move {
-            let outcome = match validate_tool_args(name, &args) {
-                Ok(()) => {
-                    call_tool(
-                        &self.config,
-                        &self.graph,
-                        &self.storage,
-                        self.read_only,
-                        name,
-                        &args,
-                    )
-                    .await
-                }
+            let checked =
+                validate_tool_args(name, &args).and_then(|()| self.check_remote(name, &args));
+            let outcome = match checked {
+                Ok(()) => call_tool(
+                    &self.config,
+                    &self.graph,
+                    &self.storage,
+                    self.read_only,
+                    name,
+                    &args,
+                )
+                .await
+                .map(|mut value| {
+                    // A remote client gets the name inside the server's download directory.
+                    if self.remote && name == "download_attachment" {
+                        value["path"] = value["file_name"].clone();
+                    }
+                    value
+                }),
                 Err(error) => Err(error),
             };
             Ok(to_tool_output(outcome))
         })
     }
+}
+
+/// `POST /mcp` for `outlook serve`: write tools stay hidden and rejected unless `allow_write`.
+pub(crate) fn http_router(
+    config: AppConfig,
+    graph: GraphClient,
+    storage: Storage,
+    allow_write: bool,
+    max_output_chars: usize,
+) -> axum::Router {
+    let options = server_config(!allow_write, max_output_chars);
+    let handler = OutlookMcpHandler {
+        remote: true,
+        ..OutlookMcpHandler::new(config, graph, storage, options.read_only)
+    };
+    bitefoundry_serve::mcp_router(options, std::sync::Arc::new(handler))
 }
 
 /// Run the stdio MCP server until stdin reaches EOF.
@@ -179,9 +220,11 @@ async fn call_tool(
     match name {
         "whoami" => workspace::handle_whoami(config, graph).await,
         "list_mail_folders" => mail::handle_list_mail_folders(config, graph, storage, args).await,
-        "list_messages" => mail::handle_list_messages(graph, storage, args).await,
+        "list_messages" => mail::handle_list_messages(config, graph, storage, args).await,
         "get_message" => mail::handle_get_message(graph, storage, args, read_only).await,
         "send_mail" => mail::handle_send_mail(graph, args).await,
+        "create_draft" => mail::handle_create_draft(graph, storage, args).await,
+        "send_draft" => mail::handle_send_draft(graph, args).await,
         "reply_mail" => mail::handle_reply_mail(graph, args).await,
         "forward_mail" => mail::handle_forward_mail(graph, args).await,
         "update_draft" => mail::handle_update_draft(graph, storage, args).await,

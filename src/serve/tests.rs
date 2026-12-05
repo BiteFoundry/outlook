@@ -308,6 +308,7 @@ async fn offline_sqlite_routes_and_openapi_3_1_work() {
         .unwrap();
     storage
         .upsert_todo_tasks(&[TodoTask {
+            etag: None,
             id: "task-1".to_string(),
             list_id: "list-default".to_string(),
             title: "Verify release checksums".to_string(),
@@ -659,6 +660,7 @@ async fn cors_answers_only_origins_that_were_opted_in() {
         api_key: Some("secret-key".to_string()),
         allowed_hosts: Vec::new(),
         cors_origins: vec!["http://localhost:5173".to_string()],
+        mcp_allow_write: false,
     })
     .await;
     let client = reqwest::Client::new();
@@ -760,6 +762,7 @@ async fn keyless_server_accepts_extra_allowed_hosts() {
         api_key: None,
         allowed_hosts: vec!["outlook.lan".to_string()],
         cors_origins: Vec::new(),
+        mcp_allow_write: false,
     })
     .await;
     let client = reqwest::Client::new();
@@ -921,4 +924,460 @@ fn api_error_maps_graph_404_401_and_resolver_ambiguity() {
 
     let missing_folder = map_resolve_error(anyhow::anyhow!("Mail folder not found: Ghost"));
     assert_eq!(missing_folder.status, StatusCode::NOT_FOUND);
+}
+
+/// Serves `app` as a Graph stand-in and returns its `/v1.0` base URL.
+async fn spawn_graph(app: Router) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/v1.0", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    base
+}
+
+/// The real router with Bearer key `secret-key`, signed in against `cfg.graph_base_url`.
+async fn spawn_graph_backed(cfg: AppConfig, storage: Storage, mcp_allow_write: bool) -> String {
+    let auth = AuthManager::from_tokens(
+        cfg.clone(),
+        crate::auth::StoredTokens {
+            access_token: "test-access-token".into(),
+            refresh_token: None,
+            expires_at: 9_999_999_999,
+            client_id: "c".into(),
+            tenant_id: "t".into(),
+            user_id: Some("me-123".into()),
+            user_display_name: None,
+            user_email: None,
+            auth_mode: "access_token".into(),
+        },
+    );
+    let graph = GraphClient::new(cfg.clone(), auth)
+        .unwrap()
+        .with_my_user_id("me-123");
+    let security = RouterSecurity {
+        api_key: Some("secret-key".to_string()),
+        mcp_allow_write,
+        ..RouterSecurity::default()
+    };
+    let router = build_router_with_security(cfg, graph, storage, security);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        axum::serve(listener, router).await.unwrap();
+    });
+    base
+}
+
+#[tokio::test]
+async fn patch_calendar_event_passes_if_match_and_answers_412_for_a_stale_etag() {
+    use axum::{http::HeaderMap, response::IntoResponse};
+    type Seen = Vec<(Option<String>, Value)>;
+
+    let seen: Arc<std::sync::Mutex<Seen>> = Arc::default();
+    let log = Arc::clone(&seen);
+    let graph_base = spawn_graph(Router::new().route(
+        "/v1.0/me/events/e1",
+        patch(move |headers: HeaderMap, Json(body): Json<Value>| {
+            let log = Arc::clone(&log);
+            async move {
+                let if_match = headers
+                    .get("if-match")
+                    .map(|v| v.to_str().unwrap().to_string());
+                log.lock().unwrap().push((if_match.clone(), body));
+                if if_match.as_deref() == Some("W/\"stale\"") {
+                    let error = json!({ "error": { "code": "ErrorIrresolvableConflict", "message": "Change key mismatch." } });
+                    return (StatusCode::PRECONDITION_FAILED, Json(error)).into_response();
+                }
+                Json(json!({
+                    "id": "e1",
+                    "@odata.etag": "W/\"e3\"",
+                    "subject": "Moved",
+                    "location": { "displayName": "Room 1" }
+                }))
+                .into_response()
+            }
+        }),
+    ))
+    .await;
+    let cfg = AppConfig {
+        graph_base_url: graph_base,
+        ..AppConfig::default()
+    };
+    let base = spawn_graph_backed(cfg, Storage::open_in_memory().unwrap(), false).await;
+    let client = reqwest::Client::new();
+    let send = |etag: Option<&str>, body: Value| {
+        let mut req = client
+            .patch(format!("{base}/v1/calendar/events/e1"))
+            .bearer_auth("secret-key")
+            .json(&body);
+        if let Some(etag) = etag {
+            req = req.header("If-Match", etag);
+        }
+        req.send()
+    };
+
+    let res = send(
+        Some("W/\"e2\""),
+        json!({ "subject": "Moved", "location": "Room 1" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body: Value = res.json().await.unwrap();
+    assert_eq!(body["event"]["etag"], "W/\"e3\"");
+    assert_eq!(
+        seen.lock().unwrap()[0],
+        (
+            Some("W/\"e2\"".to_string()),
+            json!({ "subject": "Moved", "location": { "displayName": "Room 1" } })
+        )
+    );
+
+    let res = send(Some("W/\"stale\""), json!({ "subject": "Again" }))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::PRECONDITION_FAILED);
+    assert!(res.text().await.unwrap().contains("precondition_failed"));
+
+    let res = send(None, json!({})).await.unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        seen.lock().unwrap().len(),
+        2,
+        "an empty edit never reaches Graph"
+    );
+}
+
+#[tokio::test]
+async fn calendar_range_reuses_only_a_fresh_complete_fetch_of_the_same_window() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let hits = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&hits);
+    let graph_base = spawn_graph(Router::new().route(
+        "/v1.0/me/calendarView",
+        get(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            async {
+                Json(json!({ "value": [{
+                    "id": "ev-1",
+                    "subject": "Standup",
+                    "start": { "dateTime": "2026-12-01T09:00:00.0000000", "timeZone": "UTC" },
+                    "end": { "dateTime": "2026-12-01T09:30:00.0000000", "timeZone": "UTC" }
+                }] }))
+            }
+        }),
+    ))
+    .await;
+    let client = reqwest::Client::new();
+    let list = |base: &str, query: &str| {
+        client
+            .get(format!("{base}/v1/calendar/events?{query}"))
+            .bearer_auth("secret-key")
+            .send()
+    };
+    let a = "from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z";
+    let b = "from=2026-12-03T00:00:00Z&to=2026-12-04T00:00:00Z";
+    let a_refresh = format!("{a}&refresh=true");
+
+    let cfg = AppConfig {
+        graph_base_url: graph_base,
+        ..AppConfig::default()
+    };
+    let base = spawn_graph_backed(cfg.clone(), Storage::open_in_memory().unwrap(), false).await;
+    for (query, hits_after) in [(a, 1), (a, 1), (b, 2), (a_refresh.as_str(), 3)] {
+        let res = list(&base, query).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body: Value = res.json().await.unwrap();
+        assert_eq!(
+            body["events"].as_array().unwrap().len(),
+            1,
+            "{query}: {body}"
+        );
+        assert_eq!(hits.load(Ordering::SeqCst), hits_after, "{query}");
+    }
+
+    let no_ttl = AppConfig {
+        cli_cache_ttl_secs: 0,
+        ..cfg
+    };
+    let base = spawn_graph_backed(no_ttl, Storage::open_in_memory().unwrap(), false).await;
+    for hits_after in [4, 5] {
+        assert_eq!(list(&base, a).await.unwrap().status(), StatusCode::OK);
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            hits_after,
+            "TTL 0 always fetches"
+        );
+    }
+}
+
+#[tokio::test]
+async fn listings_warn_about_partial_folders_and_report_directory_failures() {
+    use axum::routing::post;
+
+    let graph_base = spawn_graph(
+        Router::new()
+            .route(
+                "/v1.0/me/mailFolders",
+                get(|| async {
+                    Json(json!({ "value": [{ "id": "parent", "displayName": "Projects", "childFolderCount": 1 }] }))
+                }),
+            )
+            // Every child-folder (and well-known folder) sub-request fails.
+            .route(
+                "/v1.0/$batch",
+                post(|Json(batch): Json<Value>| async move {
+                    let failed: Vec<Value> = batch["requests"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|r| json!({ "id": r["id"], "status": 503, "body": {} }))
+                        .collect();
+                    Json(json!({ "responses": failed }))
+                }),
+            )
+            .route(
+                "/v1.0/me/contacts",
+                get(|| async {
+                    Json(json!({ "value": [{ "id": "c-1", "displayName": "Bob", "emailAddresses": [{ "address": "bob@contoso.com" }] }] }))
+                }),
+            )
+            .route(
+                "/v1.0/users",
+                get(|| async {
+                    let denied = json!({ "error": { "code": "Authorization_RequestDenied", "message": "Insufficient privileges" } });
+                    (StatusCode::FORBIDDEN, Json(denied))
+                }),
+            ),
+    )
+    .await;
+    let storage = Storage::open_in_memory().unwrap();
+    storage
+        .upsert_mail_folders(&[MailFolder {
+            id: "cached-child".to_string(),
+            display_name: "Kept".to_string(),
+            well_known_name: None,
+            parent_folder_id: Some("parent".to_string()),
+            child_folder_count: 0,
+            unread_item_count: 0,
+            total_item_count: 0,
+        }])
+        .unwrap();
+    let cfg = AppConfig {
+        graph_base_url: graph_base,
+        ..AppConfig::default()
+    };
+    let base = spawn_graph_backed(cfg, storage, false).await;
+    let client = reqwest::Client::new();
+    let get_json = |path: &str| {
+        let req = client
+            .get(format!("{base}{path}"))
+            .bearer_auth("secret-key");
+        async move { req.send().await.unwrap().json::<Value>().await.unwrap() }
+    };
+
+    let folders = get_json("/v1/mail/folders?refresh=true").await;
+    assert_eq!(
+        folders["warnings"],
+        json!([crate::cli::PARTIAL_FOLDERS_WARNING])
+    );
+    let ids: Vec<&str> = folders["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids.len(),
+        2,
+        "the partial listing keeps the cached child: {ids:?}"
+    );
+
+    let rpc = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": "list_mail_folders", "arguments": { "refresh": true } } });
+    let res: Value = client
+        .post(format!("{base}/mcp"))
+        .bearer_auth("secret-key")
+        .json(&rpc)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let payload: Value =
+        serde_json::from_str(res["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(payload["warnings"], folders["warnings"], "{res}");
+    assert_eq!(payload["returned"], 2);
+
+    let contacts = get_json("/v1/contacts?q=Bob").await;
+    assert_eq!(contacts["contacts"][0]["display_name"], "Bob");
+    assert_eq!(contacts["directory"]["status"], "forbidden", "{contacts}");
+}
+
+#[tokio::test]
+async fn http_mcp_is_authenticated_read_only_by_default_and_keeps_host_paths_local() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cfg = AppConfig {
+        graph_base_url: "http://127.0.0.1:9/v1.0".to_string(),
+        download_dir: tmp.path().to_string_lossy().into_owned(),
+        ..AppConfig::default()
+    };
+    let storage = Storage::open_in_memory().unwrap();
+    storage
+        .upsert_mail_messages(&[MailMessage {
+            id: "msg-1".to_string(),
+            subject: "Report".to_string(),
+            received_at: "2026-11-19T12:00:00Z".to_string(),
+            has_attachments: true,
+            attachments: vec![crate::models::MailAttachment {
+                id: "att-1".to_string(),
+                name: "report.pdf".to_string(),
+                content_type: "application/pdf".to_string(),
+                size: 3,
+                is_inline: false,
+                content_id: None,
+                content_bytes_b64: Some("cGRm".to_string()),
+            }],
+            ..Default::default()
+        }])
+        .unwrap();
+    std::fs::write(tmp.path().join("report.pdf"), b"theirs").unwrap();
+    let read_only = spawn_graph_backed(cfg.clone(), storage.clone(), false).await;
+    let writable = spawn_graph_backed(cfg, storage, true).await;
+
+    let rpc = |base: &str, key: Option<&str>, method: &str, params: Value| {
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        let mut req = reqwest::Client::new()
+            .post(format!("{base}/mcp"))
+            .json(&body);
+        if let Some(key) = key {
+            req = req.bearer_auth(key);
+        }
+        req.send()
+    };
+    let call = |base: &str, name: &str, arguments: Value| {
+        let params = json!({ "name": name, "arguments": arguments });
+        rpc(base, Some("secret-key"), "tools/call", params)
+    };
+    let tool_names = |list: Value| -> Vec<String> {
+        let tools = list["result"]["tools"].as_array().unwrap();
+        tools
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+
+    let res = rpc(&read_only, None, "tools/list", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    let init: Value = rpc(
+        &read_only,
+        Some("secret-key"),
+        "initialize",
+        json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } }),
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(init["result"]["serverInfo"]["name"], "outlook", "{init}");
+
+    // Read-only by default: write tools are hidden and rejected, and marking mail read counts as a write.
+    let list = rpc(&read_only, Some("secret-key"), "tools/list", json!({}));
+    let names = tool_names(list.await.unwrap().json().await.unwrap());
+    assert!(names.iter().any(|n| n == "get_message"), "{names:?}");
+    assert!(
+        !names
+            .iter()
+            .any(|n| ["send_mail", "create_draft", "send_draft"].contains(&n.as_str())),
+        "{names:?}"
+    );
+    let sent: Value = call(
+        &read_only,
+        "send_mail",
+        json!({ "to": ["a@example.com"], "subject": "s", "body": "b" }),
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert!(
+        sent["error"].is_object() || sent["result"]["isError"] == true,
+        "{sent}"
+    );
+    let marked: Value = call(
+        &read_only,
+        "get_message",
+        json!({ "message_id": "msg-1", "mark_read": true, "offline": true }),
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(marked["result"]["isError"], true, "{marked}");
+    assert!(marked.to_string().contains("read-only"), "{marked}");
+
+    // Opted in: write tools appear, but files on the server host stay out of reach.
+    let list = rpc(&writable, Some("secret-key"), "tools/list", json!({}));
+    let names = tool_names(list.await.unwrap().json().await.unwrap());
+    assert!(names.iter().any(|n| n == "send_mail"), "{names:?}");
+    let host_file = tmp.path().join("report.pdf");
+    for (name, arguments) in [
+        (
+            "send_mail",
+            json!({ "to": ["a@example.com"], "subject": "s", "body": "b", "attachments": [host_file] }),
+        ),
+        (
+            "create_draft",
+            json!({ "to": ["a@example.com"], "subject": "s", "body": "b", "attachments": [host_file] }),
+        ),
+        (
+            "download_attachment",
+            json!({ "message_id": "msg-1", "offline": true, "output_dir": tmp.path() }),
+        ),
+    ] {
+        let res: Value = call(&writable, name, arguments)
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(res["result"]["isError"], true, "{res}");
+        assert!(
+            res.to_string().contains("not available over HTTP MCP"),
+            "{res}"
+        );
+    }
+
+    // A remote download lands in the configured directory, next to (not over) an existing file,
+    // and reports its name there.
+    let res: Value = call(
+        &writable,
+        "download_attachment",
+        json!({ "message_id": "msg-1", "offline": true }),
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(res["result"]["isError"], false, "{res}");
+    let payload: Value =
+        serde_json::from_str(res["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(payload["path"], "report (1).pdf");
+    assert_eq!(
+        std::fs::read(tmp.path().join("report (1).pdf")).unwrap(),
+        b"pdf"
+    );
+    assert_eq!(
+        std::fs::read(tmp.path().join("report.pdf")).unwrap(),
+        b"theirs"
+    );
 }

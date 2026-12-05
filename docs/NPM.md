@@ -208,7 +208,7 @@ token_refresh_mins = 5
 | `OUTLOOK_CONFIG_DIR` | Override config/credentials directory |
 | `OUTLOOK_DATA_DIR` | Override SQLite cache (`cache.db`) directory |
 | `OUTLOOK_NO_BROWSER` | Disable automatic browser launch during login (`1` / `true`) |
-| `OUTLOOK_CLI_CACHE_SECS` | CLI read cache TTL in seconds (default `0`; `--cached` / `--fast` forces cache-first reads) |
+| `OUTLOOK_CLI_CACHE_SECS` | CLI/HTTP/MCP read cache TTL in seconds (default `60`; `0` always fetches; `--cached` / `--fast` forces cache-first reads) |
 | `OUTLOOK_AUTO_DAEMON` | Auto-start/attach to the background sync daemon (`1` / `true`, or `config.toml`: `auto_daemon = true`, default `false`) |
 | `OUTLOOK_IMAGE_PROTOCOL` | Terminal image protocol override (`auto`, `kitty`, `iterm2`, `sixel`, `halfblock`) |
 | `OUTLOOK_GITHUB_REPO` | Override GitHub `owner/repo` used by `outlook update` (default `BiteFoundry/outlook`) |
