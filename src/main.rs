@@ -78,8 +78,8 @@ mod tests {
         assert!(needs_multi_thread_runtime(["outlook", "tui"]));
         assert!(needs_multi_thread_runtime(["outlook", "serve"]));
         assert!(needs_multi_thread_runtime(["outlook", "api"]));
-        assert!(needs_multi_thread_runtime(["outlook", "mcp"]));
-        assert!(needs_multi_thread_runtime(["outlook", "mcp-server"]));
+        assert!(!needs_multi_thread_runtime(["outlook", "mcp"]));
+        assert!(!needs_multi_thread_runtime(["outlook", "mcp-server"]));
         assert!(needs_multi_thread_runtime(["outlook", "daemon", "run"]));
 
         for sub in ["status", "stop", "start", "restart"] {

@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 use std::io::Write;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -293,7 +294,7 @@ pub(super) fn pixel_graphics_allowed_for_overlays(overlays: &[Overlay], cache_ke
 fn build_desired_pixels(
     app: &AppState,
     ui: &UiState,
-) -> (Vec<ActivePixelGraphic>, Vec<Option<String>>) {
+) -> (Vec<ActivePixelGraphic>, Vec<Option<Arc<str>>>) {
     let mut desired = Vec::new();
     let mut payloads = Vec::new();
     for pg in &ui.pending_pixel_graphics {
@@ -354,18 +355,18 @@ fn build_desired_pixels(
 
 fn resolve_pixel_payload<'a>(
     graphic: &ActivePixelGraphic,
-    prebuilt: Option<String>,
+    prebuilt: Option<&'a Arc<str>>,
     app: &'a AppState,
 ) -> Option<Cow<'a, str>> {
     if let Some(p) = prebuilt {
-        return Some(Cow::Owned(p));
+        return Some(Cow::Borrowed(&**p));
     }
     let parsed = parse_pixel_key(&graphic.cache_key);
     let rendered = app.image_cache.get(parsed.base_key)?;
     if let Some((sx, sy, vw, vh)) = parsed.crop {
         rendered
-            .viewport_pixel_payload(sx, sy, vw, vh)
-            .map(|(p, _, _)| Cow::Owned(p))
+            .viewport_pixel_payload_cow(sx, sy, vw, vh)
+            .map(|(p, _, _)| p)
             .or_else(|| {
                 (rendered.cols <= vw && rendered.rows <= vh)
                     .then(|| rendered.pixel_payload.as_deref().map(Cow::Borrowed))
@@ -422,7 +423,7 @@ pub(super) fn draw_frame(
     })?;
 
     let term_size = (ui.term_width, ui.term_height);
-    let (desired, mut prebuilt_payloads) = build_desired_pixels(app, ui);
+    let (desired, prebuilt_payloads) = build_desired_pixels(app, ui);
     let plan = pixel_tracker.plan_transition(&desired, term_size);
 
     let (committed, pixels_touched) = if plan.erase_and_redraw {
@@ -450,7 +451,7 @@ pub(super) fn draw_frame(
             |idx, graphic| {
                 resolve_pixel_payload(
                     graphic,
-                    prebuilt_payloads.get_mut(idx).and_then(Option::take),
+                    prebuilt_payloads.get(idx).and_then(Option::as_ref),
                     app,
                 )
             },
@@ -468,7 +469,7 @@ pub(super) fn draw_frame(
             |idx, graphic| {
                 resolve_pixel_payload(
                     graphic,
-                    prebuilt_payloads.get_mut(idx).and_then(Option::take),
+                    prebuilt_payloads.get(idx).and_then(Option::as_ref),
                     app,
                 )
             },

@@ -149,7 +149,7 @@ pub struct PendingPixelGraphic {
     pub protocol: TerminalImageProtocol,
     /// Optional pre-encoded terminal escape sequence (used by `HtmlPreviewOverlay` graphics
     /// cached on the overlay rather than in `AppState::image_cache`).
-    pub payload: Option<String>,
+    pub payload: Option<Arc<str>>,
 }
 
 pub(in crate::ui::app) struct PendingDraftWrite {
