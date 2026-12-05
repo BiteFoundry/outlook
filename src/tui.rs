@@ -296,8 +296,7 @@ async fn wait_for_next_event(
             ui.leader.map(|l| l.expiry(WHICH_KEY_TIMEOUT)),
             pacing
                 .dirty
-                .then(|| pacing.pacer.next_render_deadline(now))
-                .flatten(),
+                .then(|| pacing.pacer.next_render_deadline(now).unwrap_or(now)),
             pacing.next_spinner_at,
             now,
         ),
