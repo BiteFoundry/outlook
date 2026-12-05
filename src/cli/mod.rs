@@ -443,15 +443,8 @@ async fn dispatch_account_ops_command(
             read_only,
             max_output_chars,
         } => {
-            let (_auth, graph, storage) = Box::pin(open_runtime(cfg, false)).await?;
             let options = crate::mcp::server_config(read_only, max_output_chars);
-            Box::pin(crate::mcp::run_with_config(
-                cfg.clone(),
-                graph,
-                storage,
-                options,
-            ))
-            .await
+            Box::pin(crate::mcp::run_with_config(cfg.clone(), options)).await
         }
         Command::Daemon { command } => Box::pin(dispatch_daemon_command(cfg, command)).await,
         _ => unreachable!("non-account-ops command routed to dispatch_account_ops_command"),

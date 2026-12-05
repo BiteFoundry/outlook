@@ -5,11 +5,12 @@ use std::path::Path;
 
 use anyhow::{bail, Result};
 use bitefoundry_runtime::daemon::{
-    ensure_daemon_started_with_exit_handler, is_daemon_alive_fast_at as rt_is_daemon_alive_fast_at,
-    now_rfc3339, query_daemon_status_at as rt_query_daemon_status_at,
-    stop_daemon_at as rt_stop_daemon_at, try_connect_tui_at as rt_try_connect_tui_at,
-    DaemonBackend, DaemonBindOutcome, DaemonHost, DaemonHostConfig, DaemonPaths, DaemonStartConfig,
-    IpcTransportConfig, ScopeMatchPolicy, SyncStatusSnapshot, TuiConnectOptions,
+    auto_spawn_idle_shutdown, ensure_daemon_started_with_exit_handler,
+    is_daemon_alive_fast_at as rt_is_daemon_alive_fast_at, now_rfc3339,
+    query_daemon_status_at as rt_query_daemon_status_at, stop_daemon_at as rt_stop_daemon_at,
+    try_connect_tui_at as rt_try_connect_tui_at, DaemonBackend, DaemonBindOutcome, DaemonHost,
+    DaemonHostConfig, DaemonPaths, DaemonStartConfig, IpcTransportConfig, ScopeMatchPolicy,
+    SyncStatusSnapshot, TuiConnectOptions,
 };
 use tokio::sync::mpsc;
 
@@ -92,6 +93,8 @@ impl DaemonBackend<SyncCommand, FocusTarget, CoreEvent> for OutlookDaemonBackend
     fn on_client_detached(&self, _client_id: u64, remaining_clients: usize) {
         if remaining_clients == 0 {
             self.sync_ctrl.set_focus(FocusTarget::default());
+            let storage = self.storage.clone();
+            tokio::task::spawn_blocking(move || storage.shrink_memory());
         }
     }
 
@@ -141,11 +144,24 @@ async fn query_daemon_status_at(paths: &DaemonPaths) -> Result<DaemonStatus> {
 
 /// Ensures the background daemon process is running, spawning `<current_exe> daemon run` detached if needed.
 pub async fn ensure_daemon_started(cfg: &AppConfig) -> Result<DaemonStatus> {
-    ensure_daemon_started_at(cfg, &current_daemon_paths()).await
+    ensure_daemon_started_at(cfg, &current_daemon_paths(), false).await
 }
 
-async fn ensure_daemon_started_at(cfg: &AppConfig, paths: &DaemonPaths) -> Result<DaemonStatus> {
-    let start_cfg = DaemonStartConfig::new().with_expected_version(env!("CARGO_PKG_VERSION"));
+/// [`ensure_daemon_started`] for a daemon the TUI or CLI starts on the user's behalf; that daemon
+/// exits after 20 minutes with no attached clients.
+pub async fn ensure_daemon_auto_started(cfg: &AppConfig) -> Result<DaemonStatus> {
+    ensure_daemon_started_at(cfg, &current_daemon_paths(), true).await
+}
+
+async fn ensure_daemon_started_at(
+    cfg: &AppConfig,
+    paths: &DaemonPaths,
+    auto: bool,
+) -> Result<DaemonStatus> {
+    let mut start_cfg = DaemonStartConfig::new().with_expected_version(env!("CARGO_PKG_VERSION"));
+    if auto {
+        start_cfg = start_cfg.auto_spawned();
+    }
     let cfg_clone = cfg.clone();
     ensure_daemon_started_with_exit_handler(
         paths,
@@ -347,7 +363,8 @@ async fn run_daemon_with_engine(
 ) -> Result<()> {
     let config = DaemonHostConfig::new(paths, ipc_config(), env!("CARGO_PKG_VERSION"))
         .with_scope(user_id)
-        .with_signals(enable_signals);
+        .with_signals(enable_signals)
+        .with_idle_shutdown_after(auto_spawn_idle_shutdown());
     let backend = OutlookDaemonBackend {
         storage,
         sync_ctrl: sync_ctrl.clone(),

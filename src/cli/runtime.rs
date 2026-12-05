@@ -313,7 +313,7 @@ pub(super) async fn resolve_daemon_warm(cfg: &AppConfig, refresh: bool, cached: 
     let inferred_user_id = infer_user_id_fast_with(cfg, env_tok.as_deref(), &cred_path);
     let daemon_warm = crate::daemon::is_daemon_alive_fast(cfg, inferred_user_id.as_deref());
     if cfg.auto_daemon && !daemon_warm {
-        let _ = crate::daemon::ensure_daemon_started(cfg).await;
+        let _ = crate::daemon::ensure_daemon_auto_started(cfg).await;
     }
     daemon_warm
 }
