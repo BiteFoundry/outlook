@@ -25,7 +25,7 @@ expression: rendered
                         Graph URL             https://graph.microsoft.com/v1.0
                         Load external images  Off
                         Mark mail read        On open
-                        Config file           C:\Users\user\AppData\Roaming\outlook-cli\config.to
+                        Config file           /config/outlook-cli/config.toml
 
                         Changes are saved automatically to config.toml
 
