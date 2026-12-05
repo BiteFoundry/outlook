@@ -310,7 +310,10 @@ fn mark_rects_always_update_marks_only_non_skip_cells_inside_rects() {
     assert_eq!(buf[(1, 1)].diff_option, CellDiffOption::AlwaysUpdate);
     assert_eq!(buf[(2, 1)].diff_option, CellDiffOption::Skip);
     assert_eq!(buf[(3, 2)].diff_option, CellDiffOption::AlwaysUpdate);
-    assert_eq!(buf[(4, 1)].diff_option, CellDiffOption::None);
+    // kit v0.8.0 also covers the erase sequence's +2 columns right and +2 rows bottom.
+    assert_eq!(buf[(5, 3)].diff_option, CellDiffOption::AlwaysUpdate);
+    assert_eq!(buf[(6, 1)].diff_option, CellDiffOption::None);
+    assert_eq!(buf[(1, 0)].diff_option, CellDiffOption::None);
 }
 
 #[test]
