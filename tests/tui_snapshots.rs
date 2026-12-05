@@ -94,11 +94,12 @@ fn scrub_local_tz_offset(rendered: &str) -> String {
     rendered.replace(&local_offset, "(+00:00)")
 }
 
-/// Scrubs the OS-specific `Config file` row inside the `Settings` modal to a fixed POSIX path
-/// while preserving the modal's right border column alignment.
+/// Scrubs the OS-specific `Config file` row inside the borderless `Settings` modal to a fixed
+/// POSIX path while preserving column alignment for any background pane to the right.
 fn scrub_settings_config_path(rendered: &str) -> String {
     const LABEL: &str = " Config file           ";
     const REPLACEMENT: &str = "/config/outlook-cli/config.toml";
+    const VALUE_SLOT_WIDTH: usize = 52;
 
     rendered
         .lines()
@@ -108,20 +109,28 @@ fn scrub_settings_config_path(rendered: &str) -> String {
             };
             let val_start = label_idx + LABEL.len();
             let rest = &line[val_start..];
-            let Some(border_rel) = rest.find('│') else {
-                return line.to_string();
-            };
-            let slot_chars = rest[..border_rel].chars().count();
-            let replacement_chars = REPLACEMENT.chars().count();
-            let padded = if replacement_chars >= slot_chars {
-                REPLACEMENT.chars().take(slot_chars).collect::<String>()
+            let mut consumed = 0usize;
+            let mut suffix_byte = rest.len();
+            for (byte_idx, ch) in rest.char_indices() {
+                if consumed >= VALUE_SLOT_WIDTH {
+                    suffix_byte = byte_idx;
+                    break;
+                }
+                consumed += unicode_width::UnicodeWidthChar::width(ch).unwrap_or(1);
+            }
+            let suffix = &rest[suffix_byte..];
+            let repl_width = unicode_width::UnicodeWidthStr::width(REPLACEMENT);
+            let padded = if repl_width >= VALUE_SLOT_WIDTH {
+                REPLACEMENT
+                    .chars()
+                    .take(VALUE_SLOT_WIDTH)
+                    .collect::<String>()
             } else {
-                format!(
-                    "{REPLACEMENT}{}",
-                    " ".repeat(slot_chars - replacement_chars)
-                )
+                format!("{REPLACEMENT}{}", " ".repeat(VALUE_SLOT_WIDTH - repl_width))
             };
-            format!("{}{}{}", &line[..val_start], padded, &rest[border_rel..])
+            format!("{}{}{}", &line[..val_start], padded, suffix)
+                .trim_end_matches(' ')
+                .to_string()
         })
         .collect::<Vec<_>>()
         .join("\n")
