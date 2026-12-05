@@ -55,7 +55,9 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     ui.todo_list_scroll.area = Rect::default();
     ui.todo_detail_scroll.area = Rect::default();
 
-    let mut hitmap = HitMap::default();
+    // Reuse last frame's allocation; nothing reads `ui.hitmap` while the frame is drawn.
+    let mut hitmap = std::mem::take(&mut ui.hitmap);
+    hitmap.clear();
 
     if let Some(bar_area) = plan.compact_bar {
         bars::draw_compact_bar(frame, bar_area, app, ui, &mut hitmap);

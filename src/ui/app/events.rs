@@ -79,6 +79,8 @@ impl AppState {
                 notify_candidate,
             } => {
                 ui.poll_retrying = false;
+                // Before the folder check: inactive-folder flag/read changes still move the smart badges.
+                self.bump_flags_gen();
                 if self.folder_matches_active(&folder_id) {
                     self.loading_mail = false;
                     self.mail_oldest_reached = false;
@@ -112,6 +114,8 @@ impl AppState {
                 has_more,
                 seq,
             } => {
+                // The older page is already in SQLite, so the smart badges may count more mail.
+                self.bump_flags_gen();
                 if !self.loading_older_mail
                     || seq != self.mail_history_seq
                     || !self.folder_matches_active(&folder_id)

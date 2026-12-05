@@ -82,6 +82,7 @@ pub(crate) struct VisibleMailRowsCache {
 pub(crate) struct MailNavRowsKey {
     pub mail_folders_gen: u64,
     pub mail_data_gen: u64,
+    pub flags_gen: u64,
     pub folders_len: usize,
     pub folders_ptr: usize,
     pub favs_len: usize,

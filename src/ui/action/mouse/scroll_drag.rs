@@ -86,7 +86,7 @@ pub fn handle_mouse_move(column: u16, row: u16, ui: &mut UiState) -> bool {
         }
         _ => false,
     };
-    is_hover_reactive(prev_hit) || is_hover_reactive(next_hit)
+    (is_hover_reactive(prev_hit) || is_hover_reactive(next_hit)) && prev_hit != next_hit
 }
 
 pub(in crate::ui::action) fn handle_drag(

@@ -39,6 +39,7 @@ impl AppState {
             }
         }
         self.bump_mail_gen();
+        self.bump_flags_gen();
         let _ = self.storage.set_mail_read_local(&id, new_read);
         self.refresh_mail_folders_from_storage();
 
@@ -83,6 +84,7 @@ impl AppState {
             }
         }
         self.bump_mail_gen();
+        self.bump_flags_gen();
         let _ = self.storage.set_mail_flagged_local(&id, new_flag);
         if !self.active_mail_is_visible(ui) {
             self.reselect_after_removal(ui, prev_sel);
@@ -215,6 +217,7 @@ impl AppState {
             self.pinned_mail = None;
         }
         self.bump_mail_gen();
+        self.bump_flags_gen();
         if in_trash {
             let _ = self
                 .storage

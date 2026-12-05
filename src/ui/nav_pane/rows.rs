@@ -32,6 +32,7 @@ pub fn build_nav_rows_cached(app: &AppState, ui: &UiState) -> Arc<[NavRow]> {
             let key = MailNavRowsKey {
                 mail_folders_gen: app.mail_folders_gen,
                 mail_data_gen: app.mail_data_gen,
+                flags_gen: app.flags_gen,
                 folders_len: app.mail_folders.len(),
                 folders_ptr: app.mail_folders.as_ptr() as usize,
                 favs_len: app.config.favorite_folders.len(),
@@ -206,15 +207,16 @@ pub(super) fn build_mail_nav_rows(app: &AppState, collapsed: &HashSet<String>) -
     }
 
     // 2. Virtual smart views (mailbox-wide counts from folders/SQLite, never just loaded slice)
+    let (smart_unread, smart_flagged) = app.smart_counts();
     rows.push(virtual_folder_row(
         VIRTUAL_UNREAD_FOLDER,
         "Unread",
-        app.smart_unread_count(),
+        smart_unread,
     ));
     rows.push(virtual_folder_row(
         VIRTUAL_FLAGGED_FOLDER,
         "Flagged",
-        app.smart_flagged_count(),
+        smart_flagged,
     ));
 
     // 3. Well-known folders + their subfolders nested beneath them

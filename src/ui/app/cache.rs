@@ -108,6 +108,19 @@ impl AppState {
             .unwrap_or_else(|| self.mail_messages.iter().filter(|m| !m.is_read).count() as i32)
     }
 
+    /// `(smart_unread_count, smart_flagged_count)`, recounted only when folders or read/flag state change.
+    pub fn smart_counts(&self) -> (i32, i32) {
+        let key = (self.mail_folders_gen, self.flags_gen);
+        if let Some((cached_key, counts)) = self.smart_counts_cache.get() {
+            if cached_key == key {
+                return counts;
+            }
+        }
+        let counts = (self.smart_unread_count(), self.smart_flagged_count());
+        self.smart_counts_cache.set(Some((key, counts)));
+        counts
+    }
+
     /// Mailbox-wide unread count across all non-Deleted-Items folders (never limited to the loaded slice).
     pub fn smart_unread_count(&self) -> i32 {
         if !self.mail_folders.is_empty() {
