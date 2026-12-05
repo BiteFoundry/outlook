@@ -188,6 +188,24 @@ fn draw_overlays(
     for (idx, overlay) in overlays.iter_mut().enumerate() {
         if idx == last_idx {
             hitmap.clear();
+            let needs_scrim = !matches!(
+                overlay,
+                overlays::Overlay::ContextMenu(_)
+                    | overlays::Overlay::ThemePicker(_)
+                    | overlays::Overlay::Confirm(_)
+                    | overlays::Overlay::FilePicker(_)
+                    | overlays::Overlay::PathInput(_)
+                    | overlays::Overlay::Links(_)
+                    | overlays::Overlay::HtmlPreview(_)
+                    | overlays::Overlay::ImagePreview(_)
+            );
+            if needs_scrim {
+                bitefoundry_tui_chrome::apply_backdrop_scrim(
+                    frame.buffer_mut(),
+                    area,
+                    ui.theme.tokens(),
+                );
+            }
         }
         match overlay {
             overlays::Overlay::ImagePreview(preview) => {

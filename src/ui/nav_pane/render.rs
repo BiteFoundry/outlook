@@ -26,10 +26,11 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiState, hit
     }
 
     let theme = &ui.theme;
+    let sidebar_bg = theme.sidebar_surface_bg();
     let sidebar_style = if theme.no_color {
         Style::default()
     } else {
-        Style::default().bg(theme.bg_sidebar).fg(theme.fg_primary)
+        Style::default().bg(sidebar_bg).fg(theme.fg_primary)
     };
     frame.render_widget(Paragraph::new("").style(sidebar_style), area);
 
@@ -65,7 +66,7 @@ pub fn draw(frame: &mut Frame, area: Rect, app: &AppState, ui: &mut UiState, hit
         let empty_style = if theme.no_color {
             theme.muted_style()
         } else {
-            theme.muted_style().bg(theme.bg_sidebar)
+            theme.muted_style().bg(sidebar_bg)
         };
         frame.render_widget(Paragraph::new(" No items").style(empty_style), list_area);
         return;

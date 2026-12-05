@@ -416,7 +416,7 @@ fn s2_4_action_registry_which_key_go_and_yank_leaders_work_with_korean_ime_and_e
     assert!(rendered.contains("g · Go"), "rendered:\n{rendered}");
     assert!(rendered.contains("Go to Folders"), "rendered:\n{rendered}");
     assert!(rendered.contains("Go to Calendar"), "rendered:\n{rendered}");
-    assert!(rendered.contains("[Esc] Cancel"), "rendered:\n{rendered}");
+    assert!(rendered.contains("Esc Cancel"), "rendered:\n{rendered}");
 
     // Complete chord 'f' (gf -> GoFolders)
     let a = resolve_key_with_leader(key(KeyCode::Char('f'), KeyModifiers::NONE), &mut ui).unwrap();

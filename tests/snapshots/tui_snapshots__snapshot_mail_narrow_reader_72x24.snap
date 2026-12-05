@@ -2,7 +2,7 @@
 source: tests/tui_snapshots.rs
 expression: rendered
 ---
- 1-3:Mail  Folders   List   Read  · 3u               [/] [Ctrl+K] [+New]
+ 1-3:Mail  Folders   List   Read  · 3u                /   Ctrl+K   +New
  [r] [R] [f] [e] [u] [s] [m] [Del] [H: HTML] [A]
   Q4 Platform v2.4 Release Sign-Off & Benchmarks  ⚑  ❗ High
   From: Elena Park <elena.park@acme.dev>              2025-11-19T09:15
@@ -25,4 +25,4 @@ expression: rendered
 
 
 
- [READ]  alex.rivera@acme.dev … / Search · Sync · Settings · Ctrl+K · ?
+ READ  alex.rivera@acme.dev · … / Search · Sync · Settings · Ctrl+K · ?
