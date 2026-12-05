@@ -626,7 +626,7 @@ async fn e2e_mock_graph_calendar_rsvp_contacts_and_todo() {
         .unwrap();
 
     let completed = graph
-        .set_todo_task_completed("default", &created_task.id, true)
+        .set_todo_task_completed("default", &created_task.id, true, None)
         .await
         .expect("set_todo_task_completed true");
     assert!(completed.is_completed());
@@ -635,7 +635,7 @@ async fn e2e_mock_graph_calendar_rsvp_contacts_and_todo() {
         .unwrap();
 
     let reopened = graph
-        .set_todo_task_completed("default", &created_task.id, false)
+        .set_todo_task_completed("default", &created_task.id, false, None)
         .await
         .expect("set_todo_task_completed false");
     assert!(!reopened.is_completed());

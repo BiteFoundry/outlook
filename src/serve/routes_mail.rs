@@ -32,11 +32,13 @@ pub(super) async fn list_mail_folders(
     })
     .await
     .map_err(anyhow_api_error)?;
+    let mut partial = false;
     let folders = if !query.offline && (query.refresh || cached.is_empty() || !fresh) {
         let (fetched, complete) = match state.graph.list_mail_folders_complete().await {
             Ok(f) => f,
             Err(err) => return Err(map_graph_error(&state.graph, err).await),
         };
+        partial = !complete;
         with_storage(&state.storage, move |s| {
             s.store_mail_folder_listing(&fetched, complete)?;
             if complete {
@@ -49,7 +51,11 @@ pub(super) async fn list_mail_folders(
     } else {
         cached
     };
-    Ok(Json(json!({ "folders": folders })))
+    let mut out = json!({ "folders": folders });
+    if partial {
+        out["warnings"] = json!([cli::PARTIAL_FOLDERS_WARNING]);
+    }
+    Ok(Json(out))
 }
 
 pub(super) async fn list_mail_messages(
@@ -74,9 +80,7 @@ pub(super) async fn list_mail_messages(
     let flagged = query.flagged;
     let focused = query.focused;
     let (cached, has_any_cached, fresh) = with_storage(&state.storage, move |s| {
-        let cli_key = format!("cli:mail:{fid_for_read}");
-        let delta_key = format!("mail_delta:{fid_for_read}");
-        let is_fresh = cli::is_cursor_fresh(s, &[cli_key.as_str(), delta_key.as_str()], ttl);
+        let is_fresh = cli::mail_cache_fresh(s, &fid_for_read, ttl);
         let has_any = !s.list_mail_summaries(Some(&fid_for_read), 1)?.is_empty();
         let msgs = s.list_mail_messages(Some(&fid_for_read), unread, flagged, focused, limit)?;
         Ok((msgs, has_any, is_fresh))

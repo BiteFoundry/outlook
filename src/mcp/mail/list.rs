@@ -37,6 +37,7 @@ pub(in crate::mcp) async fn handle_list_mail_folders(
         return Err("cursor cannot be combined with refresh".to_string());
     }
     let scope = cli::cursor_scope(&["folders"]);
+    let mut partial = false;
     let (folders, offset) = if let Some(raw_cursor) = cursor {
         let parsed = cli::PageCursor::parse(&raw_cursor).map_err(format_error)?;
         let cli::CursorPos::Offset(offset) = parsed.pos else {
@@ -59,6 +60,7 @@ pub(in crate::mcp) async fn handle_list_mail_folders(
         let folders = if !offline && (refresh || cached.is_empty() || !fresh) {
             let (fetched, complete) =
                 map_graph_result(graph, graph.list_mail_folders_complete().await).await?;
+            partial = !complete;
             with_storage(storage, move |s| {
                 s.store_mail_folder_listing(&fetched, complete)?;
                 if complete {
@@ -74,12 +76,16 @@ pub(in crate::mcp) async fn handle_list_mail_folders(
         (folders, 0)
     };
     let (page, has_more, next_cursor) = cli::offset_page(&folders, offset, limit, &scope);
-    Ok(json!({
+    let mut out = json!({
         "folders": page,
         "returned": page.len(),
         "has_more": has_more,
         "next_cursor": next_cursor,
-    }))
+    });
+    if partial {
+        out["warnings"] = json!([cli::PARTIAL_FOLDERS_WARNING]);
+    }
+    Ok(out)
 }
 
 #[derive(Clone, Copy)]
@@ -359,6 +365,7 @@ async fn sync_and_load_messages(
 }
 
 pub(in crate::mcp) async fn handle_list_messages(
+    config: &AppConfig,
     graph: &GraphClient,
     storage: &Storage,
     args: Args<'_>,
@@ -391,14 +398,21 @@ pub(in crate::mcp) async fn handle_list_messages(
             .unwrap_or(true),
     };
     let cursor = args.optional_str("cursor").map_err(err_msg)?;
+    let refresh = args.optional_bool("refresh").map_err(err_msg)? == Some(true);
 
     if let Some(raw_cursor) = cursor {
         return handle_list_messages_cursor(graph, storage, &folder, opts, &raw_cursor).await;
     }
 
     let mut resolved = resolve_mail_folder_mcp(storage, graph, &folder, opts.offline).await?;
+    let ttl = cli::cli_cache_ttl_secs(config);
+    let fid = resolved.id.clone();
+    let fresh = !refresh
+        && with_storage(storage, move |s| Ok(cli::mail_cache_fresh(s, &fid, ttl)))
+            .await
+            .unwrap_or(false);
 
-    let page = if opts.offline {
+    let page = if opts.offline || fresh {
         let fid = resolved.id.clone();
         let scope = opts.scope(&fid);
         with_storage(storage, move |s| {

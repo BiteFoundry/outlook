@@ -168,6 +168,9 @@ pub enum Command {
         /// Markdown email body (reads from stdin when omitted)
         #[arg(long = "body", value_name = "MD")]
         body: Option<String>,
+        /// Read the Markdown body from a file (`-` reads stdin)
+        #[arg(long, value_name = "PATH")]
+        body_file: Option<PathBuf>,
         /// File attachment path (repeatable)
         #[arg(long = "attach", value_name = "PATH")]
         attach: Vec<PathBuf>,
@@ -183,7 +186,11 @@ pub enum Command {
     /// Reply to a mail message
     Reply {
         message_id: String,
-        body_md: String,
+        #[arg(required_unless_present = "body_file")]
+        body_md: Option<String>,
+        /// Read the Markdown reply from a file (`-` reads stdin)
+        #[arg(long, value_name = "PATH")]
+        body_file: Option<PathBuf>,
         /// Reply to all recipients
         #[arg(long)]
         all: bool,
@@ -197,21 +204,33 @@ pub enum Command {
         to: Vec<String>,
         #[arg(value_name = "COMMENT_MD")]
         comment_md: Option<String>,
+        /// Read the Markdown comment from a file (`-` reads stdin)
+        #[arg(long, value_name = "PATH")]
+        comment_file: Option<PathBuf>,
         #[arg(long)]
         json: bool,
     },
     /// Edit an existing Outlook draft
-    #[command(group(clap::ArgGroup::new("draft_edit").args(["subject", "body", "body_html"]).multiple(true).required(true)))]
+    #[command(group(clap::ArgGroup::new("draft_edit").args(["subject", "body", "body_file", "body_html", "body_html_file"]).multiple(true).required(true)))]
     EditDraft {
         message_id: String,
         #[arg(long)]
         subject: Option<String>,
         /// Replace the body with rendered Markdown
-        #[arg(long, conflicts_with = "body_html")]
+        #[arg(long, conflicts_with_all = ["body_html", "body_html_file"])]
         body: Option<String>,
+        /// Read the Markdown body from a file (`-` reads stdin)
+        #[arg(long, value_name = "PATH", conflicts_with_all = ["body_html", "body_html_file"])]
+        body_file: Option<PathBuf>,
         /// Replace the body with the supplied HTML
         #[arg(long)]
         body_html: Option<String>,
+        /// Read the HTML body from a file (`-` reads stdin)
+        #[arg(long, value_name = "PATH")]
+        body_html_file: Option<PathBuf>,
+        /// Only change the draft while it still has this etag (from its --json output)
+        #[arg(long, value_name = "ETAG")]
+        if_match: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -379,6 +398,9 @@ pub enum Command {
         attendee: Vec<String>,
         #[arg(long)]
         body: Option<String>,
+        /// Read the event body from a file (`-` reads stdin)
+        #[arg(long, value_name = "PATH")]
+        body_file: Option<PathBuf>,
         #[arg(long = "online", visible_alias = "teams-meeting")]
         online: bool,
         /// All-day event: --start and --end must be `YYYY-MM-DD`; end is exclusive (next day for a one-day event)
@@ -390,8 +412,8 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Update the subject or times of an existing calendar event
-    #[command(group(clap::ArgGroup::new("event_edit").args(["subject", "start", "end"]).multiple(true).required(true)))]
+    /// Update the subject, times, location, or body of an existing calendar event
+    #[command(group(clap::ArgGroup::new("event_edit").args(["subject", "start", "end", "location", "body"]).multiple(true).required(true)))]
     UpdateEvent {
         event_id: String,
         #[arg(long, visible_alias = "title")]
@@ -403,6 +425,14 @@ pub enum Command {
         #[arg(long)]
         end: Option<String>,
         #[arg(long)]
+        location: Option<String>,
+        /// Replace the body with rendered Markdown (an online meeting keeps its join block)
+        #[arg(long)]
+        body: Option<String>,
+        /// Only change the event while it still has this etag (from its --json output)
+        #[arg(long, value_name = "ETAG")]
+        if_match: Option<String>,
+        #[arg(long)]
         json: bool,
     },
     /// Respond (RSVP) to a calendar event invitation (`accept`, `tentative`, `decline`)
@@ -411,6 +441,9 @@ pub enum Command {
         response: String,
         #[arg(long, value_name = "TEXT")]
         comment: Option<String>,
+        /// Read the comment from a file (`-` reads stdin)
+        #[arg(long, value_name = "PATH")]
+        comment_file: Option<PathBuf>,
         #[arg(long)]
         json: bool,
     },
@@ -478,6 +511,9 @@ pub enum Command {
         importance: String,
         #[arg(long, visible_alias = "body", value_name = "TEXT")]
         notes: Option<String>,
+        /// Read the notes from a file (`-` reads stdin)
+        #[arg(long, value_name = "PATH")]
+        notes_file: Option<PathBuf>,
         #[arg(long)]
         json: bool,
     },
@@ -502,6 +538,9 @@ pub enum Command {
         /// New due date (YYYY-MM-DD at midnight UTC, or RFC3339)
         #[arg(long)]
         due: Option<String>,
+        /// Only change the task while it still has this etag (from its --json output)
+        #[arg(long, value_name = "ETAG")]
+        if_match: Option<String>,
         #[arg(long)]
         json: bool,
     },
@@ -572,6 +611,12 @@ pub enum Command {
         /// Browser origin allowed to call the API, e.g. http://localhost:5173 (repeatable; none by default)
         #[arg(long = "cors-origin", value_name = "ORIGIN")]
         cors_origin: Vec<String>,
+        /// Expose write tools on `POST /mcp` (read-only tools only by default)
+        #[arg(long = "mcp-allow-write")]
+        mcp_allow_write: bool,
+        /// Character threshold for truncating `POST /mcp` tool results
+        #[arg(long = "mcp-max-output-chars", value_name = "CHARS", default_value_t = bitefoundry_mcp::DEFAULT_MAX_OUTPUT_CHARS)]
+        mcp_max_output_chars: usize,
     },
     /// Start the stdio MCP (JSON-RPC 2.0) server for agents
     #[command(visible_alias = "mcp-server")]

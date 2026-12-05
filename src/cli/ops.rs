@@ -18,7 +18,8 @@ use super::{
     },
     mail::load_mail_message,
     runtime::{
-        default_preview_dimensions, open_runtime, print_rendered_preview, record_cli_sync_cursor,
+        calendar_window_key, default_preview_dimensions, open_runtime, print_rendered_preview,
+        record_cli_sync_cursor, todo_tasks_key,
     },
 };
 
@@ -209,10 +210,10 @@ pub(super) async fn cmd_sync(
             event_count = events.len();
             if reached_end {
                 storage.replace_calendar_events_in_window(&start_iso, &end_iso, &events)?;
+                record_cli_sync_cursor(&storage, &calendar_window_key(&start_iso, &end_iso));
             } else {
                 storage.upsert_calendar_events(&events)?;
             }
-            record_cli_sync_cursor(&storage, "cli:cal");
         }
         Err(err) => errors.push(format!(
             "calendar: {:#}",
@@ -225,11 +226,13 @@ pub(super) async fn cmd_sync(
             Ok((tasks, reached_end)) => {
                 todo_task_count += tasks.len();
                 if reached_end {
-                    let _ = storage.replace_todo_tasks_for_list(&list.id, true, &tasks);
+                    let stored = storage.replace_todo_tasks_for_list(&list.id, true, &tasks);
+                    if stored.is_ok() {
+                        record_cli_sync_cursor(&storage, &todo_tasks_key(&list.id, true));
+                    }
                 } else {
                     let _ = storage.upsert_todo_tasks(&tasks);
                 }
-                record_cli_sync_cursor(&storage, &format!("cli:todo_tasks:{}", list.id));
             }
             Err(err) => errors.push(format!("todo_tasks({}): {err:#}", list.display_name)),
         }

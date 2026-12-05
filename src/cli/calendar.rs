@@ -5,7 +5,7 @@ use serde_json::json;
 
 use crate::{
     config::AppConfig,
-    graph::calendar::CalendarEditTime,
+    graph::calendar::{CalendarEditTime, CalendarEventEdit},
     models::{CalendarEvent, OutgoingEvent},
     resolver,
     safe_text::{sanitize_terminal_inline, sanitize_terminal_text},
@@ -19,8 +19,8 @@ use super::{
         wrap_graph_permission_error,
     },
     runtime::{
-        check_recipient_addresses, cli_cache_ttl_secs, is_cursor_fresh, open_runtime,
-        open_storage_only, record_cli_sync_cursor, resolve_daemon_warm,
+        calendar_window_key, check_recipient_addresses, cli_cache_ttl_secs, is_cursor_fresh,
+        open_runtime, open_storage_only, record_cli_sync_cursor, resolve_daemon_warm,
         rsvp_action_to_graph_status,
     },
 };
@@ -116,9 +116,11 @@ pub(super) async fn cmd_calendar_list(
 
     let ttl = cli_cache_ttl_secs(cfg);
     let daemon_warm = resolve_daemon_warm(cfg, false, cached).await;
+    let window_key = calendar_window_key(&start_iso, &end_iso);
     if cached || daemon_warm || ttl > 0 {
         if let Ok(storage) = open_storage_only(cfg) {
-            if cached || daemon_warm || is_cursor_fresh(&storage, &["cli:cal"], ttl) {
+            let window_fresh = is_cursor_fresh(&storage, &[window_key.as_str()], ttl);
+            if cached || daemon_warm || window_fresh {
                 let mut events = storage.list_calendar_events(
                     Some(&start_iso),
                     Some(&end_iso),
@@ -130,7 +132,7 @@ pub(super) async fn cmd_calendar_list(
                 }
                 let has_any_cached =
                     !events.is_empty() || !storage.list_calendar_events(None, None, 1)?.is_empty();
-                if !events.is_empty() || (cached && has_any_cached) {
+                if window_fresh || !events.is_empty() || (cached && has_any_cached) {
                     return print_cal_events_output(
                         &start_iso, &end_iso, &events, has_more, json_out, compact,
                     );
@@ -148,11 +150,13 @@ pub(super) async fn cmd_calendar_list(
         Err(err) => return Err(wrap_graph_permission_error(&graph, err).await),
     };
     if reached_end {
-        let _ = storage.replace_calendar_events_in_window(&start_iso, &end_iso, &events);
+        let stored = storage.replace_calendar_events_in_window(&start_iso, &end_iso, &events);
+        if stored.is_ok() {
+            record_cli_sync_cursor(&storage, &window_key);
+        }
     } else {
         let _ = storage.upsert_calendar_events(&events);
     }
-    record_cli_sync_cursor(&storage, "cli:cal");
 
     print_cal_events_output(
         &start_iso,
@@ -339,21 +343,31 @@ pub(super) async fn cmd_event_create(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn cmd_update_event(
     cfg: &AppConfig,
     id: &str,
     subject: Option<&str>,
     start: Option<&str>,
     end: Option<&str>,
+    location: Option<&str>,
+    body: Option<&str>,
+    if_match: Option<&str>,
     json_out: bool,
 ) -> Result<()> {
     let start = start.map(CalendarEditTime::parse).transpose()?;
     let end = end.map(CalendarEditTime::parse).transpose()?;
+    let body_html = crate::cli::draft_edit_html(body, None);
+    let edit = CalendarEventEdit {
+        subject,
+        start: start.as_ref(),
+        end: end.as_ref(),
+        location,
+        body_html: body_html.as_deref(),
+        if_match,
+    };
     let (_auth, graph, storage) = open_runtime(cfg, true).await?;
-    let event = match graph
-        .edit_calendar_event(id, subject, start.as_ref(), end.as_ref())
-        .await
-    {
+    let event = match graph.edit_calendar_event(id, &edit).await {
         Ok(updated) => updated,
         Err(err) => return Err(wrap_graph_permission_error(&graph, err).await),
     };

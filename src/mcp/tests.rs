@@ -196,6 +196,8 @@ async fn tools_list_exposes_outlook_tools() {
             "update_draft",
             "update_event",
             "update_task",
+            "create_draft",
+            "send_draft",
         ]
     );
 
@@ -248,7 +250,7 @@ async fn every_tool_property_in_tools_list_has_non_empty_description() {
 #[test]
 fn every_tool_has_valid_annotations_and_strict_schema() {
     let catalog = tool_catalog();
-    assert_eq!(catalog.len(), 24, "expected 24 Outlook MCP tools");
+    assert_eq!(catalog.len(), 26, "expected 26 Outlook MCP tools");
 
     for tool in &catalog {
         let name = tool["name"].as_str().expect("tool missing name");
@@ -893,6 +895,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
         .unwrap();
     storage
         .upsert_mail_messages(&[MailMessage {
+            etag: None,
             id: "msg-rich".to_string(),
             internet_message_id: Some("<rich@contoso.com>".to_string()),
             conversation_id: Some("conv-rich".to_string()),
@@ -952,6 +955,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
 
     storage
         .upsert_calendar_events(&[CalendarEvent {
+            etag: None,
             id: "ev-series".to_string(),
             subject: "Weekly Architecture Sync".to_string(),
             start_iso: "2026-11-20T15:00:00Z".to_string(),
@@ -1268,4 +1272,188 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
     );
 
     server.abort();
+}
+
+#[tokio::test]
+async fn create_draft_returns_the_id_that_send_draft_sends_once() {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    use axum::{http::StatusCode, routing::post, Json, Router};
+
+    let sends = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&sends);
+    let app = Router::new()
+        .route(
+            "/v1.0/me/messages",
+            post(|Json(draft): Json<Value>| async move {
+                assert_eq!(draft["isDraft"], true);
+                Json(json!({
+                    "id": "draft-1",
+                    "@odata.etag": "W/\"e1\"",
+                    "subject": draft["subject"],
+                    "isDraft": true
+                }))
+            }),
+        )
+        .route(
+            "/v1.0/me/messages/draft-1/send",
+            post(move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+                async { StatusCode::ACCEPTED }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let cfg = AppConfig {
+        graph_base_url: format!("http://{}/v1.0", listener.local_addr().unwrap()),
+        ..AppConfig::default()
+    };
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let graph = crate::graph::mail::tests::test_graph_client(&cfg.graph_base_url);
+    let storage = Storage::open_in_memory().unwrap();
+
+    let args = json!({ "to": ["a@example.com"], "subject": "Plan", "body": "**Draft**" });
+    assert!(validate_tool_args("create_draft", &args).is_ok());
+    let draft = call_tool(&cfg, &graph, &storage, false, "create_draft", &args)
+        .await
+        .unwrap();
+    assert_eq!(draft["message_id"], "draft-1");
+    assert_eq!(draft["etag"], "W/\"e1\"");
+    let cached = storage.get_mail_message("draft-1").unwrap().unwrap();
+    assert_eq!(cached.subject, "Plan");
+
+    let args = json!({ "message_id": draft["message_id"] });
+    assert!(validate_tool_args("send_draft", &json!({ "message_id": "d", "to": [] })).is_err());
+    let sent = call_tool(&cfg, &graph, &storage, false, "send_draft", &args)
+        .await
+        .unwrap();
+    assert_eq!(sent, json!({ "ok": true, "message_id": "draft-1" }));
+    assert_eq!(sends.load(Ordering::SeqCst), 1);
+}
+
+async fn list_inbox(
+    cfg: &AppConfig,
+    graph: &GraphClient,
+    storage: &Storage,
+    extra: Value,
+) -> Value {
+    let mut arguments = json!({ "folder": "inbox" });
+    arguments
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    let line = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": { "name": "list_messages", "arguments": arguments }
+    })
+    .to_string();
+    handle_rpc_line(cfg, graph, storage, &line).await.unwrap()
+}
+
+#[tokio::test]
+async fn list_messages_reads_a_fresh_fully_synced_folder_from_the_cache() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use axum::{routing::get, Json, Router};
+
+    use crate::models::SyncCursor;
+
+    let hits = std::sync::Arc::new(AtomicUsize::new(0));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let graph_base = format!("http://{}/v1.0", listener.local_addr().unwrap());
+    let delta_link = format!("{graph_base}/me/mailFolders/folder-inbox/messages/delta?token=1");
+    let page = |hits: std::sync::Arc<AtomicUsize>, link: String| {
+        get(move || {
+            hits.fetch_add(1, Ordering::SeqCst);
+            async move { Json(json!({ "value": [], "@odata.deltaLink": link })) }
+        })
+    };
+    let app = Router::new()
+        .route(
+            "/v1.0/me/mailFolders/folder-inbox/messages/delta",
+            page(std::sync::Arc::clone(&hits), delta_link.clone()),
+        )
+        .route(
+            "/v1.0/me/mailFolders/folder-inbox/messages",
+            page(std::sync::Arc::clone(&hits), delta_link.clone()),
+        );
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let cfg = AppConfig {
+        graph_base_url: graph_base,
+        ..AppConfig::default()
+    };
+    let graph = crate::graph::mail::tests::test_graph_client(&cfg.graph_base_url);
+    let storage = Storage::open_in_memory().unwrap();
+    storage
+        .upsert_mail_folders(&[MailFolder {
+            id: "folder-inbox".to_string(),
+            display_name: "Inbox".to_string(),
+            well_known_name: Some("inbox".to_string()),
+            parent_folder_id: None,
+            child_folder_count: 0,
+            unread_item_count: 0,
+            total_item_count: 1,
+        }])
+        .unwrap();
+    storage
+        .upsert_mail_messages(&[MailMessage {
+            id: "m1".to_string(),
+            folder_id: Some("folder-inbox".to_string()),
+            subject: "Cached subject".to_string(),
+            received_at: "2026-11-20T05:00:00Z".to_string(),
+            ..Default::default()
+        }])
+        .unwrap();
+    let synced = |delta_link: Option<String>| {
+        storage
+            .save_sync_cursor(&SyncCursor {
+                scope_key: "mail_delta:folder-inbox".to_string(),
+                delta_link,
+                history_next_link: None,
+                last_synced_at: chrono::Utc::now().to_rfc3339(),
+            })
+            .unwrap();
+    };
+    synced(Some(delta_link));
+
+    let resp = list_inbox(&cfg, &graph, &storage, json!({})).await;
+    assert_eq!(resp["result"]["isError"], false, "{resp}");
+    assert!(resp.to_string().contains("Cached subject"), "{resp}");
+    assert_eq!(
+        hits.load(Ordering::SeqCst),
+        0,
+        "fresh complete sync: no Graph call"
+    );
+
+    let resp = list_inbox(&cfg, &graph, &storage, json!({ "refresh": true })).await;
+    assert_eq!(resp["result"]["isError"], false, "{resp}");
+    assert_eq!(hits.load(Ordering::SeqCst), 1, "refresh always syncs");
+
+    let no_ttl = AppConfig {
+        cli_cache_ttl_secs: 0,
+        ..cfg.clone()
+    };
+    list_inbox(&no_ttl, &graph, &storage, json!({})).await;
+    assert_eq!(hits.load(Ordering::SeqCst), 2, "TTL 0 always syncs");
+
+    synced(None);
+    let before = hits.load(Ordering::SeqCst);
+    list_inbox(&cfg, &graph, &storage, json!({})).await;
+    assert!(
+        hits.load(Ordering::SeqCst) > before,
+        "an unfinished sync is not a complete cache"
+    );
+
+    assert!(validate_tool_args(
+        "list_messages",
+        &json!({ "cursor": "abc", "refresh": true })
+    )
+    .is_err());
 }

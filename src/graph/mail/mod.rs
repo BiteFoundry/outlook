@@ -10,10 +10,10 @@ mod send_draft;
 pub(crate) mod tests;
 mod wire;
 
-pub(crate) use compose::rewrite_inline_image_cids;
 #[cfg(test)]
 use compose::splice_draft_body_preserving_quote;
 pub use compose::DraftSaveChange;
+pub(crate) use compose::{rewrite_inline_image_cids, splice_body_before};
 pub use messages::MailDeltaPage;
 pub(crate) use messages::{canonical_delta_url_key, canonical_pagination_key};
 #[cfg(test)]

@@ -18,8 +18,8 @@ use super::super::{
         CursorPos, PageCursor, FILTER_SCAN_MAX_PAGES,
     },
     runtime::{
-        cli_cache_ttl_secs, is_cursor_fresh, open_runtime, open_storage_only,
-        record_cli_sync_cursor, resolve_daemon_warm,
+        cli_cache_ttl_secs, is_cursor_fresh, mail_cache_fresh, open_runtime, open_storage_only,
+        record_cli_sync_cursor, resolve_daemon_warm, PARTIAL_FOLDERS_WARNING,
     },
 };
 use super::format::{load_cached_mail_list, print_mail_list_output, MailListPage};
@@ -145,6 +145,8 @@ pub(super) async fn cmd_folders(
         if complete {
             // A partial listing leaves the cursor stale so the next call retries.
             record_cli_sync_cursor(&storage, "cli:mail_folders");
+        } else {
+            eprintln!("Warning: {PARTIAL_FOLDERS_WARNING}");
         }
         storage.list_mail_folders()?
     } else {
@@ -289,12 +291,7 @@ fn try_load_warm_cached_mail_list(
     let Ok(resolved) = resolver::resolve_mail_folder_cached(&storage, folder) else {
         return Ok(None);
     };
-    let cli_key = format!("cli:mail:{}", resolved.id);
-    let delta_key = format!("mail_delta:{}", resolved.id);
-    if !(cached
-        || daemon_warm
-        || is_cursor_fresh(&storage, &[cli_key.as_str(), delta_key.as_str()], ttl))
-    {
+    if !(cached || daemon_warm || mail_cache_fresh(&storage, &resolved.id, ttl)) {
         return Ok(None);
     }
     let has_any_cached = !storage
@@ -557,13 +554,9 @@ pub(super) async fn cmd_mail_list(
     let has_any_cached = !storage
         .list_mail_summaries(Some(&resolved.id), 1)?
         .is_empty();
-    let cli_key = format!("cli:mail:{}", resolved.id);
-    let delta_key = format!("mail_delta:{}", resolved.id);
     let should_fetch = refresh
         || !has_any_cached
-        || (!cached
-            && !daemon_warm
-            && !is_cursor_fresh(&storage, &[cli_key.as_str(), delta_key.as_str()], ttl));
+        || (!cached && !daemon_warm && !mail_cache_fresh(&storage, &resolved.id, ttl));
     let page = if should_fetch {
         if filter.has_filter() {
             fetch_filtered_mail_page(&graph, &storage, folder, &mut resolved, filter).await?

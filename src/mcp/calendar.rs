@@ -4,7 +4,10 @@ use serde_json::{json, Value};
 
 use crate::{
     cli,
-    graph::{calendar::CalendarEditTime, GraphClient},
+    graph::{
+        calendar::{CalendarEditTime, CalendarEventEdit},
+        GraphClient,
+    },
     models::OutgoingEvent,
     storage::Storage,
 };
@@ -326,13 +329,20 @@ pub(super) async fn handle_update_event(
         .map(CalendarEditTime::parse)
         .transpose()
         .map_err(format_error)?;
-    let updated = map_graph_result(
-        graph,
-        graph
-            .edit_calendar_event(&id, subject.as_deref(), start.as_ref(), end.as_ref())
-            .await,
-    )
-    .await?;
+    let location = args.optional_str("location").map_err(err_msg)?;
+    let body = args.optional_text("body").map_err(err_msg)?;
+    let body_html = args.optional_text("body_html").map_err(err_msg)?;
+    let html = cli::draft_edit_html(body.as_deref(), body_html.as_deref());
+    let if_match = args.optional_str("if_match").map_err(err_msg)?;
+    let edit = CalendarEventEdit {
+        subject: subject.as_deref(),
+        start: start.as_ref(),
+        end: end.as_ref(),
+        location: location.as_deref(),
+        body_html: html.as_deref(),
+        if_match: if_match.as_deref(),
+    };
+    let updated = map_graph_result(graph, graph.edit_calendar_event(&id, &edit).await).await?;
     let cached = updated.clone();
     let _ = with_storage(storage, move |s| s.upsert_calendar_events(&[cached])).await;
     Ok(json!({ "ok": true, "event": updated }))

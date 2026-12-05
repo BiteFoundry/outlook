@@ -227,11 +227,18 @@ pub(super) async fn handle_update_task(
         .map(cli::normalize_todo_edit_due)
         .transpose()
         .map_err(format_error)?;
+    let if_match = args.optional_str("if_match").map_err(err_msg)?;
     let resolved = resolve_todo_list_mcp(storage, graph, list.as_deref(), false).await?;
     let updated = map_graph_result(
         graph,
         graph
-            .edit_todo_task(&resolved.id, &id, title.as_deref(), due.as_deref())
+            .edit_todo_task(
+                &resolved.id,
+                &id,
+                title.as_deref(),
+                due.as_deref(),
+                if_match.as_deref(),
+            )
             .await,
     )
     .await?;
@@ -256,7 +263,7 @@ pub(super) async fn handle_complete_task(
     let updated = map_graph_result(
         graph,
         graph
-            .set_todo_task_completed(&resolved.id, &task_id, completed)
+            .set_todo_task_completed(&resolved.id, &task_id, completed, None)
             .await,
     )
     .await?;

@@ -195,6 +195,7 @@ fn make_fixture() -> (AppState, UiState) {
     }];
     app.active_todo_list_id = Some("list-1".into());
     app.todo_tasks = vec![TodoTask {
+        etag: None,
         id: "task-1".into(),
         list_id: "list-1".into(),
         title: "Publish checksums".into(),

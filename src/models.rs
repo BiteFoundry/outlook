@@ -131,6 +131,9 @@ pub struct MailMessage {
     pub attachments: Vec<MailAttachment>,
     pub meeting_request: Option<MeetingRequestInfo>,
     pub web_link: Option<String>,
+    /// `@odata.etag` when read from Graph; pass it as `if_match` to make a later edit conditional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
 }
 
 impl MailMessage {
@@ -280,6 +283,9 @@ pub struct CalendarEvent {
     pub is_recurring: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recurrence: Option<serde_json::Value>,
+    /// `@odata.etag` when read from Graph; pass it as `if_match` to make a later edit conditional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
 }
 
 /// Calendar date an event starts on. All-day events are floating dates: only the date part is read,
@@ -375,6 +381,9 @@ pub struct TodoTask {
     pub completed_at: Option<String>,
     pub created_at: Option<String>,
     pub updated_at: Option<String>,
+    /// `@odata.etag` when read from Graph; pass it as `if_match` to make a later edit conditional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
 }
 
 impl TodoTask {

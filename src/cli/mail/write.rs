@@ -211,23 +211,25 @@ pub(super) async fn cmd_edit_draft(
     subject: Option<&str>,
     body: Option<&str>,
     body_html: Option<&str>,
+    if_match: Option<&str>,
     json_out: bool,
 ) -> Result<()> {
     let html = draft_edit_html(body, body_html);
     let preserve_quote = body.is_some();
     let (_auth, graph, storage) = open_runtime(cfg, true).await?;
     let quote_preserved = match graph
-        .edit_mail_draft(id, subject, html.as_deref(), preserve_quote)
+        .edit_mail_draft(id, subject, html.as_deref(), preserve_quote, if_match)
         .await
     {
         Ok(preserved) => preserved,
         Err(err) => return Err(wrap_graph_permission_error(&graph, err).await),
     };
+    let mut payload = json!({ "ok": true, "message_id": id });
     if let Ok(updated) = graph.get_mail_message(id).await {
+        payload["etag"] = json!(updated.etag);
         let _ = storage.upsert_mail_messages(&[updated]);
     }
     if json_out {
-        let mut payload = json!({ "ok": true, "message_id": id });
         if html.is_some() {
             payload["quote_preserved"] = json!(quote_preserved);
         }

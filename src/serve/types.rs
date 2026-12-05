@@ -116,6 +116,8 @@ pub struct CalendarEventsQuery {
     #[serde(default)]
     pub limit: Option<usize>,
     #[serde(default)]
+    pub refresh: bool,
+    #[serde(default)]
     pub offline: bool,
 }
 
@@ -138,6 +140,19 @@ pub struct CreateCalendarEventBody {
     pub attendees: Vec<String>,
     #[serde(default, alias = "online")]
     pub is_online_meeting: bool,
+}
+
+/// `PATCH /v1/calendar/events/{id}`: only the fields present change.
+#[derive(Debug, Deserialize)]
+pub struct PatchCalendarEventBody {
+    pub subject: Option<String>,
+    #[serde(alias = "start_iso")]
+    pub start: Option<String>,
+    #[serde(alias = "end_iso")]
+    pub end: Option<String>,
+    pub location: Option<String>,
+    #[serde(alias = "body")]
+    pub markdown: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

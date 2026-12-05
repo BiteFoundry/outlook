@@ -251,7 +251,7 @@ impl AppState {
         let tx = self.ui_tx.clone();
         tokio::spawn(async move {
             match graph
-                .set_todo_task_completed(&list_id, &task_id, completed)
+                .set_todo_task_completed(&list_id, &task_id, completed, None)
                 .await
             {
                 Ok(updated) => {

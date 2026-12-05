@@ -212,6 +212,9 @@ pub(crate) fn mail_read_json(
         if !msg.categories.is_empty() {
             obj.insert("categories".into(), json!(msg.categories));
         }
+        if let Some(ref etag) = msg.etag {
+            obj.insert("etag".into(), json!(etag));
+        }
     }
     json!({ "message": message_obj })
 }

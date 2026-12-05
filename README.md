@@ -31,7 +31,7 @@
 | **Minimal-Chrome TUI** | 3-tier responsive `ratatui` workspace across **Mail** (`1`), **Calendar** (`2`), and **Microsoft To Do** (`3`) with HTML-rendered email preview, single-key **Pane Zoom (`z`)**, list-focus **Preview Scroll (`J`/`K`/`Ctrl+D`/`Ctrl+U`)**, docked **`which-key` leader popups** (`g` Go, `y` Yank), `Shift+Y` destructive confirmation, inline `href` toggle (`h`), Link Extractor (`L`), quoted-reply folding (`q`), interactive HTML preview (`H`), structured Compose modal (`c`), `zoxide` File Picker (`Ctrl+F`), `Ctrl+K` Omni-Switcher, and a **Live-Preview Theme Picker (`Ctrl+T` / `T`)** across **14 built-in themes** (including Terminal Inherit `default`) plus drop-in custom `.toml` themes. |
 | **High-Res Terminal Images** | Embedded email images render inline across **Kitty**, **iTerm2 (`OSC 1337`)**, **Sixel (`DCS q`)**, and **24-bit Half-Blocks (`▀`)** fallback with live zoom (`+`/`-`/`0`) and protocol cycling (`p`). Enable **Load external images** in Settings to fetch public HTTP(S) images. |
 | **Local SQLite FTS5 + IPC Daemon** | Bundled SQLite WAL + FTS5 cache (`cache.db`) with incremental delta sync, `$batch` neighbor hydration, optimistic triage (`archive`, `flag`, `mark-read`, `complete`), offline search, and cached CLI reads via `outlook daemon`. |
-| **4-in-1 Agent Interface** | One static binary (Windows, macOS, Linux **GLIBC 2.28 / AlmaLinux 8+**) delivers **TUI**, scriptable **CLI (`--json`, `-p`/`--print`, `--pager`)**, **Axum HTTP REST API (`outlook serve`, `127.0.0.1:3939`)**, and **stdio MCP server (`outlook mcp`, 24 tools)**. |
+| **4-in-1 Agent Interface** | One static binary (Windows, macOS, Linux **GLIBC 2.28 / AlmaLinux 8+**) delivers **TUI**, scriptable **CLI (`--json`, `-p`/`--print`, `--pager`)**, **Axum HTTP REST API (`outlook serve`, `127.0.0.1:3939`)**, and **stdio MCP server (`outlook mcp`, 26 tools)**. |
 
 ---
 
@@ -162,7 +162,9 @@ outlook update-event EVENT_ID --start 2026-11-23T09:00 --end 2026-11-23T09:30 --
 outlook update-task TASK_ID --list tasks --due 2026-11-25 --json
 ```
 
-Each edit sends the specified fields. A draft subject change preserves the original body and its markup. Use `--body-html` to supply replacement HTML directly. Calendar edits leave the body, attendees, and recurrence out of the request. To Do edits leave the body and checklist out of the request. [Message updates](https://learn.microsoft.com/en-us/graph/api/message-update?view=graph-rest-1.0) · [Event updates](https://learn.microsoft.com/en-us/graph/api/event-update?view=graph-rest-1.0) · [To Do updates](https://learn.microsoft.com/en-us/graph/api/todotask-update?view=graph-rest-1.0)
+Each edit sends the specified fields. A draft subject change preserves the original body and its markup. Use `--body-html` to supply replacement HTML directly. Calendar edits send only the given subject, times, `--location`, or `--body` (an online meeting keeps its join block); attendees and recurrence stay out of the request. To Do edits leave the body and checklist out of the request. [Message updates](https://learn.microsoft.com/en-us/graph/api/message-update?view=graph-rest-1.0) · [Event updates](https://learn.microsoft.com/en-us/graph/api/event-update?view=graph-rest-1.0) · [To Do updates](https://learn.microsoft.com/en-us/graph/api/todotask-update?view=graph-rest-1.0)
+
+`--if-match ETAG` on `edit-draft`, `update-event`, and `update-task` sends the `etag` from `--json` output as `If-Match`; where Graph enforces it, an item changed since then fails with `precondition_failed` and is not written. `send`, `reply`, `forward`, `edit-draft`, `create-event`, `rsvp`, and `add-task` read long text from a file with `--body-file` (`--comment-file` for `forward` and `rsvp`, `--notes-file` for `add-task`, `--body-html-file` for `edit-draft`); `-` reads stdin.
 
 For `create-event`, RFC3339 times are exact instants and wall-clock times such as `"2026-11-23 09:00"` are read in the machine's time zone, or in `--time-zone` when given. `--all-day` needs `YYYY-MM-DD` for both `--start` and `--end`, with an exclusive end date (`--start 2026-11-23 --end 2026-11-24` is one day).
 
@@ -182,13 +184,13 @@ curl -X POST http://127.0.0.1:3939/v1/mail/send \
   -d '{"to":["elena.park@acme.dev"],"subject":"Build green","markdown":"All checks passed!"}'
 ```
 
-`--allow-keyless` serves loopback clients without a key. Browser apps are refused unless their origin is passed with `--cors-origin`; see [Security](https://github.com/BiteFoundry/outlook/blob/master/docs/API.md#security).
+`POST /mcp` serves the MCP tools over Streamable HTTP with the same key, read-only unless `--mcp-allow-write` is given. `--allow-keyless` serves loopback clients without a key. Browser apps are refused unless their origin is passed with `--cors-origin`; see [Security](https://github.com/BiteFoundry/outlook/blob/master/docs/API.md#security).
 
 Full endpoint & schema docs: **[docs/API.md](https://github.com/BiteFoundry/outlook/blob/master/docs/API.md)** · **[docs/openapi.yaml](https://github.com/BiteFoundry/outlook/blob/master/docs/openapi.yaml)**
 
 ### MCP Server (`outlook mcp`)
 
-Exposes **24 Microsoft Outlook tools** over newline-delimited stdio JSON-RPC 2.0: `whoami`, `list_mail_folders`, `list_messages`, `get_message`, `send_mail`, `reply_mail`, `forward_mail`, `update_message`, `delete_message`, `download_attachment`, `search_mail`, `list_events`, `get_event`, `create_event`, `respond_event`, `delete_event`, `list_todo_lists`, `list_tasks`, `create_task`, `complete_task`, `search_contacts`, `update_draft`, `update_event`, and `update_task`.
+Exposes **26 Microsoft Outlook tools** over newline-delimited stdio JSON-RPC 2.0: `whoami`, `list_mail_folders`, `list_messages`, `get_message`, `send_mail`, `reply_mail`, `forward_mail`, `update_message`, `delete_message`, `download_attachment`, `search_mail`, `list_events`, `get_event`, `create_event`, `respond_event`, `delete_event`, `list_todo_lists`, `list_tasks`, `create_task`, `complete_task`, `search_contacts`, `update_draft`, `update_event`, `update_task`, `create_draft`, and `send_draft`.
 
 ```bash
 # Claude Code

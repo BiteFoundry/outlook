@@ -68,7 +68,7 @@ fn mail_read_tools() -> Vec<McpToolDef> {
             "list_mail_folders",
             "List Mail Folders",
             true,
-            "List Outlook mail folders with unread and total item counts; call this first to discover folder names or IDs for list_messages, search_mail, or update_message. Graph cost: 1 request plus 1 batch per folder nesting level, skipped while the cache is younger than OUTLOOK_CLI_CACHE_SECS (default 0) or when offline: true. Returns { folders, returned, has_more, next_cursor }.",
+            "List Outlook mail folders with unread and total item counts; call this first to discover folder names or IDs for list_messages, search_mail, or update_message. Graph cost: 1 request plus 1 batch per folder nesting level, skipped while the cache is younger than OUTLOOK_CLI_CACHE_SECS (default 60) or when offline: true. Returns { folders, returned, has_more, next_cursor }.",
             json!({
                 "type": "object",
                 "properties": {
@@ -84,7 +84,7 @@ fn mail_read_tools() -> Vec<McpToolDef> {
             "list_messages",
             "List Mail Messages",
             true,
-            "List emails in a mail folder (accepts folder ID, display name/prefix from list_mail_folders, or well-known alias such as 'inbox', 'sent', 'drafts', 'archive', 'trash', 'junk'); use returned message IDs with get_message, reply_mail, or update_message. Usually 1-2 Graph requests: the first call on a large folder syncs at most 40 pages (sync_complete: false until done), unread/flagged/focused filters scan at most 20 pages, and offline: true reads the cache only. Returns compact { folder, messages, returned, has_more, next_cursor } (plus omitted/hint when compact).",
+            "List emails in a mail folder (accepts folder ID, display name/prefix from list_mail_folders, or well-known alias such as 'inbox', 'sent', 'drafts', 'archive', 'trash', 'junk'); use returned message IDs with get_message, reply_mail, or update_message. Usually 1-2 Graph requests: the first call on a large folder syncs at most 40 pages (sync_complete: false until done), unread/flagged/focused filters scan at most 20 pages, a folder fully synced within OUTLOOK_CLI_CACHE_SECS (default 60) is read from the cache, and offline: true reads the cache only. Returns compact { folder, messages, returned, has_more, next_cursor } (plus omitted/hint when compact).",
             json!({
                 "type": "object",
                 "additionalProperties": false,
@@ -96,6 +96,7 @@ fn mail_read_tools() -> Vec<McpToolDef> {
                     "flagged": { "type": "boolean", "description": "If true, return only flagged messages." },
                     "focused": { "type": "boolean", "description": "If true, return only Focused Inbox messages." },
                     "compact": { "type": "boolean", "description": "Default true. Set false for every cached field (no attachment bytes)" },
+                    "refresh": { "type": "boolean", "description": "Fetch from Graph even when the cached folder is fresh." },
                     "offline": { "type": "boolean", "description": "Read the local cache only; no Graph request." }
                 }
             }),
@@ -358,7 +359,7 @@ fn task_tools() -> Vec<McpToolDef> {
             "list_todo_lists",
             "List To Do Lists",
             true,
-            "List Microsoft To Do task lists; call this first to discover list names or IDs for list_tasks, create_task, update_task, and complete_task. Graph cost: 1 request per page of lists, skipped while the cache is younger than OUTLOOK_CLI_CACHE_SECS (default 0) or when offline: true. Returns { lists, returned, has_more, next_cursor }.",
+            "List Microsoft To Do task lists; call this first to discover list names or IDs for list_tasks, create_task, update_task, and complete_task. Graph cost: 1 request per page of lists, skipped while the cache is younger than OUTLOOK_CLI_CACHE_SECS (default 60) or when offline: true. Returns { lists, returned, has_more, next_cursor }.",
             json!({
                 "type": "object",
                 "properties": {
@@ -447,7 +448,7 @@ fn update_tools() -> Vec<McpToolDef> {
             "update_draft",
             "Update Mail Draft",
             true,
-            "Edit the subject and/or body of an existing Outlook draft only (not sent or received mail; get draft message_id from list_messages with folder: 'drafts'). Patches the draft via Microsoft Graph and refreshes the local SQLite cache; supply either Markdown body (preserves reply/forward quote) or raw body_html. Returns { ok, message_id, quote_preserved? }.",
+            "Edit the subject and/or body of an existing Outlook draft only (not sent or received mail; get draft message_id from list_messages with folder: 'drafts'). Patches the draft via Microsoft Graph and refreshes the local SQLite cache; supply either Markdown body (preserves reply/forward quote) or raw body_html. Returns { ok, message_id, etag?, quote_preserved? }.",
             json!({
                 "type": "object",
                 "additionalProperties": false,
@@ -456,7 +457,8 @@ fn update_tools() -> Vec<McpToolDef> {
                     "message_id": { "type": "string", "description": "Draft message ID from list_messages in the drafts folder." },
                     "subject": { "type": "string", "description": "Replacement subject line for the draft." },
                     "body": { "type": "string", "description": "Replacement body in Markdown" },
-                    "body_html": { "type": "string", "description": "Replacement body in HTML" }
+                    "body_html": { "type": "string", "description": "Replacement body in HTML" },
+                    "if_match": { "type": "string", "description": "etag from get_message, sent verbatim as If-Match. Where Graph enforces it, an item changed since that read fails with precondition_failed (412) and is not written." }
                 }
             }),
         ),
@@ -464,7 +466,7 @@ fn update_tools() -> Vec<McpToolDef> {
             "update_event",
             "Update Calendar Event",
             true,
-            "Edit the subject and/or start/end times of an existing calendar event (get event_id from list_events; leaves body, attendees, and recurrence unchanged). Patches the event via Microsoft Graph, notifies invited attendees of changes, and updates the local SQLite cache. Returns { ok, event }.",
+            "Edit the subject, start/end times, location, and/or body of an existing calendar event (get event_id from list_events; leaves attendees and recurrence unchanged, and keeps an online meeting's join block when the body changes). Patches the event via Microsoft Graph, notifies invited attendees of changes, and updates the local SQLite cache. Returns { ok, event }.",
             json!({
                 "type": "object",
                 "additionalProperties": false,
@@ -473,7 +475,11 @@ fn update_tools() -> Vec<McpToolDef> {
                     "event_id": { "type": "string", "description": "Calendar event ID to edit, from list_events." },
                     "subject": { "type": "string", "description": "Replacement title or subject for the event." },
                     "start": { "type": "string", "description": "RFC3339 instant, wall-clock time in the event's zone, or all-day date" },
-                    "end": { "type": "string", "description": "RFC3339 instant, wall-clock time in the event's zone, or exclusive all-day end date" }
+                    "end": { "type": "string", "description": "RFC3339 instant, wall-clock time in the event's zone, or exclusive all-day end date" },
+                    "location": { "type": "string", "description": "Replacement location display name." },
+                    "body": { "type": "string", "description": "Replacement body in Markdown" },
+                    "body_html": { "type": "string", "description": "Replacement body in HTML" },
+                    "if_match": { "type": "string", "description": "etag from get_event, sent verbatim as If-Match. Where Graph enforces it, an item changed since that read fails with precondition_failed (412) and is not written." }
                 }
             }),
         ),
@@ -490,15 +496,55 @@ fn update_tools() -> Vec<McpToolDef> {
                     "task_id": { "type": "string", "description": "Task ID to edit, from list_tasks." },
                     "list": { "type": "string", "description": "To Do list name, alias, or ID (default tasks)" },
                     "title": { "type": "string", "description": "Replacement title for the To Do task." },
-                    "due": { "type": "string", "description": "YYYY-MM-DD at midnight UTC, or RFC3339" }
+                    "due": { "type": "string", "description": "YYYY-MM-DD at midnight UTC, or RFC3339" },
+                    "if_match": { "type": "string", "description": "etag from list_tasks with refresh: true, sent verbatim as If-Match. Where Graph enforces it, an item changed since that read fails with precondition_failed (412) and is not written." }
                 }
             }),
         ),
     ]
 }
 
+fn draft_tools() -> Vec<McpToolDef> {
+    vec![
+        write_tool(
+            "create_draft",
+            "Create Mail Draft",
+            false,
+            "Save a new email as an Outlook draft without sending it (same fields as send_mail except save_to_sent_items). Writes 1 Microsoft Graph request (plus chunked uploads for attachments over 3 MiB) and caches the draft locally. Returns { ok, message_id, etag, subject }; pass message_id to update_draft or send_draft.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "to": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Array of recipient email addresses (at least one required)." },
+                    "subject": { "type": "string", "description": "Subject line of the draft." },
+                    "body": { "type": "string", "description": "Markdown body" },
+                    "cc": { "type": "array", "items": { "type": "string" }, "description": "Optional array of CC recipient email addresses." },
+                    "bcc": { "type": "array", "items": { "type": "string" }, "description": "Optional array of BCC recipient email addresses." },
+                    "importance": { "type": "string", "enum": ["low", "normal", "high"], "description": "Message priority level: low, normal, or high." },
+                    "attachments": { "type": "array", "items": { "type": "string" }, "description": "Optional array of local file paths to attach." }
+                },
+                "required": ["to", "subject", "body"],
+                "additionalProperties": false
+            }),
+        ),
+        write_tool(
+            "send_draft",
+            "Send Mail Draft",
+            false,
+            "Send an existing Outlook draft (message_id from create_draft, or list_messages with folder: 'drafts'). One Microsoft Graph request with an irreversible external side effect notifying all recipients; a send Graph did not confirm is reported, never repeated. Returns { ok, message_id }.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "message_id": { "type": "string", "description": "Draft message ID from create_draft or list_messages." }
+                },
+                "required": ["message_id"],
+                "additionalProperties": false
+            }),
+        ),
+    ]
+}
+
 pub(super) fn tool_defs() -> Vec<McpToolDef> {
-    let mut defs = Vec::with_capacity(24);
+    let mut defs = Vec::with_capacity(26);
     defs.extend(account_tools());
     defs.extend(mail_read_tools());
     defs.extend(mail_action_tools());
@@ -506,6 +552,7 @@ pub(super) fn tool_defs() -> Vec<McpToolDef> {
     defs.extend(task_tools());
     defs.extend(contact_tools());
     defs.extend(update_tools());
+    defs.extend(draft_tools());
     defs
 }
 

@@ -6,6 +6,7 @@ mod read;
 mod write;
 
 use anyhow::Result;
+use bitefoundry_runtime::cli::{read_required_text_input, read_text_input};
 
 use crate::config::AppConfig;
 
@@ -169,11 +170,13 @@ pub(super) async fn dispatch_mail_write_command(cfg: &AppConfig, command: Comman
             bcc,
             subject,
             body,
+            body_file,
             attach,
             inline,
             importance,
             json,
         } => {
+            let body = read_text_input(body.as_deref(), body_file.as_deref())?;
             Box::pin(cmd_mail_send(
                 cfg,
                 to,
@@ -191,20 +194,27 @@ pub(super) async fn dispatch_mail_write_command(cfg: &AppConfig, command: Comman
         Command::Reply {
             message_id,
             body_md,
+            body_file,
             all,
             json,
-        } => Box::pin(cmd_mail_reply(cfg, &message_id, &body_md, all, json)).await,
+        } => {
+            let body =
+                read_required_text_input(body_md.as_deref(), body_file.as_deref(), "reply body")?;
+            Box::pin(cmd_mail_reply(cfg, &message_id, &body, all, json)).await
+        }
         Command::Forward {
             message_id,
             to,
             comment_md,
+            comment_file,
             json,
         } => {
+            let comment = read_text_input(comment_md.as_deref(), comment_file.as_deref())?;
             Box::pin(cmd_mail_forward(
                 cfg,
                 &message_id,
                 to,
-                comment_md.as_deref().unwrap_or(""),
+                comment.as_deref().unwrap_or(""),
                 json,
             ))
             .await
@@ -213,15 +223,21 @@ pub(super) async fn dispatch_mail_write_command(cfg: &AppConfig, command: Comman
             message_id,
             subject,
             body,
+            body_file,
             body_html,
+            body_html_file,
+            if_match,
             json,
         } => {
+            let body = read_text_input(body.as_deref(), body_file.as_deref())?;
+            let body_html = read_text_input(body_html.as_deref(), body_html_file.as_deref())?;
             Box::pin(cmd_edit_draft(
                 cfg,
                 &message_id,
                 subject.as_deref(),
                 body.as_deref(),
                 body_html.as_deref(),
+                if_match.as_deref(),
                 json,
             ))
             .await

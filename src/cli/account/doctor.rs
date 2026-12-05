@@ -419,7 +419,7 @@ pub(in crate::cli) async fn cmd_doctor(
     online: bool,
     json_out: bool,
 ) -> Result<()> {
-    let auth = AuthManager::new(cfg.clone())?;
+    let auth = AuthManager::new(cfg.clone())?.without_persistence();
     let tokens = auth.current_tokens().await;
     let user_id = tokens.as_ref().and_then(|t| t.user_id.as_deref());
     let token_diag = tokens

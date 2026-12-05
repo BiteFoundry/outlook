@@ -255,6 +255,7 @@ async fn calendar_rsvp_and_todo_completion_toggle_optimistic() {
     assert_eq!(app.calendar_events[0].response_status, "accepted");
 
     let task = TodoTask {
+        etag: None,
         id: "t-1".into(),
         list_id: "list-1".into(),
         title: "Ship Outlook TUI".into(),
@@ -2030,6 +2031,7 @@ fn bootstrap_done_preserves_virtual_mail_folders_and_non_default_todo_list_and_r
     assert_eq!(listed_ids(&app), ["m-flag-arch"]);
 
     let work_task = TodoTask {
+        etag: None,
         id: "work-1".into(),
         list_id: "list-work".into(),
         title: "Work task".into(),
@@ -2043,6 +2045,7 @@ fn bootstrap_done_preserves_virtual_mail_folders_and_non_default_todo_list_and_r
         updated_at: None,
     };
     let default_task = TodoTask {
+        etag: None,
         id: "def-1".into(),
         list_id: "list-default".into(),
         title: "Default task".into(),
@@ -2467,6 +2470,7 @@ fn calendar_and_todo_optimistic_rollback_and_delete_selection_clamp() {
 
     // TodoTask delete clamps near prev_sel, resets detail scroll, and TodoTaskToggleFailed/DeleteFailed roll back
     let mk_task = |id: &str| TodoTask {
+        etag: None,
         id: id.into(),
         list_id: "l1".into(),
         title: id.into(),

@@ -26,6 +26,10 @@ outlook mcp-server   # alias
 
 `stdout` is strictly reserved for single-line JSON-RPC 2.0 responses; diagnostics and startup warnings are written to `stderr` only.
 
+### Streamable HTTP (`outlook serve`)
+
+`outlook serve` also answers MCP at `POST /mcp`, behind the same Bearer key as the REST API ([API.md](API.md#starting-the-server)). It is read-only unless started with `--mcp-allow-write`: write tools are hidden and rejected, and `get_message` with `mark_read: true` counts as a write. `--mcp-max-output-chars` sets its truncation threshold (default 32,000 characters; stdio keeps 120,000). A remote client cannot name files on the server host: `attachments` on `send_mail`/`create_draft` and `output_dir` on `download_attachment` are rejected, and `download_attachment` saves into the configured download directory and returns `path` as the file name there.
+
 ## Client configuration
 
 ### Claude Desktop
@@ -85,15 +89,15 @@ args = ["mcp"]
 - **Error codes**: `-32700` parse error, `-32600` invalid JSON-RPC envelope (or oversized line > `8 MiB`), `-32601` method not found.
 - **`tools/call`**: returns `{ "content": [{ "type": "text", "text": "<pretty JSON>" }], "isError": false }` on success, or `"isError": true` with an error message (including JWT `scp`/`roles` permission diagnostics on `403`) on validation/Graph failures.
 
-## Microsoft Outlook Tools (24)
+## Microsoft Outlook Tools (26)
 
 Mail `folder` arguments accept a canonical folder ID, display name/prefix, or well-known alias (`inbox`, `sent`, `drafts`, `archive`, `trash`, `junk`). To Do `list` arguments accept a list ID, display name, or `'tasks'` / `'defaultList'`.
 
 | # | Tool | Domain | Arguments | Returns |
 | --- | --- | --- | --- | --- |
 | 1 | `whoami` | Auth | *(none)* | `{ "authenticated": bool, "user_id": ..., "email": ..., "auth_mode": ..., "auth_source": ..., "scopes": [...] }` |
-| 2 | `list_mail_folders` | Mail | `limit?` (1..200, default 50), `cursor?`, `refresh?` (bool), `offline?` (bool) | `{ "folders": [...], "returned": n, "has_more": bool, "next_cursor": string\|null }` |
-| 3 | `list_messages` | Mail | `folder?` (default `'inbox'`), `limit?` (1..200), `cursor?`, `unread?`, `flagged?`, `focused?`, `offline?`, `compact?` (default `true`) | `{ "folder": {...}, "messages": [...], "returned": n, "has_more": bool\|null, "next_cursor": string\|null }`, plus `"sync_complete": false` while a large folder's first sync is still in progress |
+| 2 | `list_mail_folders` | Mail | `limit?` (1..200, default 50), `cursor?`, `refresh?` (bool), `offline?` (bool) | `{ "folders": [...], "returned": n, "has_more": bool, "next_cursor": string\|null }`, plus `warnings` when Graph could not list the whole folder tree (cached folders fill the gaps) |
+| 3 | `list_messages` | Mail | `folder?` (default `'inbox'`), `limit?` (1..200), `cursor?`, `unread?`, `flagged?`, `focused?`, `refresh?`, `offline?`, `compact?` (default `true`) | `{ "folder": {...}, "messages": [...], "returned": n, "has_more": bool\|null, "next_cursor": string\|null }`, plus `"sync_complete": false` while a large folder's first sync is still in progress |
 | 4 | `get_message` | Mail | `message_id` (exact ID, req), `mark_read?`, `compact?` (default `true`), `fields?`, `offline?` | `{ "message": {...} }` (compact includes `omitted`, `hint`; `fields` returns selective field projection) |
 | 5 | `send_mail` | Mail | `to` (`string[]`, req), `subject` (req), `body` (Markdown, req), `cc?`, `bcc?`, `importance?` (`low\|normal\|high`), `attachments?`, `save_to_sent_items?` | `{ "ok": true, "to": [...], "subject": "..." }` |
 | 6 | `reply_mail` | Mail | `message_id` (req), `body` (req), `reply_all?` | `{ "ok": true, "message_id": "...", "reply_all": bool }` |
@@ -112,19 +116,22 @@ Mail `folder` arguments accept a canonical folder ID, display name/prefix, or we
 | 19 | `create_task` | To Do | `title` (req), `list?`, `notes?`, `due?` (`YYYY-MM-DD\|ISO-8601`), `importance?` (`low\|normal\|high`) | `{ "ok": true, "task": {...} }` |
 | 20 | `complete_task` | To Do | `task_id` (req), `list?`, `completed?` (default `true`) | `{ "ok": true, "task": {...} }` |
 | 21 | `search_contacts` | Contacts | `query?`, `limit?` (1..200), `offline?` | `{ "contacts": [...], "directory": { "status": "ok\|forbidden\|error\|not_queried", "error": string\|null } }` |
-| 22 | `update_draft` | Mail | `message_id` (req), `subject?`, `body?` (Markdown), `body_html?` (HTML) | `{ "ok": true, "message_id": "..." }` |
-| 23 | `update_event` | Calendar | `event_id` (req), `subject?`, `start?`, `end?` | `{ "ok": true, "event": {...} }` |
-| 24 | `update_task` | To Do | `task_id` (req), `list?` (default `'tasks'`), `title?`, `due?` | `{ "ok": true, "task": {...} }` |
+| 22 | `update_draft` | Mail | `message_id` (req), `subject?`, `body?` (Markdown), `body_html?` (HTML), `if_match?` | `{ "ok": true, "message_id": "...", "etag": "..." }` |
+| 23 | `update_event` | Calendar | `event_id` (req), `subject?`, `start?`, `end?`, `location?`, `body?` (Markdown), `body_html?`, `if_match?` | `{ "ok": true, "event": {...} }` |
+| 24 | `update_task` | To Do | `task_id` (req), `list?` (default `'tasks'`), `title?`, `due?`, `if_match?` | `{ "ok": true, "task": {...} }` |
+| 25 | `create_draft` | Mail | `to` (`string[]`, req), `subject` (req), `body` (Markdown, req), `cc?`, `bcc?`, `importance?`, `attachments?` | `{ "ok": true, "message_id": "...", "etag": "...", "subject": "..." }` |
+| 26 | `send_draft` | Mail | `message_id` (req) | `{ "ok": true, "message_id": "..." }` |
 
 ### Graph request cost
 
 Tool descriptions state what a call costs, so an agent can prefer the cache:
 
 - Every `offline` flag: read the local cache only; no Graph request.
-- `list_mail_folders`: 1 request plus 1 batch per folder nesting level, skipped while the cache is younger than `OUTLOOK_CLI_CACHE_SECS` (default 0). `refresh`: force a full folder-tree fetch even when the cache is fresh; use only when a folder is missing.
-- `list_messages`: usually 1-2 requests. The first call on a large folder syncs at most 40 pages (`sync_complete: false` until done); `unread`/`flagged`/`focused` filters scan at most 20 pages.
+- `list_mail_folders`: 1 request plus 1 batch per folder nesting level, skipped while the cache is younger than `OUTLOOK_CLI_CACHE_SECS` (default 60). `refresh`: force a full folder-tree fetch even when the cache is fresh; use only when a folder is missing.
+- `list_messages`: usually 1-2 requests. The first call on a large folder syncs at most 40 pages (`sync_complete: false` until done); `unread`/`flagged`/`focused` filters scan at most 20 pages. A folder whose delta sync finished within `OUTLOOK_CLI_CACHE_SECS` is read from the cache (0 requests); `refresh: true` fetches anyway.
 - `get_message`: 1 request unless `offline` (plus 1 when `mark_read` changes the state); `compact: false` can be large.
-- `send_mail`: attachments over 3 MiB are uploaded in chunks before sending, which takes several requests.
+- `send_mail`, `create_draft`: attachments over 3 MiB are uploaded in chunks, which takes several requests.
+- `send_draft`: 1 request. A send Graph did not confirm is reported, never repeated.
 - `download_attachment`: fetches the full attachment bytes unless `offline` reads them from the cache; time grows with file size.
 - `search_mail`: remote search is 1 request per page and is rate-limited by Exchange; prefer `offline: true` (local FTS, no request) for mail that is already synced.
 - `list_events`: 1 request per 100 events in the window.
@@ -151,7 +158,7 @@ Tool descriptions state what a call costs, so an agent can prefer the cache:
 
 ## Notes and limitations
 
-- `send_mail` `attachments` paths and `download_attachment` `output_dir` paths are resolved on the host running `outlook mcp`, not on a remote MCP client.
+- `send_mail`/`create_draft` `attachments` paths and `download_attachment` `output_dir` paths are resolved on the host running `outlook mcp`, not on the MCP client; `POST /mcp` rejects them.
 - Pass `"offline": true` on read/search tools (`list_mail_folders`, `list_messages`, `get_message`, `search_mail`, `list_events`, `list_todo_lists`, `list_tasks`, `search_contacts`) to query the local SQLite cache (`cache.db`) without network calls.
 - `list_messages`, `get_message`, `search_mail` (online), and `list_events` default to `"compact": true` and reject unknown arguments. Pass `"compact": false` to return full cached fields, HTML bodies, and attachment metadata (`content_bytes_b64` is never included; use `download_attachment` to retrieve attachment bytes). `get_message` requires an exact `message_id`; subject and ID-prefix resolution are available only in CLI `outlook read --offline` (online callers should find IDs with `search_mail` first). Compact `get_message` responses include `omitted` (`attachments` is the known count, `0` when the message has no attachments, or `null` when attachment metadata has not been fetched yet; `fields` lists omitted scalar fields) and a follow-up `hint`.
 - `next_cursor` is an opaque pagination token valid only for the same tool, `folder`, `query`, and filter combination (`limit` and `compact` may change between pages). Reusing a cursor with a different tool, folder, query, or filter fails before any network call with `invalid cursor: issued for a different command, folder, query or filter`.
@@ -160,7 +167,8 @@ Tool descriptions state what a call costs, so an agent can prefer the cache:
 
 ## Partial edits
 
-- **Drafts.** `update_draft` checks the message's current draft status in Graph. A subject-only edit preserves the stored HTML and attachments. To replace the body, send either `body` for rendered Markdown or `body_html` for the supplied HTML. The HTML value can include existing CID references that you want to keep. [Microsoft Graph message update](https://learn.microsoft.com/en-us/graph/api/message-update?view=graph-rest-1.0)
-- **Calendar.** `update_event` sends only the supplied subject, start, and end. It leaves the body, attendees, meeting link, and recurrence out of the PATCH. A wall-clock value such as `2026-11-23T09:00` uses the original zone for that endpoint. An RFC3339 timestamp represents an instant and is converted to UTC. For a recurring event in a non-UTC zone, use wall-clock values to keep the series in its original zone. For all-day events, use `YYYY-MM-DD` in the original zone and provide an exclusive end date. Graph may send meeting updates and can reject occurrences moved across their neighbors. [Microsoft Graph event update](https://learn.microsoft.com/en-us/graph/api/event-update?view=graph-rest-1.0) · [Event time zones](https://learn.microsoft.com/en-us/graph/api/resources/event?view=graph-rest-1.0)
+- **Drafts.** `update_draft` checks the message's current draft status in Graph. A subject-only edit preserves the stored HTML and attachments. To replace the body, send either `body` for rendered Markdown or `body_html` for the supplied HTML. The HTML value can include existing CID references that you want to keep. `create_draft` saves a new draft and returns its `message_id`, which `update_draft` and `send_draft` take. [Microsoft Graph message update](https://learn.microsoft.com/en-us/graph/api/message-update?view=graph-rest-1.0)
+- **Calendar.** `update_event` sends only the supplied subject, start, end, location, and body. Attendees and recurrence stay out of the PATCH, and a body edit on an online meeting keeps its join block. A wall-clock value such as `2026-11-23T09:00` uses the original zone for that endpoint. An RFC3339 timestamp represents an instant and is converted to UTC. For a recurring event in a non-UTC zone, use wall-clock values to keep the series in its original zone. For all-day events, use `YYYY-MM-DD` in the original zone and provide an exclusive end date. Graph may send meeting updates and can reject occurrences moved across their neighbors. [Microsoft Graph event update](https://learn.microsoft.com/en-us/graph/api/event-update?view=graph-rest-1.0) · [Event time zones](https://learn.microsoft.com/en-us/graph/api/resources/event?view=graph-rest-1.0)
 - **To Do.** `update_task` sends only the supplied title and due date. The checklist, body, recurrence, and completion state stay outside the PATCH. A due date of `2026-11-25` means midnight UTC on that date. A due timestamp must be RFC3339 and is converted to UTC. [Microsoft Graph To Do update](https://learn.microsoft.com/en-us/graph/api/todotask-update?view=graph-rest-1.0)
+- **Conditional edits.** Mail, event, and task results carry the item's `etag` (Graph `@odata.etag`). `update_draft`, `update_event`, and `update_task` send `if_match` verbatim (a weak `W/"…"` value included) as `If-Match`. Graph v1.0 does not document `If-Match` for these updates: where Graph enforces it, a stale value fails with `precondition_failed` (HTTP 412) and nothing is written; elsewhere the edit is applied.
 - `search_mail` with `"offline": false` (default) queries Microsoft Graph KQL `$search` and caches matched messages into SQLite.

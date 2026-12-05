@@ -2,14 +2,15 @@ use std::path::Path;
 
 use anyhow::{anyhow, Context, Result};
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 
 use super::wire::{clean_content_id, GraphMailAttachment};
 use crate::{
     graph::{
         client::GraphListPage,
         media::{
-            deduplicate_dest_path, extension_for_content_type, is_auth_or_forbidden_error,
-            maybe_refine_image_extension, sanitize_filename, MAX_IN_MEMORY_ATTACHMENT_BYTES,
+            create_unique_file, extension_for_content_type, is_auth_or_forbidden_error,
+            maybe_refine_image_extension, rename_unique, MAX_IN_MEMORY_ATTACHMENT_BYTES,
         },
         GraphClient,
     },
@@ -97,45 +98,24 @@ impl GraphClient {
         } else {
             attachment.name.clone()
         };
-        let safe_name = sanitize_filename(&raw_name);
-        let mut dest_path = deduplicate_dest_path(dest_dir, &safe_name);
+        let safe_name = bitefoundry_runtime::sanitize_filename(&raw_name, "attachment");
+        let (mut dest_path, file) = create_unique_file(dest_dir, &safe_name)
+            .with_context(|| format!("Failed to create a file in {}", dest_dir.display()))?;
         let mut final_name = dest_path
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or(&safe_name)
             .to_string();
-
-        let bytes_written = if let Some(b64) = attachment
-            .content_bytes_b64
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            let bytes = decode_b64_whitespace_tolerant(b64)?;
-            tokio::fs::write(&dest_path, &bytes)
-                .await
-                .with_context(|| {
-                    format!("Failed to save mail attachment: {}", dest_path.display())
-                })?;
-            bytes.len() as u64
-        } else {
-            let msg_enc = urlencoding::encode(message_id.trim());
-            let att_enc = urlencoding::encode(attachment.id.trim());
-            let value_path = format!("/me/messages/{msg_enc}/attachments/{att_enc}/$value");
-            match self.get_to_file(&value_path, &dest_path, true).await {
-                Ok(n) => n,
-                Err(err) if is_auth_or_forbidden_error(&err) => return Err(err),
-                Err(_) => {
-                    let (_name, _ct, bytes) = self
-                        .fetch_mail_attachment_bytes(message_id, &attachment.id)
-                        .await?;
-                    tokio::fs::write(&dest_path, &bytes)
-                        .await
-                        .with_context(|| {
-                            format!("Failed to save mail attachment: {}", dest_path.display())
-                        })?;
-                    bytes.len() as u64
-                }
+        let mut file = tokio::fs::File::from_std(file);
+        let written = self
+            .write_attachment(&mut file, &dest_path, message_id, attachment)
+            .await;
+        drop(file);
+        let bytes_written = match written {
+            Ok(n) => n,
+            Err(err) => {
+                let _ = tokio::fs::remove_file(&dest_path).await;
+                return Err(err);
             }
         };
 
@@ -147,12 +127,11 @@ impl GraphClient {
         } else if Path::new(&final_name).extension().is_none() {
             if let Some(ext) = extension_for_content_type(&attachment.content_type) {
                 let candidate = format!("{final_name}.{ext}");
-                let target_path = deduplicate_dest_path(dest_dir, &candidate);
-                if tokio::fs::rename(&dest_path, &target_path).await.is_ok() {
+                if let Some(target_path) = rename_unique(&dest_path, dest_dir, &candidate).await {
                     if let Some(name) = target_path.file_name().and_then(|s| s.to_str()) {
                         final_name = name.to_string();
-                        dest_path = target_path;
                     }
+                    dest_path = target_path;
                 }
             }
         }
@@ -162,6 +141,47 @@ impl GraphClient {
             file_name: final_name,
             bytes_written,
         })
+    }
+
+    /// Writes the inline base64 bytes, else the streamed `/$value`, else the metadata
+    /// `contentBytes` into `file`.
+    async fn write_attachment(
+        &self,
+        file: &mut tokio::fs::File,
+        dest_path: &Path,
+        message_id: &str,
+        attachment: &MailAttachment,
+    ) -> Result<u64> {
+        let inline = attachment
+            .content_bytes_b64
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let bytes = if let Some(b64) = inline {
+            decode_b64_whitespace_tolerant(b64)?
+        } else {
+            let msg_enc = urlencoding::encode(message_id.trim());
+            let att_enc = urlencoding::encode(attachment.id.trim());
+            let value_path = format!("/me/messages/{msg_enc}/attachments/{att_enc}/$value");
+            match self.get_to_file(&value_path, file, dest_path, true).await {
+                Ok(n) => return Ok(n),
+                Err(err) if is_auth_or_forbidden_error(&err) => return Err(err),
+                Err(_) => {
+                    // Drop whatever a failed stream wrote before falling back.
+                    file.set_len(0).await?;
+                    file.rewind().await?;
+                    let (_name, _ct, bytes) = self
+                        .fetch_mail_attachment_bytes(message_id, &attachment.id)
+                        .await?;
+                    bytes
+                }
+            }
+        };
+        file.write_all(&bytes)
+            .await
+            .with_context(|| format!("Failed to save mail attachment: {}", dest_path.display()))?;
+        file.flush().await?;
+        Ok(bytes.len() as u64)
     }
 
     /// Convenience alias delegating to `GraphClient::download_mail_attachment`.

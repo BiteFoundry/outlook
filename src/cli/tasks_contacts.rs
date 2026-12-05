@@ -20,7 +20,7 @@ use super::{
     },
     runtime::{
         cli_cache_ttl_secs, is_cursor_fresh, open_runtime, open_storage_only,
-        record_cli_sync_cursor, resolve_daemon_warm,
+        record_cli_sync_cursor, resolve_daemon_warm, todo_tasks_fresh, todo_tasks_key,
     },
 };
 
@@ -191,8 +191,10 @@ pub(super) async fn cmd_todo_tasks(
     if !refresh && (cached || daemon_warm || ttl > 0) {
         if let Ok(storage) = open_storage_only(cfg) {
             if let Ok(resolved) = resolver::resolve_todo_list_cached(&storage, list) {
-                let cursor_key = format!("cli:todo_tasks:{}", resolved.id);
-                if cached || daemon_warm || is_cursor_fresh(&storage, &[cursor_key.as_str()], ttl) {
+                if cached
+                    || daemon_warm
+                    || todo_tasks_fresh(&storage, &resolved.id, include_completed, ttl)
+                {
                     let mut tasks =
                         storage.list_todo_tasks(Some(&resolved.id), include_completed)?;
                     if !tasks.is_empty() {
@@ -208,10 +210,11 @@ pub(super) async fn cmd_todo_tasks(
     let (_auth, graph, storage) = open_runtime(cfg, true).await?;
     let resolved = resolver::resolve_todo_list(&graph, &storage, list, false).await?;
     let cached_tasks = storage.list_todo_tasks(Some(&resolved.id), include_completed)?;
-    let cursor_key = format!("cli:todo_tasks:{}", resolved.id);
     let should_fetch = refresh
         || cached_tasks.is_empty()
-        || (!cached && !daemon_warm && !is_cursor_fresh(&storage, &[cursor_key.as_str()], ttl));
+        || (!cached
+            && !daemon_warm
+            && !todo_tasks_fresh(&storage, &resolved.id, include_completed, ttl));
     let (mut tasks, has_more) = if should_fetch {
         let (fetched, reached_end) = match graph
             .list_todo_tasks_complete(&resolved.id, include_completed, limit)
@@ -222,10 +225,10 @@ pub(super) async fn cmd_todo_tasks(
         };
         if reached_end {
             storage.replace_todo_tasks_for_list(&resolved.id, include_completed, &fetched)?;
+            record_cli_sync_cursor(&storage, &todo_tasks_key(&resolved.id, include_completed));
         } else {
             storage.upsert_todo_tasks(&fetched)?;
         }
-        record_cli_sync_cursor(&storage, &cursor_key);
         let stored = storage.list_todo_tasks(Some(&resolved.id), include_completed)?;
         let has_more = !reached_end || stored.len() > limit;
         (stored, has_more)
@@ -300,6 +303,7 @@ pub(super) async fn cmd_update_task(
     list: &str,
     title: Option<&str>,
     due: Option<&str>,
+    if_match: Option<&str>,
     json_out: bool,
 ) -> Result<()> {
     let due = due.map(normalize_todo_edit_due).transpose()?;
@@ -309,7 +313,7 @@ pub(super) async fn cmd_update_task(
     let (_auth, graph, storage) = open_runtime(cfg, true).await?;
     let resolved = resolver::resolve_todo_list(&graph, &storage, list, false).await?;
     let task = match graph
-        .edit_todo_task(&resolved.id, id, title, due.as_deref())
+        .edit_todo_task(&resolved.id, id, title, due.as_deref(), if_match)
         .await
     {
         Ok(updated) => updated,
@@ -341,7 +345,7 @@ pub(super) async fn cmd_todo_done(
     let (_auth, graph, storage) = open_runtime(cfg, true).await?;
     let resolved = resolver::resolve_todo_list(&graph, &storage, list, false).await?;
     let updated = match graph
-        .set_todo_task_completed(&resolved.id, task_id, completed)
+        .set_todo_task_completed(&resolved.id, task_id, completed, None)
         .await
     {
         Ok(t) => t,

@@ -30,12 +30,14 @@ pub(crate) use mail::{
     mail_message_public_json, mail_read_json, with_sync_complete_marker, MailListPage, Surface,
 };
 pub(crate) use runtime::{
-    check_recipient_addresses, cli_cache_ttl_secs, error_code, is_cursor_fresh, json_error_payload,
-    open_runtime, record_cli_sync_cursor, rsvp_action_to_graph_status,
+    calendar_window_key, check_recipient_addresses, cli_cache_ttl_secs, error_code,
+    is_cursor_fresh, json_error_payload, mail_cache_fresh, open_runtime, record_cli_sync_cursor,
+    rsvp_action_to_graph_status, todo_tasks_fresh, todo_tasks_key, PARTIAL_FOLDERS_WARNING,
 };
 pub(crate) use tasks_contacts::{directory_status_json, normalize_todo_edit_due};
 
 use anyhow::Result;
+use bitefoundry_runtime::cli::read_text_input;
 
 use crate::{
     auth::{read_external_token_file, LoginOptions},
@@ -186,11 +188,13 @@ async fn dispatch_calendar_command(cfg: &AppConfig, command: Command) -> Result<
             location,
             attendee,
             body,
+            body_file,
             online,
             all_day,
             time_zone,
             json,
         } => {
+            let body = read_text_input(body.as_deref(), body_file.as_deref())?;
             Box::pin(cmd_event_create(
                 cfg, &subject, &start, &end, attendee, location, body, online, all_day, time_zone,
                 json,
@@ -202,6 +206,9 @@ async fn dispatch_calendar_command(cfg: &AppConfig, command: Command) -> Result<
             subject,
             start,
             end,
+            location,
+            body,
+            if_match,
             json,
         } => {
             Box::pin(cmd_update_event(
@@ -210,6 +217,9 @@ async fn dispatch_calendar_command(cfg: &AppConfig, command: Command) -> Result<
                 subject.as_deref(),
                 start.as_deref(),
                 end.as_deref(),
+                location.as_deref(),
+                body.as_deref(),
+                if_match.as_deref(),
                 json,
             ))
             .await
@@ -218,8 +228,10 @@ async fn dispatch_calendar_command(cfg: &AppConfig, command: Command) -> Result<
             event_id,
             response,
             comment,
+            comment_file,
             json,
         } => {
+            let comment = read_text_input(comment.as_deref(), comment_file.as_deref())?;
             Box::pin(cmd_event_rsvp(
                 cfg,
                 &event_id,
@@ -279,8 +291,10 @@ async fn dispatch_workspace_command(cfg: &AppConfig, command: Command) -> Result
             due,
             importance,
             notes,
+            notes_file,
             json,
         } => {
+            let notes = read_text_input(notes.as_deref(), notes_file.as_deref())?;
             Box::pin(cmd_todo_add(
                 cfg,
                 &title,
@@ -303,6 +317,7 @@ async fn dispatch_workspace_command(cfg: &AppConfig, command: Command) -> Result
             list,
             title,
             due,
+            if_match,
             json,
         } => {
             Box::pin(cmd_update_task(
@@ -311,6 +326,7 @@ async fn dispatch_workspace_command(cfg: &AppConfig, command: Command) -> Result
                 &list,
                 title.as_deref(),
                 due.as_deref(),
+                if_match.as_deref(),
                 json,
             ))
             .await
@@ -423,6 +439,8 @@ async fn dispatch_account_ops_command(
             api_key,
             allow_keyless,
             cors_origin,
+            mcp_allow_write,
+            mcp_max_output_chars,
         } => {
             let (_auth, graph, storage) = Box::pin(open_runtime(cfg, false)).await?;
             Box::pin(serve::run(
@@ -435,6 +453,8 @@ async fn dispatch_account_ops_command(
                     api_key,
                     allow_keyless,
                     cors_origins: cors_origin,
+                    mcp_allow_write,
+                    mcp_max_output_chars,
                 },
             ))
             .await

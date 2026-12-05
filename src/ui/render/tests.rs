@@ -622,6 +622,7 @@ fn right_click_selects_clicked_item_and_blocks_over_modals() {
     ui.active_nav_tab = TAB_TASKS;
     app.todo_tasks = vec![
         TodoTask {
+            etag: None,
             id: "t1".into(),
             list_id: "l1".into(),
             title: "Task 1".into(),
@@ -635,6 +636,7 @@ fn right_click_selects_clicked_item_and_blocks_over_modals() {
             updated_at: None,
         },
         TodoTask {
+            etag: None,
             id: "t2".into(),
             list_id: "l1".into(),
             title: "Task 2".into(),
@@ -1770,6 +1772,7 @@ fn click_tracker_double_click_across_mail_calendar_tasks_and_file_picker() {
     }];
     app.active_todo_list_id = Some("tl1".into());
     app.todo_tasks = vec![TodoTask {
+        etag: None,
         id: "tk1".into(),
         list_id: "tl1".into(),
         title: "Ship Wave M1".into(),

@@ -63,52 +63,55 @@ pub(crate) fn is_auth_or_forbidden_error(err: &anyhow::Error) -> bool {
         || lower.contains("insufficient privileges")
 }
 
-pub fn sanitize_filename(raw: &str) -> String {
-    let leaf = Path::new(raw)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or(raw);
-    let mut cleaned: String = leaf
-        .chars()
-        .map(|c| match c {
-            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
-            c if c.is_control() => '_',
-            c => c,
-        })
-        .collect();
-    cleaned = cleaned.trim().trim_matches('.').to_string();
-    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
-        "attachment".to_string()
-    } else {
-        cleaned
-    }
-}
-
-pub fn deduplicate_dest_path(dest_dir: &Path, safe_name: &str) -> PathBuf {
-    let candidate = dest_dir.join(safe_name);
-    if !candidate.exists() {
-        return candidate;
-    }
-
+/// Creates `safe_name` in `dest_dir`, or `stem (1).ext`, `stem (2).ext`, … when the name is taken.
+/// `create_new` claims the name atomically, so an existing file is never opened or truncated.
+pub fn create_unique_file(
+    dest_dir: &Path,
+    safe_name: &str,
+) -> std::io::Result<(PathBuf, std::fs::File)> {
     let p = Path::new(safe_name);
     let stem = p
         .file_stem()
         .and_then(|s| s.to_str())
         .filter(|s| !s.is_empty())
         .unwrap_or("file");
-    let ext = p.extension().and_then(|s| s.to_str());
-
-    for idx in 1..10_000 {
-        let next_name = match ext {
-            Some(e) if !e.is_empty() => format!("{stem} ({idx}).{e}"),
-            _ => format!("{stem} ({idx})"),
+    let ext = p
+        .extension()
+        .and_then(|s| s.to_str())
+        .filter(|e| !e.is_empty());
+    let create = |path: &Path| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+    };
+    for idx in 0..10_000 {
+        let name = match (idx, ext) {
+            (0, _) => safe_name.to_string(),
+            (_, Some(e)) => format!("{stem} ({idx}).{e}"),
+            (_, None) => format!("{stem} ({idx})"),
         };
-        let next_path = dest_dir.join(&next_name);
-        if !next_path.exists() {
-            return next_path;
+        let path = dest_dir.join(name);
+        match create(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(_) if path.exists() => {}
+            Err(err) => return Err(err),
         }
     }
-    dest_dir.join(format!("{stem}_{}", crate::new_uuid_v4()))
+    let path = dest_dir.join(format!("{stem}_{}", crate::new_uuid_v4()));
+    create(&path).map(|file| (path, file))
+}
+
+/// Moves `from` to a free name like `name` in `dir`, replacing only the placeholder
+/// [`create_unique_file`] reserved there. `None` leaves `from` where it is.
+pub(crate) async fn rename_unique(from: &Path, dir: &Path, name: &str) -> Option<PathBuf> {
+    let (target, placeholder) = create_unique_file(dir, name).ok()?;
+    drop(placeholder);
+    if tokio::fs::rename(from, &target).await.is_ok() {
+        return Some(target);
+    }
+    let _ = tokio::fs::remove_file(&target).await;
+    None
 }
 
 pub fn guess_mime_type(path: &Path) -> &'static str {
@@ -219,8 +222,7 @@ pub(crate) async fn maybe_refine_image_extension(
 
     let candidate_path = Path::new(final_name).with_extension(detected_ext);
     let candidate_name = candidate_path.file_name()?.to_str()?;
-    let target_path = deduplicate_dest_path(dest_dir, candidate_name);
-    tokio::fs::rename(dest_path, &target_path).await.ok()?;
+    let target_path = rename_unique(dest_path, dest_dir, candidate_name).await?;
     let target_name = target_path
         .file_name()
         .and_then(|s| s.to_str())?
@@ -235,21 +237,43 @@ mod tests {
 
     #[test]
     fn test_sanitize_and_deduplicate_filename() {
-        assert_eq!(sanitize_filename("../../etc/passwd"), "passwd");
-        assert_eq!(sanitize_filename("re:po*rt?.pdf"), "re_po_rt_.pdf");
-        assert_eq!(sanitize_filename(".."), "attachment");
+        let sanitize = |raw| bitefoundry_runtime::sanitize_filename(raw, "attachment");
+        assert_eq!(sanitize("../../etc/passwd"), "passwd");
+        assert_eq!(sanitize("re:po*rt?.pdf"), "re_po_rt_.pdf");
+        assert_eq!(sanitize(".."), "attachment");
 
         let dir = tempdir().unwrap();
-        let first = deduplicate_dest_path(dir.path(), "report.pdf");
+        let (first, _) = create_unique_file(dir.path(), "report.pdf").unwrap();
         assert_eq!(first.file_name().unwrap(), "report.pdf");
         std::fs::write(&first, b"1").unwrap();
 
-        let second = deduplicate_dest_path(dir.path(), "report.pdf");
+        let (second, _) = create_unique_file(dir.path(), "report.pdf").unwrap();
         assert_eq!(second.file_name().unwrap(), "report (1).pdf");
-        std::fs::write(&second, b"2").unwrap();
 
-        let third = deduplicate_dest_path(dir.path(), "report.pdf");
+        let (third, _) = create_unique_file(dir.path(), "report.pdf").unwrap();
         assert_eq!(third.file_name().unwrap(), "report (2).pdf");
+        assert_eq!(
+            std::fs::read(&first).unwrap(),
+            b"1",
+            "an existing file is never truncated"
+        );
+    }
+
+    #[tokio::test]
+    async fn rename_unique_never_replaces_an_existing_file() {
+        let dir = tempdir().unwrap();
+        std::fs::write(dir.path().join("shot.png"), b"theirs").unwrap();
+        let (ours, _) = create_unique_file(dir.path(), "shot").unwrap();
+        std::fs::write(&ours, b"ours").unwrap();
+
+        let moved = rename_unique(&ours, dir.path(), "shot.png").await.unwrap();
+        assert_eq!(moved.file_name().unwrap(), "shot (1).png");
+        assert_eq!(
+            std::fs::read(dir.path().join("shot.png")).unwrap(),
+            b"theirs"
+        );
+        assert_eq!(std::fs::read(&moved).unwrap(), b"ours");
+        assert!(!ours.exists());
     }
 
     #[test]

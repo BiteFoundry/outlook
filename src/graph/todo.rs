@@ -58,6 +58,8 @@ struct GraphTodoDateTime {
 struct GraphTodoTask {
     #[serde(default)]
     id: String,
+    #[serde(rename = "@odata.etag", default)]
+    etag: Option<String>,
     #[serde(default)]
     title: Option<String>,
     #[serde(default)]
@@ -103,6 +105,7 @@ impl GraphTodoTask {
 
         TodoTask {
             id: self.id,
+            etag: self.etag,
             list_id,
             title: self.title.unwrap_or_default(),
             status: self
@@ -276,9 +279,11 @@ impl GraphClient {
         list_id: &str,
         task_id: &str,
         completed: bool,
+        if_match: Option<&str>,
     ) -> Result<TodoTask> {
         let status = if completed { "completed" } else { "notStarted" };
-        self.patch_todo_task(list_id, task_id, serde_json::json!({ "status": status }))
+        let payload = serde_json::json!({ "status": status });
+        self.patch_todo_task(list_id, task_id, payload, if_match)
             .await
     }
 
@@ -288,6 +293,7 @@ impl GraphClient {
         task_id: &str,
         title: Option<&str>,
         due_utc: Option<&str>,
+        if_match: Option<&str>,
     ) -> Result<TodoTask> {
         let mut payload = serde_json::json!({});
         if let Some(title) = title {
@@ -302,7 +308,8 @@ impl GraphClient {
         if title.is_none() && due_utc.is_none() {
             bail!("Provide a task title or due date to update.");
         }
-        self.patch_todo_task(list_id, task_id, payload).await
+        self.patch_todo_task(list_id, task_id, payload, if_match)
+            .await
     }
 
     async fn patch_todo_task(
@@ -310,6 +317,7 @@ impl GraphClient {
         list_id: &str,
         task_id: &str,
         payload: serde_json::Value,
+        if_match: Option<&str>,
     ) -> Result<TodoTask> {
         let resolved_id = self.resolve_todo_list_id(list_id).await?;
         let path = format!(
@@ -317,7 +325,8 @@ impl GraphClient {
             urlencoding::encode(&resolved_id),
             urlencoding::encode(task_id.trim())
         );
-        let updated_opt: Option<GraphTodoTask> = self.patch_json_optional(&path, &payload).await?;
+        let updated_opt: Option<GraphTodoTask> =
+            self.patch_json_optional(&path, &payload, if_match).await?;
         let raw = match updated_opt {
             Some(t) => t,
             None => self.get_json(&path).await?,
@@ -492,13 +501,13 @@ mod tests {
         assert_eq!(created.body_plain.as_deref(), Some("Release checklist"));
 
         let completed = client
-            .set_todo_task_completed("default", "t1", true)
+            .set_todo_task_completed("default", "t1", true, None)
             .await
             .unwrap();
         assert!(completed.is_completed());
 
         let reopened = client
-            .set_todo_task_completed("list-default", "t1", false)
+            .set_todo_task_completed("list-default", "t1", false, None)
             .await
             .unwrap();
         assert!(!reopened.is_completed());

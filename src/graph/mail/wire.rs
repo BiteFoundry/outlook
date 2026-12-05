@@ -374,6 +374,8 @@ pub(super) struct GraphMailMessage {
     odata_type: Option<String>,
     #[serde(default)]
     pub(super) id: String,
+    #[serde(rename = "@odata.etag", default)]
+    etag: Option<String>,
     #[serde(rename = "internetMessageId", default)]
     internet_message_id: Option<String>,
     #[serde(rename = "conversationId", default)]
@@ -540,6 +542,7 @@ impl GraphMailMessage {
 
         MailMessage {
             id: self.id,
+            etag: self.etag,
             internet_message_id: self.internet_message_id.filter(|s| !s.trim().is_empty()),
             conversation_id: self.conversation_id.filter(|s| !s.trim().is_empty()),
             folder_id: self.parent_folder_id.filter(|s| !s.trim().is_empty()),
