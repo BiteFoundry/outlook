@@ -217,6 +217,7 @@ pub enum Action {
 
     // Inline images, HTML preview & updater
     ToggleInlineImages,
+    CycleTypography,
     ToggleExternalImages,
     CycleMarkReadMode,
     OpenImagePreview,

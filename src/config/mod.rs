@@ -16,7 +16,7 @@ use anyhow::{Context, Result};
 use bitefoundry_runtime::write_atomic_config;
 use serde::{Deserialize, Serialize};
 
-pub use bitefoundry_media::ImageProtocolPreference;
+pub use bitefoundry_media::{ImageProtocolPreference, TypographyPreference};
 pub use drafts::{
     load_drafts_from, save_drafts_to, DraftStore, MailDraftEntry, MailDraftFields,
     MailDraftHeaders, MailDraftSync,
@@ -223,6 +223,10 @@ pub struct AppConfig {
     /// `nord`, `dracula`, or any custom `.toml` theme stem). Takes precedence over `theme` when set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme_name: Option<String>,
+    /// Desktop-font reader masthead (`off`, `sans`, `serif`); `off` keeps the subject in the
+    /// scrolled reader.
+    #[serde(default)]
+    pub typography: TypographyPreference,
     /// User-pinned mail folder IDs shown at the top of the Mail sidebar.
     pub favorite_folders: Vec<String>,
 }
@@ -277,6 +281,18 @@ env_overrides! {
         .and_then(|s| ImageProtocolPreference::parse_str(&s)),
 }
 
+/// Why `config.toml` cannot be used, when it exists but does not parse. Commands then run on
+/// defaults, and `AppConfig::save` refuses to replace the file, so the user's settings survive.
+fn config_file_error(path: &Path) -> Option<String> {
+    let raw = fs::read_to_string(path).ok()?;
+    let err = toml::from_str::<AppConfig>(&raw).err()?;
+    Some(format!(
+        "{} is not valid: {}",
+        path.display(),
+        err.message()
+    ))
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         let mut cfg = Self::builtin_defaults();
@@ -315,13 +331,19 @@ impl AppConfig {
             density: DensityMode::default(),
             theme: ThemePreset::default(),
             theme_name: None,
+            typography: TypographyPreference::Off,
             favorite_folders: Vec::new(),
         }
     }
 
     pub fn load() -> Self {
-        let mut cfg =
-            Self::load_from(&config_file_path()).unwrap_or_else(|_| Self::builtin_defaults());
+        let path = config_file_path();
+        let mut cfg = Self::load_from(&path).unwrap_or_else(|_| {
+            if let Some(err) = config_file_error(&path) {
+                eprintln!("Warning: {err}. Using default settings; the file is left unchanged.");
+            }
+            Self::builtin_defaults()
+        });
         EnvOverrides::from_env().apply_to(&mut cfg);
         cfg
     }
@@ -339,6 +361,9 @@ impl AppConfig {
             return Ok(());
         }
         let path = config_file_path();
+        if let Some(err) = config_file_error(&path) {
+            anyhow::bail!("{err}. Fix or remove it first; it was left unchanged.");
+        }
         let env = EnvOverrides::from_env();
         if env == EnvOverrides::default() {
             return self.save_to(&path);

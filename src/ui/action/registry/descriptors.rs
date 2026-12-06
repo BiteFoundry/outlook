@@ -556,6 +556,14 @@ pub const OUTLOOK_ACTION_DESCRIPTORS: &[ActionDescriptor<OutlookActionId, Outloo
         73
     ),
     desc!(
+        CycleTypography,
+        &[],
+        "Cycle desktop masthead typography (Off / Sans / Serif)",
+        GROUP_WORKSPACE,
+        &[],
+        73
+    ),
+    desc!(
         CheckForUpdates,
         &[],
         "Check for Updates",

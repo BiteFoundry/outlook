@@ -9,11 +9,12 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use bitefoundry_media::pixel_layer::{
     clamp_pixel_rect_above_status, emit_pixel_payloads, erase_pixel_plan, mark_always_update_rects,
-    parse_pixel_key, PixelLayerTracker,
+    parse_pixel_key, PixelLayerTracker, PixelReconcilePlan,
 };
 use bitefoundry_tui_chrome::{
-    is_actionable_key, is_safe_terminal_area, PasteBurstDetector, SyncGuard,
+    is_actionable_key, is_safe_terminal_area, PasteBurstDetector, SyncGuard, TermEventBacklog,
 };
+use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{Event as CrosstermEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 use tokio::sync::{mpsc, watch};
@@ -30,7 +31,7 @@ use crate::ui::{
     self, action,
     action::Action,
     app::{AppState, UiMsg, UiState},
-    event,
+    event, masthead,
     overlays::Overlay,
 };
 
@@ -51,8 +52,12 @@ fn notify_activity_throttled(app: &AppState, last_activity_sent: &mut Option<Ins
     }
 }
 
+/// Coalesces a typing/paste burst that starts at `first_ev`. Events already queued in
+/// `backlog` arrived before anything still in `events`, so they are taken first.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn process_terminal_event_with_burst(
     first_ev: CrosstermEvent,
+    backlog: &mut TermEventBacklog,
     events: &mut mpsc::UnboundedReceiver<CrosstermEvent>,
     app: &mut AppState,
     ui: &mut UiState,
@@ -87,7 +92,7 @@ pub(super) async fn process_terminal_event_with_burst(
     let mut stream_ended = false;
 
     while detector.len() < MAX_PASTE_BURST_EVENTS {
-        let next_ev = match events.try_recv() {
+        let next_ev = match backlog.pop().map_or_else(|| events.try_recv(), Ok) {
             Ok(ev) => Some(ev),
             Err(mpsc::error::TryRecvError::Disconnected) => {
                 stream_ended = true;
@@ -278,11 +283,14 @@ pub(super) fn handle_terminal_event(
 /// allows `ImagePreview` modal graphics only when `ImagePreview` is topmost,
 /// allows `HtmlPreview` inline graphics (`html:...`) only when `HtmlPreview` is topmost,
 /// and blocks everything when another modal (e.g., `ConfirmDialog`) sits on top.
+/// Desktop-font mastheads (`typo:...`) show only with no overlay at all.
 pub(super) fn pixel_graphics_allowed_for_overlays(overlays: &[Overlay], cache_key: &str) -> bool {
     if overlays.is_empty() {
         !cache_key.starts_with("modal:") && !cache_key.starts_with("html:")
     } else if matches!(overlays.last(), Some(Overlay::ImagePreview(_))) {
-        !cache_key.starts_with("inline:") && !cache_key.starts_with("html:")
+        !cache_key.starts_with("inline:")
+            && !cache_key.starts_with("html:")
+            && !cache_key.starts_with("typo:")
     } else if matches!(overlays.last(), Some(Overlay::HtmlPreview(_))) {
         cache_key.starts_with("html:")
     } else {
@@ -376,6 +384,23 @@ fn resolve_pixel_payload<'a>(
     }
 }
 
+/// Prepares the cell diff around pixel graphics: after an erase every erased cell repaints
+/// (with the erase sequence's +2/+2 margin); while placements stay unchanged, masthead cells are
+/// skipped so native writes never land on the desktop-font graphic.
+pub(super) fn guard_pixel_cells(
+    buf: &mut Buffer,
+    plan: &PixelReconcilePlan,
+    desired: &[ActivePixelGraphic],
+) {
+    if plan.erase_and_redraw {
+        mark_always_update_rects(buf, &plan.erase_rects);
+    } else if !plan.emit_desired {
+        for graphic in desired.iter().filter(|g| g.cache_key.starts_with("typo:")) {
+            bitefoundry_tui_preview::mask_pixel_cells(buf, graphic.rect);
+        }
+    }
+}
+
 pub(super) fn clear_active_pixels(
     terminal: &mut TuiTerminal,
     ui: &mut UiState,
@@ -407,12 +432,20 @@ pub(super) fn draw_frame(
     let cursor_pos = ui::draw(&mut terminal.get_frame(), app, ui);
 
     let term_size = (ui.term_width, ui.term_height);
-    let (desired, prebuilt_payloads) = build_desired_pixels(app, ui);
+    let (mut desired, mut prebuilt_payloads) = build_desired_pixels(app, ui);
+    if let Some((graphic, payload)) =
+        masthead::prepare_masthead_pixel(ui, app.config.typography, &mut app.typo_cache)
+    {
+        if pixel_graphics_allowed_for_overlays(&ui.overlays, &graphic.cache_key) {
+            desired.push(graphic);
+            prebuilt_payloads.push(Some(payload));
+        }
+    }
     let plan = pixel_tracker.plan_transition(&desired, term_size);
     if plan.erase_and_redraw {
         erase_pixel_plan(terminal.backend_mut().inner_mut(), &plan, term_size)?;
-        mark_always_update_rects(terminal.current_buffer_mut(), &plan.erase_rects);
     }
+    guard_pixel_cells(terminal.current_buffer_mut(), &plan, &desired);
 
     // Pixel emission moves the cursor, so it is placed after the payloads in that case.
     let apply_cursor = (!plan.emit_desired)

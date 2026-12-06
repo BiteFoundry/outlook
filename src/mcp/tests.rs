@@ -530,6 +530,7 @@ async fn offline_list_messages_get_message_and_search_mail_work_against_sqlite()
         &graph,
         &storage,
         false,
+        false,
         "list_messages",
         &json!({
             "folder": "inbox", "unread": true, "flagged": true,
@@ -568,6 +569,7 @@ async fn offline_list_messages_get_message_and_search_mail_work_against_sqlite()
         &cfg,
         &graph,
         &storage,
+        false,
         false,
         "get_message",
         &json!({
@@ -997,6 +999,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
         &graph,
         &storage,
         false,
+        false,
         "list_messages",
         &json!({ "folder": "inbox", "offline": true }),
     )
@@ -1032,6 +1035,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
         &graph,
         &storage,
         false,
+        false,
         "list_messages",
         &json!({ "folder": "inbox", "offline": true, "compact": false }),
     )
@@ -1053,6 +1057,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
         &cfg,
         &graph,
         &storage,
+        false,
         false,
         "list_events",
         &json!({ "from": "2026-11-19", "to": "2026-11-22", "offline": true }),
@@ -1085,6 +1090,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
         &graph,
         &storage,
         false,
+        false,
         "list_events",
         &json!({ "from": "2026-11-19", "to": "2026-11-22", "offline": true, "compact": false }),
     )
@@ -1105,6 +1111,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
         &cfg,
         &graph,
         &storage,
+        false,
         false,
         "get_message",
         &json!({
@@ -1147,6 +1154,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
             &graph,
             &storage,
             false,
+            false,
             "get_event",
             &json!({
                 "event_id": "ev-series",
@@ -1173,6 +1181,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
         &cfg,
         &graph,
         &storage,
+        false,
         false,
         "get_event",
         &json!({ "event_id": "ev-series", "offline": true }),
@@ -1238,6 +1247,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
         &online_graph,
         &storage,
         false,
+        false,
         "search_mail",
         &json!({ "query": "Budget", "offline": false }),
     )
@@ -1258,6 +1268,7 @@ async fn compact_list_and_search_emit_honest_omitted_metadata_and_hint() {
         &online_cfg,
         &online_graph,
         &storage,
+        false,
         false,
         "search_mail",
         &json!({ "query": "Budget", "offline": false, "compact": false }),
@@ -1316,7 +1327,7 @@ async fn create_draft_returns_the_id_that_send_draft_sends_once() {
 
     let args = json!({ "to": ["a@example.com"], "subject": "Plan", "body": "**Draft**" });
     assert!(validate_tool_args("create_draft", &args).is_ok());
-    let draft = call_tool(&cfg, &graph, &storage, false, "create_draft", &args)
+    let draft = call_tool(&cfg, &graph, &storage, false, false, "create_draft", &args)
         .await
         .unwrap();
     assert_eq!(draft["message_id"], "draft-1");
@@ -1326,7 +1337,7 @@ async fn create_draft_returns_the_id_that_send_draft_sends_once() {
 
     let args = json!({ "message_id": draft["message_id"] });
     assert!(validate_tool_args("send_draft", &json!({ "message_id": "d", "to": [] })).is_err());
-    let sent = call_tool(&cfg, &graph, &storage, false, "send_draft", &args)
+    let sent = call_tool(&cfg, &graph, &storage, false, false, "send_draft", &args)
         .await
         .unwrap();
     assert_eq!(sent, json!({ "ok": true, "message_id": "draft-1" }));

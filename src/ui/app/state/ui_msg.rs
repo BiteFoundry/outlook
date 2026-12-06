@@ -167,4 +167,6 @@ pub enum UiMsg {
         error: Option<String>,
         toast: Option<(String, ToastKind)>,
     },
+    /// Desktop fonts finished loading in the background; the next frame can draw mastheads.
+    FontsReady,
 }

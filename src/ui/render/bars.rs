@@ -565,20 +565,30 @@ fn push_status_right_spans(
     }
 }
 
-pub(super) fn draw_toasts(frame: &mut Frame, area: Rect, ui: &UiState) {
-    let Some(toast) = ui.toasts.current() else {
-        return;
-    };
+/// Cells a toast with `message` covers in the bottom-right of `area` (its 3 rows, border
+/// included), or `None` when the terminal is too small to show one.
+pub(crate) fn toast_occupied_rect(area: Rect, message: &str) -> Option<Rect> {
     if area.width < 24 || area.height < 5 {
-        return;
+        return None;
     }
-    let width = (toast.message.width() + 4).clamp(20, (area.width / 2) as usize) as u16;
-    let rect = Rect {
+    let max_w = usize::from(area.width / 2);
+    let width = (message.width() + 4).clamp(20.min(max_w), max_w) as u16;
+    Some(Rect {
         x: area.right().saturating_sub(width + 2),
         y: area.bottom().saturating_sub(4),
         width,
         height: 3,
+    })
+}
+
+pub(super) fn draw_toasts(frame: &mut Frame, area: Rect, ui: &UiState) {
+    let Some(toast) = ui.toasts.current() else {
+        return;
     };
+    let Some(rect) = toast_occupied_rect(area, &toast.message) else {
+        return;
+    };
+    let width = rect.width;
     let color = match toast.level {
         ToastKind::Info => ui.theme.toast,
         ToastKind::Success => ui.theme.success,

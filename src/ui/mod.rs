@@ -9,6 +9,7 @@ pub mod event;
 pub mod hitmap;
 pub mod keymap;
 pub mod mail_view;
+pub mod masthead;
 pub mod nav_pane;
 pub mod notification;
 pub mod overlays;

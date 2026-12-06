@@ -299,6 +299,127 @@ fn test_overlay_z_order_guard_suppresses_pixels_under_non_image_modals() {
         &html_stacked,
         "html:3:80x8:sixel:crop:0,0,80,8"
     ));
+
+    // Desktop-font mastheads show only with no overlay at all.
+    let typo = "typo:00ff:80x2:kitty";
+    assert!(pixel_graphics_allowed_for_overlays(&[], typo));
+    for overlays in [&only_img, &html_only, &cmd_palette, &stacked, &html_stacked] {
+        assert!(!pixel_graphics_allowed_for_overlays(overlays, typo));
+    }
+}
+
+#[test]
+fn unchanged_masthead_emits_nothing_and_erase_repaints_its_margin() {
+    use std::borrow::Cow;
+
+    use bitefoundry_media::pixel_layer::emit_pixel_payloads;
+    use ratatui::{backend::TestBackend, layout::Position};
+
+    use crate::config::TypographyPreference;
+
+    let (mut app, mut ui) = make_tui_test_app();
+    app.config.typography = TypographyPreference::Sans;
+    let rows: Vec<String> = (0..60).map(|i| format!("Row {i:02} alpha")).collect();
+    app.mail_messages = vec![crate::models::MailMessage {
+        id: "m1".into(),
+        conversation_id: Some("c1".into()),
+        folder_id: Some("inbox".into()),
+        subject: "Masthead".into(),
+        received_at: "2026-11-25T10:00:00Z".into(),
+        flagged: true,
+        body_loaded: true,
+        body_plain: rows.join("\n"),
+        body_html: rows.iter().map(|r| format!("<p>{r}</p>")).collect(),
+        ..Default::default()
+    }];
+    app.active_mail_id = Some("m1".into());
+    let size = (120, 36);
+    let mut term = Terminal::new(TestBackend::new(size.0, size.1)).unwrap();
+    let mut redraw = |app: &mut AppState, ui: &mut UiState| {
+        term.draw(|f| {
+            let _ = ui::draw(f, app, ui);
+        })
+        .unwrap();
+        term.backend().buffer().clone()
+    };
+    let prev = redraw(&mut app, &mut ui);
+    let band = ui.masthead.rect;
+    let title = ui.masthead.title_rect;
+    assert!(!title.is_empty() && title.right() < band.right());
+
+    let typo = ActivePixelGraphic::new("typo:0:80x2:kitty", title, TerminalImageProtocol::Kitty, 9);
+    let desired = [typo.clone()];
+    let mut tracker = PixelLayerTracker::default();
+    tracker.commit(vec![typo], size);
+
+    // Text-only scroll under an unchanged placement: no payload, no native write in the band,
+    // even for a title cell whose text changed.
+    ui.mail_read_scroll.offset = 3;
+    let mut next = redraw(&mut app, &mut ui);
+    let plan = tracker.plan_transition(&desired, size);
+    assert!(!plan.erase_and_redraw && !plan.emit_desired);
+    let mut emitted = Vec::new();
+    let _ = emit_pixel_payloads(&mut emitted, &desired, &plan, |_, _| {
+        Some(Cow::Borrowed("payload"))
+    })
+    .unwrap();
+    assert!(emitted.is_empty());
+    next[(title.x, title.y)].set_symbol("X");
+    guard_pixel_cells(&mut next, &plan, &desired);
+    let writes = prev.diff(&next);
+    assert!(
+        writes.iter().any(|(_, y, _)| *y >= band.bottom()),
+        "body scrolled"
+    );
+    assert!(
+        !writes
+            .iter()
+            .any(|(x, y, _)| band.contains(Position::new(*x, *y))),
+        "native write inside the masthead"
+    );
+
+    // An overlay drops the graphic: the erased cells repaint with the +2/+2 erase margin.
+    let erase = tracker.plan_transition(&[], size);
+    assert!(erase.erase_and_redraw);
+    let mut buf = term.backend().buffer().clone();
+    guard_pixel_cells(&mut buf, &erase, &[]);
+    for (x, y) in [
+        (title.x - 1, title.y),
+        (title.x, title.y),
+        (title.right() + 1, title.bottom() + 1),
+    ] {
+        assert_eq!(
+            buf[(x, y)].diff_option,
+            CellDiffOption::AlwaysUpdate,
+            "({x},{y})"
+        );
+    }
+    assert_eq!(
+        buf[(title.right() + 2, title.y)].diff_option,
+        CellDiffOption::None
+    );
+    assert_eq!(
+        buf[(title.x, title.bottom() + 2)].diff_option,
+        CellDiffOption::None
+    );
+}
+
+#[tokio::test]
+async fn font_warmup_starts_once_and_only_with_typography_on() {
+    use crate::config::TypographyPreference;
+
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut started = false;
+    start_font_warmup_once(&mut started, TypographyPreference::Off, &tx);
+    assert!(!started);
+    start_font_warmup_once(&mut started, TypographyPreference::Serif, &tx);
+    assert_eq!(started, cfg!(feature = "svg-graphics"));
+    if started {
+        assert!(matches!(rx.recv().await, Some(UiMsg::FontsReady)));
+        assert!(bitefoundry_media::fonts_ready());
+        start_font_warmup_once(&mut started, TypographyPreference::Serif, &tx);
+        assert!(rx.try_recv().is_err(), "warmup runs once");
+    }
 }
 
 #[test]
@@ -581,4 +702,34 @@ fn terminal_event_loop_forwards_item_drag_and_executes_drop() {
     assert!(ui.item_drag.is_idle());
     let stored = app.storage.get_mail_message("m-ev-1").unwrap().unwrap();
     assert_eq!(stored.folder_id.as_deref(), Some("f-archive"));
+}
+
+#[tokio::test]
+async fn burst_typing_keeps_backlog_keys_ahead_of_receiver_keys() {
+    let (mut app, mut ui) = make_tui_test_app();
+    ui.push_overlay(Overlay::command_palette());
+    let key = |c| CrosstermEvent::Key(press(KeyCode::Char(c), KeyModifiers::NONE));
+    let (_core_tx, core_rx) = mpsc::unbounded_channel();
+    let (_ui_tx, ui_rx) = mpsc::unbounded_channel();
+    let (term_tx, term_ev_rx) = mpsc::unbounded_channel();
+    let mut channels = LoopChannels {
+        core_rx,
+        ui_rx,
+        term_ev_rx,
+    };
+    let mut pacing = LoopPacing::new();
+    pacing.term_backlog.push(key('a'));
+    pacing.term_backlog.push(key('b'));
+    for c in ['c', 'd', 'e', 'f'] {
+        term_tx.send(key(c)).unwrap();
+    }
+
+    let (quit, _) = drain_event_batch(&mut app, &mut ui, &mut channels, &mut pacing, false).await;
+
+    assert!(!quit);
+    assert!(pacing.term_backlog.is_empty());
+    let Some(Overlay::CommandPalette(palette)) = ui.overlays.last() else {
+        panic!("command palette should stay open");
+    };
+    assert_eq!(palette.query, "abcdef");
 }

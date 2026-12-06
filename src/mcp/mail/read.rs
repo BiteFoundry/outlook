@@ -17,6 +17,7 @@ pub(in crate::mcp) async fn handle_get_message(
     storage: &Storage,
     args: Args<'_>,
     read_only: bool,
+    remote: bool,
 ) -> Result<Value, String> {
     let message_id = args.required_str("message_id").map_err(err_msg)?;
     let offline = args
@@ -28,10 +29,12 @@ pub(in crate::mcp) async fn handle_get_message(
         .map_err(err_msg)?
         .unwrap_or(false);
     if read_only && mark_read {
-        return Err(
+        return Err(if remote {
+            "get_message with mark_read: true is blocked: HTTP /mcp is read-only. Restart `outlook serve` with --mcp-allow-write to mark mail read."
+        } else {
             "get_message with mark_read: true is blocked because the MCP server is running in --read-only mode"
-                .to_string(),
-        );
+        }
+        .to_string());
     }
     let compact = args
         .optional_bool("compact")

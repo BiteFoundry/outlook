@@ -105,6 +105,7 @@ impl McpHandler for OutlookMcpHandler {
                     &self.graph,
                     &self.storage,
                     self.read_only,
+                    self.remote,
                     name,
                     &args,
                 )
@@ -212,6 +213,7 @@ async fn call_tool(
     graph: &GraphClient,
     storage: &Storage,
     read_only: bool,
+    remote: bool,
     name: &str,
     arguments: &Value,
 ) -> Result<Value, String> {
@@ -221,7 +223,7 @@ async fn call_tool(
         "whoami" => workspace::handle_whoami(config, graph).await,
         "list_mail_folders" => mail::handle_list_mail_folders(config, graph, storage, args).await,
         "list_messages" => mail::handle_list_messages(config, graph, storage, args).await,
-        "get_message" => mail::handle_get_message(graph, storage, args, read_only).await,
+        "get_message" => mail::handle_get_message(graph, storage, args, read_only, remote).await,
         "send_mail" => mail::handle_send_mail(graph, args).await,
         "create_draft" => mail::handle_create_draft(graph, storage, args).await,
         "send_draft" => mail::handle_send_draft(graph, args).await,

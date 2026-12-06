@@ -61,6 +61,7 @@ impl AppState {
             | UiMsg::TaskDone { .. } => {
                 self.handle_lifecycle_msg(ui, msg);
             }
+            UiMsg::FontsReady => {}
         }
     }
 }
