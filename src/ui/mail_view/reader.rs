@@ -20,6 +20,7 @@ use crate::{
     ui::{
         app::{AppState, Focus, UiState},
         hitmap::{ButtonId, HitMap, HitTarget},
+        masthead,
         theme::Theme,
     },
 };
@@ -62,7 +63,7 @@ pub fn draw_reader(
 
     draw_reader_toolbar(frame, area, app, ui, hitmap);
 
-    let body_area = Rect::new(
+    let mut body_area = Rect::new(
         area.x,
         area.y.saturating_add(1),
         area.width,
@@ -85,6 +86,24 @@ pub fn draw_reader(
     };
 
     let thread_msgs = collect_thread_messages(app, ui, selected_mail);
+    // The subject of the newest thread item heads the reader, whichever item is selected.
+    let fixed_title = if let Some((band, body)) =
+        masthead::split_reader_with_masthead(body_area, app.config.typography)
+    {
+        let latest = thread_msgs[thread_msgs.len() - 1];
+        ui.masthead = masthead::draw_masthead(
+            frame,
+            band,
+            latest.effective_subject(),
+            subject_badge_spans(latest, thread_msgs.len(), &ui.theme),
+            &ui.theme,
+        );
+        body_area = body;
+        ui.mail_read_scroll.area = body_area;
+        true
+    } else {
+        false
+    };
     let width = (body_area.width as usize).max(16);
     let thumb_cols = width.saturating_sub(4).clamp(24, 72) as u16;
     let thumb_rows = 16u16;
@@ -107,6 +126,7 @@ pub fn draw_reader(
         cell_px,
         inline_bg,
         &ui.theme,
+        fixed_title,
     );
 
     let reader = if let Some(cached) = MAIL_READER_CACHE.with(|c| c.borrow_mut().get(sig)) {
@@ -136,6 +156,7 @@ pub fn draw_reader(
             inline_bg,
             ui.show_link_urls,
             selected_blocks,
+            fixed_title,
         );
         let built = (built, inline_images);
         MAIL_READER_CACHE.with(|c| c.borrow_mut().insert(sig, built.clone()));
@@ -393,6 +414,29 @@ pub fn build_reader_lines_with_opts(
     )
 }
 
+/// Flag, high-importance and thread-size badges that follow the subject.
+fn subject_badge_spans(latest: &MailMessage, total: usize, theme: &Theme) -> Vec<Span<'static>> {
+    let mut badges = Vec::new();
+    if latest.flagged {
+        badges.push(Span::styled("  ⚑", Style::default().fg(theme.warning)));
+    }
+    if latest.importance.eq_ignore_ascii_case("high") {
+        badges.push(Span::styled(
+            "  ❗High",
+            Style::default()
+                .fg(theme.error)
+                .add_modifier(Modifier::BOLD),
+        ));
+    }
+    if total > 1 {
+        badges.push(Span::styled(
+            format!("  [{total} messages]"),
+            theme.muted_style(),
+        ));
+    }
+    badges
+}
+
 fn build_subject_header_lines(
     latest: &MailMessage,
     total: usize,
@@ -403,23 +447,7 @@ fn build_subject_header_lines(
         latest.effective_subject().to_string(),
         theme.subject_style().add_modifier(Modifier::BOLD),
     )];
-    if latest.flagged {
-        subj_spans.push(Span::styled("  ⚑", Style::default().fg(theme.warning)));
-    }
-    if latest.importance.eq_ignore_ascii_case("high") {
-        subj_spans.push(Span::styled(
-            "  ❗High",
-            Style::default()
-                .fg(theme.error)
-                .add_modifier(Modifier::BOLD),
-        ));
-    }
-    if total > 1 {
-        subj_spans.push(Span::styled(
-            format!("  [{total} messages]"),
-            theme.muted_style(),
-        ));
-    }
+    subj_spans.extend(subject_badge_spans(latest, total, theme));
     let p2 = [Span::raw("  ")];
     wrap_styled_spans(
         &subj_spans,
@@ -456,10 +484,16 @@ fn build_reader_stream_cached(
     inline_bg: (u8, u8, u8),
     show_link_urls: bool,
     selected_blocks: Option<(&str, &[RichBlock])>,
+    fixed_title: bool,
 ) -> ReaderStream {
     let total = thread_msgs.len();
     let latest = &thread_msgs[total - 1];
-    let subject_lines = build_subject_header_lines(latest, total, theme, width);
+    // A fixed masthead shows the subject; the stream keeps every per-message segment.
+    let subject_lines = if fixed_title {
+        Vec::new()
+    } else {
+        build_subject_header_lines(latest, total, theme, width)
+    };
 
     let mut builder = bitefoundry_tui_chrome::SegmentedLineStreamBuilder::with_capacity(
         subject_lines.len() + total * 2,

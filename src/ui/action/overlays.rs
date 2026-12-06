@@ -154,6 +154,16 @@ pub(super) fn try_dispatch(
                 "Inline image previews: Off"
             });
         }
+        Action::CycleTypography => {
+            app.config.typography = app.config.typography.cycle();
+            match app.config.save() {
+                Ok(()) => ui.info(format!(
+                    "Desktop masthead typography: {}",
+                    app.config.typography.label()
+                )),
+                Err(err) => ui.error(format!("Could not save typography preference: {err}")),
+            }
+        }
         Action::ToggleExternalImages => {
             app.config.load_external_images = !app.config.load_external_images;
             app.clear_rendered_image_cache();

@@ -34,7 +34,7 @@ use runtime::{
     LoopStep, SyncSupervisorArgs,
 };
 #[cfg(test)]
-use runtime::{handle_terminal_event, pixel_graphics_allowed_for_overlays};
+use runtime::{guard_pixel_cells, handle_terminal_event, pixel_graphics_allowed_for_overlays};
 
 use crate::auth::AuthManager;
 use crate::config::{AppConfig, ImageProtocolPreference, Persona};
@@ -166,6 +166,7 @@ fn event_invalidates_hitmap(ev: &CrosstermEvent) -> bool {
 
 struct LoopPacing {
     pacer: FramePacer,
+    font_warmup_started: bool,
     dirty: bool,
     force_immediate_draw: bool,
     next_spinner_at: Option<Instant>,
@@ -180,6 +181,7 @@ impl LoopPacing {
         pacer.mark_rendered(Instant::now());
         Self {
             pacer,
+            font_warmup_started: false,
             dirty: false,
             force_immediate_draw: false,
             next_spinner_at: None,
@@ -194,6 +196,30 @@ struct LoopChannels {
     core_rx: mpsc::UnboundedReceiver<CoreEvent>,
     ui_rx: mpsc::UnboundedReceiver<UiMsg>,
     term_ev_rx: mpsc::UnboundedReceiver<CrosstermEvent>,
+}
+
+/// Loads desktop fonts once, off the UI thread, the first time a masthead typography is on;
+/// the finished load redraws through [`UiMsg::FontsReady`]. Never runs while typography is off
+/// or without `svg-graphics`.
+fn start_font_warmup_once(
+    started: &mut bool,
+    typography: crate::config::TypographyPreference,
+    ui_tx: &mpsc::UnboundedSender<UiMsg>,
+) {
+    if *started
+        || !cfg!(feature = "svg-graphics")
+        || !typography.is_enabled()
+        || bitefoundry_media::fonts_ready()
+    {
+        return;
+    }
+    *started = true;
+    let ui_tx = ui_tx.clone();
+    tokio::task::spawn_blocking(move || {
+        if bitefoundry_media::warm_fonts_blocking() {
+            let _ = ui_tx.send(UiMsg::FontsReady);
+        }
+    });
 }
 
 fn handle_pending_ui_requests(
@@ -466,6 +492,7 @@ async fn drain_event_batch(
             if matches!(
                 process_terminal_event_with_burst(
                     ev,
+                    &mut pacing.term_backlog,
                     &mut channels.term_ev_rx,
                     app,
                     ui,
@@ -591,6 +618,11 @@ pub async fn run_with_persona_and_theme(
     let mut pacing = LoopPacing::new();
 
     loop {
+        start_font_warmup_once(
+            &mut pacing.font_warmup_started,
+            app.config.typography,
+            &app.ui_tx,
+        );
         handle_pending_ui_requests(
             &mut terminal,
             &mut guard,

@@ -472,7 +472,7 @@ async fn audited_buttons_are_registered_and_dispatched_on_mouse_click() {
     app.sync_ctrl.request(crate::sync::SyncCommand::Shutdown);
 }
 
-fn make_ui_test_harness() -> (AppState, UiState) {
+pub(super) fn make_ui_test_harness() -> (AppState, UiState) {
     use crate::{
         auth::AuthManager,
         config::AppConfig,
@@ -493,7 +493,11 @@ fn make_ui_test_harness() -> (AppState, UiState) {
     (app, ui)
 }
 
-fn sample_mail_msg(id: &str, subj: &str, received_at: &str) -> crate::models::MailMessage {
+pub(super) fn sample_mail_msg(
+    id: &str,
+    subj: &str,
+    received_at: &str,
+) -> crate::models::MailMessage {
     crate::models::MailMessage {
         id: id.into(),
         conversation_id: Some(format!("conv-{id}")),

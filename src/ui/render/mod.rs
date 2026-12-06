@@ -2,6 +2,8 @@
 
 mod bars;
 mod layout;
+#[cfg(test)]
+mod masthead_tests;
 mod panes;
 #[cfg(test)]
 mod tests;
@@ -20,6 +22,7 @@ use crate::ui::{
     nav_pane, overlays,
 };
 
+pub(crate) use bars::toast_occupied_rect;
 pub use layout::{
     compute_layout, compute_layout_with_widths, compute_layout_with_zoom, layout_mode, LayoutMode,
     LayoutPlan,
@@ -54,6 +57,7 @@ pub fn draw(frame: &mut Frame, app: &mut AppState, ui: &mut UiState) -> Option<(
     ui.cal_detail_scroll.area = Rect::default();
     ui.todo_list_scroll.area = Rect::default();
     ui.todo_detail_scroll.area = Rect::default();
+    ui.masthead = Default::default();
 
     // Reuse last frame's allocation; nothing reads `ui.hitmap` while the frame is drawn.
     let mut hitmap = std::mem::take(&mut ui.hitmap);

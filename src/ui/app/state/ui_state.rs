@@ -15,6 +15,7 @@ use crate::img_preview::{self, TerminalGraphicsCaps, TerminalImageProtocol};
 use crate::ui::hitmap::{DividerId, HitMap, HitTarget, ScrollbarId};
 use crate::ui::keymap::Keymap;
 use crate::ui::mail_view::ReaderMailContent;
+use crate::ui::masthead::MastheadFrameState;
 use crate::ui::nav_pane::{TAB_CALENDAR, TAB_MAIL, TAB_TASKS};
 use crate::ui::overlays::{Overlay, OverlayKind};
 use crate::ui::theme::Theme;
@@ -42,6 +43,8 @@ pub struct UiState {
     pub mail_list_scroll: ScrollState,
     pub mail_read_scroll: ScrollState,
     pub(crate) mail_reader_content: Option<ReaderMailContent>,
+    /// Fixed desktop-typography masthead of the frame being drawn (empty when none).
+    pub masthead: MastheadFrameState,
     pub cal_list_scroll: ScrollState,
     pub cal_detail_scroll: ScrollState,
     pub todo_list_scroll: ScrollState,
@@ -117,6 +120,7 @@ impl UiState {
             mail_list_scroll: ScrollState::default(),
             mail_read_scroll: ScrollState::default(),
             mail_reader_content: None,
+            masthead: MastheadFrameState::default(),
             cal_list_scroll: ScrollState::default(),
             cal_detail_scroll: ScrollState::default(),
             todo_list_scroll: ScrollState::default(),

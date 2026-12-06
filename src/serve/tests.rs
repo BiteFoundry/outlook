@@ -1307,10 +1307,11 @@ async fn http_mcp_is_authenticated_read_only_by_default_and_keeps_host_paths_loc
     .json()
     .await
     .unwrap();
-    assert!(
-        sent["error"].is_object() || sent["result"]["isError"] == true,
-        "{sent}"
-    );
+    assert_eq!(sent["result"]["isError"], true, "{sent}");
+    // HTTP names its own switch, not the stdio `--read-only` flag.
+    let sent_text = sent["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(sent_text.contains("read-only"), "{sent}");
+    assert!(sent_text.contains("--mcp-allow-write"), "{sent}");
     let marked: Value = call(
         &read_only,
         "get_message",
@@ -1322,7 +1323,10 @@ async fn http_mcp_is_authenticated_read_only_by_default_and_keeps_host_paths_loc
     .await
     .unwrap();
     assert_eq!(marked["result"]["isError"], true, "{marked}");
-    assert!(marked.to_string().contains("read-only"), "{marked}");
+    let marked_text = marked["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(marked_text.contains("read-only"), "{marked}");
+    assert!(marked_text.contains("--mcp-allow-write"), "{marked}");
+    assert!(!marked_text.contains("--read-only mode"), "{marked}");
 
     // Opted in: write tools appear, but files on the server host stay out of reach.
     let list = rpc(&writable, Some("secret-key"), "tools/list", json!({}));

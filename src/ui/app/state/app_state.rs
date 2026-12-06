@@ -93,6 +93,8 @@ pub struct AppState {
     pub image_raw_cache: HashMap<String, Arc<[u8]>>,
     pub image_raw_order: VecDeque<String>,
     pub image_raw_bytes: usize,
+    /// Desktop-font masthead renders, kept apart so they never evict inline images.
+    pub(crate) typo_cache: bitefoundry_media::DecodedImageCache,
     pub html_server: bitefoundry_html::NativeHtmlServer,
     pub ui_tx: mpsc::UnboundedSender<UiMsg>,
 }
@@ -181,6 +183,7 @@ impl AppState {
             image_raw_cache: HashMap::new(),
             image_raw_order: VecDeque::new(),
             image_raw_bytes: 0,
+            typo_cache: bitefoundry_media::DecodedImageCache::with_limits(1024 * 1024, 32),
             html_server: bitefoundry_html::NativeHtmlServer::new(),
             ui_tx,
         }

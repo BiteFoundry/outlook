@@ -114,6 +114,30 @@ fn test_app_config_toml_parses_legacy_unknown_keys_and_outlook_defaults() {
 }
 
 #[test]
+fn typography_defaults_off_for_legacy_config_and_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let legacy = dir.path().join("legacy.toml");
+    fs::write(&legacy, "notify = false\n").unwrap();
+    let base = AppConfig::load_from(&legacy).unwrap();
+    assert_eq!(base.typography, TypographyPreference::Off);
+    for (pref, stored) in [
+        (TypographyPreference::Off, "off"),
+        (TypographyPreference::Sans, "sans"),
+        (TypographyPreference::Serif, "serif"),
+    ] {
+        let cfg = AppConfig {
+            typography: pref,
+            ..base.clone()
+        };
+        let path = dir.path().join(format!("{stored}.toml"));
+        cfg.save_to(&path).unwrap();
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(raw.contains(&format!("typography = \"{stored}\"")), "{raw}");
+        assert_eq!(AppConfig::load_from(&path).unwrap().typography, pref);
+    }
+}
+
+#[test]
 fn test_app_config_env_overrides_and_fallbacks() {
     let dir = tempfile::tempdir().unwrap();
     let cfg_path = dir.path().join("config.toml");
@@ -250,6 +274,23 @@ fn saving_preserves_disk_settings_and_removes_environment_overrides() {
         ..AppConfig::builtin_defaults()
     };
     assert_eq!(AppConfig::load_from(&path).unwrap(), expected);
+}
+
+#[test]
+fn save_refuses_to_overwrite_unparseable_config_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let original = "tenant_id = \"contoso\"\ntypography = \"Serif\"\n";
+    fs::write(&path, original).unwrap();
+    let _lock = TEST_ENV_LOCK.blocking_lock();
+    let _clean = EnvVarGuard::clear_auth_env();
+    let _env = EnvVarGuard::set(&[("OUTLOOK_CONFIG_DIR", dir.path().to_str())]);
+
+    let cfg = AppConfig::load();
+    assert_eq!(cfg.tenant_id, DEFAULT_TENANT_ID);
+    let err = cfg.save().unwrap_err().to_string();
+    assert!(err.contains("left unchanged"), "{err}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
 }
 
 #[test]

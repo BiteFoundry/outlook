@@ -41,7 +41,7 @@ pub(super) fn handle_mouse_scroll(
         return;
     }
     let detail_area = active_detail_area(ui);
-    if detail_area.contains(pos) {
+    if detail_area.contains(pos) || ui.masthead.rect.contains(pos) {
         scroll_reader(ui, delta as isize);
     }
 }
@@ -280,6 +280,10 @@ pub(super) fn active_detail_area(ui: &UiState) -> Rect {
 }
 
 pub(super) fn content_pane_at(pos: Position, ui: &UiState) -> Option<Rect> {
+    // The fixed masthead is its own pane at scroll offset 0, apart from the scrolled body.
+    if ui.masthead.rect.contains(pos) {
+        return Some(ui.masthead.rect);
+    }
     let detail = active_detail_area(ui);
     if detail.contains(pos) {
         return Some(detail);

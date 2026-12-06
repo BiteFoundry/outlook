@@ -347,6 +347,7 @@ pub(super) fn compute_reader_sig(
     cell_px: (u16, u16),
     inline_bg: (u8, u8, u8),
     theme: &Theme,
+    fixed_title: bool,
 ) -> (u64, u64) {
     let mut h = DualHasher::new(0x4d41_494c_5245_4144);
     h.write_hash(&mail_data_gen);
@@ -375,6 +376,7 @@ pub(super) fn compute_reader_sig(
     h.write_hash(&width);
     h.write_hash(&cell_px);
     h.write_hash(&inline_bg);
+    h.write_hash(&fixed_title);
     hash_theme_sig(&mut h, theme);
     h.finish()
 }
