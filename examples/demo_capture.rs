@@ -23,7 +23,7 @@ use tokio::sync::{mpsc, watch};
 
 use outlook_cli::{
     auth::AuthManager,
-    config::{AppConfig, DensityMode, ThemePreset},
+    config::{AppConfig, DensityMode, ThemePreset, TypographyPreference},
     graph::GraphClient,
     models::{
         CalendarEvent, ContactItem, EmailRecipient, EventAttendee, MailAttachment, MailFolder,
@@ -43,8 +43,22 @@ use outlook_cli::{
     },
 };
 
-const WIDTH: u16 = 120;
-const HEIGHT: u16 = 34;
+const DEFAULT_WIDTH: u16 = 120;
+const DEFAULT_HEIGHT: u16 = 34;
+
+fn demo_cols() -> u16 {
+    std::env::var("DEMO_COLS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(DEFAULT_WIDTH)
+}
+
+fn demo_rows() -> u16 {
+    std::env::var("DEMO_ROWS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(DEFAULT_HEIGHT)
+}
 
 /// A non-empty environment variable as a path.
 fn env_path(var: &str) -> Option<PathBuf> {
@@ -214,17 +228,26 @@ fn capture_buffer(buf: &Buffer, duration_ms: u32, caption: &str, key_badge: &str
         let mut cur_fg: Option<Color> = None;
         let mut cur_bg: Option<Color> = None;
         let mut cur_flags: u8 = 0;
+        let mut skip_next = false;
 
         for x in area.x..area.right() {
             let cell = &buf[(x, y)];
-            let ch = if cell.diff_option == ratatui::buffer::CellDiffOption::Skip {
-                ' '
-            } else {
-                normalize_cell_char(cell.symbol())
-            };
-            let fg = cell.fg;
-            let bg = cell.bg;
-            let mut flags = modifier_to_flags(cell.modifier);
+            let (ch, fg, bg, mut flags) =
+                if skip_next || cell.diff_option == ratatui::buffer::CellDiffOption::Skip {
+                    skip_next = false;
+                    (' ', cell.fg, cur_bg.unwrap_or(cell.bg), 0)
+                } else {
+                    let sym = cell.symbol();
+                    if unicode_width::UnicodeWidthStr::width(sym) >= 2 {
+                        skip_next = true;
+                    }
+                    (
+                        normalize_cell_char(sym),
+                        cell.fg,
+                        cell.bg,
+                        modifier_to_flags(cell.modifier),
+                    )
+                };
             if ch == '✓' {
                 flags &= !1;
             }
@@ -273,7 +296,7 @@ fn render_and_capture(
     caption: &str,
     key_badge: &str,
 ) -> Value {
-    let backend = TestBackend::new(WIDTH, HEIGHT);
+    let backend = TestBackend::new(demo_cols(), demo_rows());
     let mut terminal = Terminal::new(backend).expect("terminal init");
     terminal
         .draw(|f| {
@@ -305,7 +328,10 @@ fn recipient(name: &str, address: &str) -> EmailRecipient {
 }
 
 fn main() {
-    std::env::set_var("OUTLOOK_CONFIG_DIR", "~/.config/outlook-cli");
+    std::env::set_var(
+        "OUTLOOK_CONFIG_DIR",
+        PathBuf::from(".config").join("outlook-cli"),
+    );
 
     let light_mode = is_light_mode();
     let base_theme_id = if light_mode {
@@ -330,6 +356,7 @@ fn main() {
         show_nav_rail: true,
         group_threads: true,
         inline_images: true,
+        typography: TypographyPreference::Sans,
         ..AppConfig::default()
     };
 
@@ -1010,7 +1037,7 @@ fn main() {
         &mut app,
         &mut ui,
         1800,
-        "Settings · 14 built-in themes, custom .toml themes, density & thread grouping",
+        "Settings · 16 built-in themes, custom .toml themes, density & thread grouping",
         "Ctrl+,",
     ));
     ui.close_top_overlay();
@@ -1051,7 +1078,7 @@ fn main() {
             &mut app,
             &mut ui,
             1000,
-            &format!("Live-Preview Theme Picker (Ctrl+T) · {label} (14 built-in + custom .toml)"),
+            &format!("Live-Preview Theme Picker (Ctrl+T) · {label} (16 built-in + custom .toml)"),
             badge,
         ));
         ui.close_top_overlay();
@@ -1061,8 +1088,8 @@ fn main() {
         "title": "outlook — Acme Engineering",
         "badge": format!("@bitefoundry/outlook v{}", env!("CARGO_PKG_VERSION")),
         "mode": if light_mode { "light" } else { "dark" },
-        "width": WIDTH,
-        "height": HEIGHT,
+        "width": demo_cols(),
+        "height": demo_rows(),
         "bg": theme_rgb(base_tokens.bg_canvas, if light_mode { [248, 250, 252] } else { [22, 25, 37] }),
         "fg": theme_rgb(base_tokens.fg_primary, if light_mode { [30, 36, 51] } else { [226, 230, 243] }),
         "frames": frames,
