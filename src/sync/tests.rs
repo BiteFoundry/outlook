@@ -37,6 +37,26 @@ fn mock_client(base_url: String) -> GraphClient {
 }
 
 #[test]
+fn sync_matches_401_only_at_the_status_position() {
+    for msg in [
+        "Graph HTTP request failed (GET http://127.0.0.1:40123/v1.0/me/messages): connection refused",
+        "Graph API error (PATCH http://127.0.0.1:8080/v1.0/me/messages/m1): 412 Precondition Failed [Conflict] item 40123",
+    ] {
+        assert_eq!(classify_sync_error(&anyhow::anyhow!(msg)), SyncErrorKind::Transient, "{msg}");
+    }
+    for msg in [
+        "Graph API error (GET https://graph.microsoft.com/v1.0/me/messages): 401 Unauthorized",
+        "Graph API error (GET https://graph.microsoft.com/v1.0/me/messages): 401 Access denied",
+    ] {
+        assert_eq!(
+            classify_sync_error(&anyhow::anyhow!(msg)),
+            SyncErrorKind::Unauthorized401,
+            "{msg}"
+        );
+    }
+}
+
+#[test]
 fn sync_matches_403_only_at_the_status_position() {
     for msg in [
         "Graph HTTP request failed (GET http://127.0.0.1:40312/v1.0/me/contacts): connection refused",

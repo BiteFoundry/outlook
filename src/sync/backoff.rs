@@ -104,7 +104,10 @@ pub(crate) fn classify_sync_error(err: &anyhow::Error) -> SyncErrorKind {
         return SyncErrorKind::Forbidden403;
     }
 
-    if detail.contains("401") || lower.contains("unauthorized") || lower.contains("token expired") {
+    if detail.starts_with("401 ")
+        || lower.contains("unauthorized")
+        || lower.contains("token expired")
+    {
         return SyncErrorKind::Unauthorized401;
     }
 
