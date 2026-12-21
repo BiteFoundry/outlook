@@ -78,12 +78,12 @@ pub enum Overlay {
     PathInput(PathInputState),
     FilePicker(FilePickerOverlay),
     Links(LinkExtractorOverlay),
-    MailCompose(MailComposeOverlay),
+    MailCompose(Box<MailComposeOverlay>),
     EventForm(EventFormOverlay),
     FolderPicker(FolderPickerOverlay),
     QuickInput(QuickInputOverlay),
     ImagePreview(ImagePreviewOverlay),
-    HtmlPreview(HtmlPreviewOverlay),
+    HtmlPreview(Box<HtmlPreviewOverlay>),
     Help(HelpOverlay),
     Confirm(ConfirmDialog),
 }
@@ -164,7 +164,7 @@ impl Overlay {
     }
 
     pub fn mail_compose(compose: MailComposeOverlay) -> Self {
-        Overlay::MailCompose(compose)
+        Overlay::MailCompose(Box::new(compose))
     }
 
     pub fn event_form() -> Self {
@@ -180,7 +180,7 @@ impl Overlay {
     }
 
     pub fn html_preview(preview: HtmlPreviewOverlay) -> Self {
-        Overlay::HtmlPreview(preview)
+        Overlay::HtmlPreview(Box::new(preview))
     }
 
     pub fn help() -> Self {
