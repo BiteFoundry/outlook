@@ -1334,6 +1334,37 @@ fn fast_storage_path_never_borrows_another_accounts_cache_while_signed_in() {
 }
 
 #[test]
+fn forbidden_ignores_403_in_ports_and_response_bodies() {
+    for msg in [
+        "Graph API error (PATCH http://127.0.0.1:40363/v1.0/me/messages/m1): 412 Precondition Failed: mismatch",
+        "Graph API error (PATCH http://127.0.0.1:8080/v1.0/me/messages/m1): 412 Precondition Failed [Conflict] item 40363",
+    ] {
+        let err = anyhow::anyhow!(msg);
+        assert!(!is_forbidden_error(&err), "{msg}");
+        assert_eq!(error_code(&err), "precondition_failed", "{msg}");
+    }
+    for msg in [
+        "Graph did not confirm the mail action: Graph API error (POST http://127.0.0.1:40363/v1.0/me/sendMail): 500 Internal Server Error",
+        "Graph HTTP request failed (GET http://127.0.0.1:40312/v1.0/me/messages): connection refused",
+    ] {
+        assert!(!is_forbidden_error(&anyhow::anyhow!(msg)), "{msg}");
+    }
+}
+
+#[test]
+fn forbidden_recognizes_403_status_and_permission_messages() {
+    for msg in [
+        "Graph API error (POST https://graph.microsoft.com/v1.0/me/sendMail): 403 Forbidden [ErrorAccessDenied]",
+        "Graph did not confirm the mail action: Graph API error (POST https://graph.microsoft.com/v1.0/me/sendMail): 403 Access denied",
+        "Insufficient Graph permissions (403): access restricted",
+    ] {
+        let err = anyhow::anyhow!(msg);
+        assert!(is_forbidden_error(&err), "{msg}");
+        assert_eq!(error_code(&err), "forbidden", "{msg}");
+    }
+}
+
+#[test]
 fn error_code_classifies_documented_failures() {
     assert_eq!(
         error_code(&anyhow::anyhow!(
