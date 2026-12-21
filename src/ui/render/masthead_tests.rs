@@ -294,6 +294,7 @@ fn title_selection_copies_subject_at_scroll_zero_while_body_is_scrolled() {
 fn toast_rect_fits_narrow_terminals_without_panicking() {
     for (width, toast_w) in [(24u16, 12u16), (32, 16)] {
         let (mut app, mut ui) = make_ui_test_harness();
+        ui.theme = crate::ui::theme::Theme::midnight_dark();
         let mut term = Terminal::new(TestBackend::new(width, 12)).unwrap();
         ui.info("Desktop masthead typography: Serif");
         redraw(&mut term, &mut app, &mut ui);
