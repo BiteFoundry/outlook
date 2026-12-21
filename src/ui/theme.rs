@@ -149,7 +149,19 @@ impl Theme {
 
     /// Detects terminal color capabilities when `preset == ThemePreset::Auto`, or applies explicit preset.
     pub fn detect(preset: ThemePreset) -> Self {
-        if preset == ThemePreset::NoColor || bitefoundry_theme::is_no_color_env() {
+        Self::detect_with_env(
+            preset,
+            bitefoundry_theme::is_no_color_env(),
+            bitefoundry_theme::detect_terminal_tier(),
+        )
+    }
+
+    pub(crate) fn detect_with_env(
+        preset: ThemePreset,
+        no_color_env: bool,
+        tier: TerminalColorTier,
+    ) -> Self {
+        if no_color_env {
             return Self::no_color();
         }
         match preset {
@@ -158,7 +170,7 @@ impl Theme {
             ThemePreset::Ansi256 => Self::ansi256(),
             ThemePreset::Ansi16 => Self::ansi16(),
             ThemePreset::NoColor => Self::no_color(),
-            ThemePreset::Auto => match bitefoundry_theme::detect_terminal_tier() {
+            ThemePreset::Auto => match tier {
                 TerminalColorTier::TrueColor => Self::midnight_dark(),
                 TerminalColorTier::Ansi256 => Self::ansi256(),
                 TerminalColorTier::Ansi16 => Self::ansi16(),
@@ -285,11 +297,25 @@ mod tests {
 
     #[test]
     fn presets_construct_cleanly() {
-        assert!(!Theme::detect(ThemePreset::Dark).no_color);
-        assert!(!Theme::detect(ThemePreset::Light).no_color);
-        assert!(!Theme::detect(ThemePreset::Ansi256).no_color);
-        assert!(Theme::detect(ThemePreset::Ansi16).ansi16_only);
-        assert!(Theme::detect(ThemePreset::NoColor).no_color);
+        let tier = TerminalColorTier::TrueColor;
+        for preset in [
+            ThemePreset::Dark,
+            ThemePreset::Light,
+            ThemePreset::Ansi256,
+            ThemePreset::Ansi16,
+            ThemePreset::NoColor,
+            ThemePreset::Auto,
+        ] {
+            let theme = Theme::detect_with_env(preset, false, tier);
+            assert_eq!(theme.no_color, preset == ThemePreset::NoColor, "{preset:?}");
+            if preset == ThemePreset::Ansi16 {
+                assert!(theme.ansi16_only);
+            }
+            assert!(
+                Theme::detect_with_env(preset, true, tier).no_color,
+                "{preset:?}"
+            );
+        }
     }
 
     #[test]
