@@ -1646,7 +1646,7 @@ async fn regression_outlook_outlook_14_removes_sent_draft_from_sqlite_and_ui() {
     let mut compose_a = MailComposeOverlay::new_to("alice@example.com");
     compose_a.subject = "Draft A AlphaDraftToken".into();
     compose_a.body.load_text("AlphaDraftToken body");
-    ui.overlays.push(Overlay::MailCompose(compose_a.clone()));
+    ui.overlays.push(Overlay::mail_compose(compose_a.clone()));
     app.save_mail_draft(&mut ui, &compose_a);
     while app.has_pending_draft_write() {
         let msg = tokio::time::timeout(std::time::Duration::from_secs(2), ui_rx.recv())
@@ -1665,7 +1665,7 @@ async fn regression_outlook_outlook_14_removes_sent_draft_from_sqlite_and_ui() {
     let mut compose_b = MailComposeOverlay::new_to("bob@example.com");
     compose_b.subject = "Draft B KeepMe".into();
     compose_b.body.load_text("KeepMe body");
-    ui.overlays.push(Overlay::MailCompose(compose_b.clone()));
+    ui.overlays.push(Overlay::mail_compose(compose_b.clone()));
     app.save_mail_draft(&mut ui, &compose_b);
     while app.has_pending_draft_write() {
         let msg = tokio::time::timeout(std::time::Duration::from_secs(2), ui_rx.recv())
