@@ -36,6 +36,22 @@ fn mock_client(base_url: String) -> GraphClient {
     GraphClient::new(cfg, auth).unwrap().with_my_user_id("u1")
 }
 
+#[test]
+fn sync_matches_403_only_at_the_status_position() {
+    for msg in [
+        "Graph HTTP request failed (GET http://127.0.0.1:40312/v1.0/me/contacts): connection refused",
+        "Graph API error (PATCH http://127.0.0.1:8080/v1.0/me/messages/m1): 412 Precondition Failed [Conflict] item 40363",
+    ] {
+        assert_eq!(classify_sync_error(&anyhow::anyhow!(msg)), SyncErrorKind::Transient, "{msg}");
+    }
+    for msg in [
+        "Graph API error (GET https://graph.microsoft.com/v1.0/me/contacts): 403 Forbidden [ErrorAccessDenied]",
+        "Graph API error (GET https://graph.microsoft.com/v1.0/me/contacts): 403 Access denied",
+    ] {
+        assert_eq!(classify_sync_error(&anyhow::anyhow!(msg)), SyncErrorKind::Forbidden403, "{msg}");
+    }
+}
+
 #[tokio::test]
 async fn test_403_capability_circuit_breakers_trip_silently() {
     use axum::{http::StatusCode, routing::get, Json, Router};

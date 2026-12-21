@@ -94,7 +94,7 @@ pub(crate) fn classify_sync_error(err: &anyhow::Error) -> SyncErrorKind {
     let lower = format!("{err:#}").to_ascii_lowercase();
     let detail = extract_error_detail_for_status(&lower);
 
-    if detail.contains("403")
+    if detail.starts_with("403 ")
         || lower.contains("forbidden")
         || lower.contains("authorization_requestdenied")
         || lower.contains("insufficient")

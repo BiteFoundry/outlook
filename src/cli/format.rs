@@ -135,8 +135,14 @@ pub(crate) fn clamp_limit(limit: usize) -> usize {
 }
 
 pub(crate) fn is_forbidden_error(err: &anyhow::Error) -> bool {
-    let lower = format!("{err:#}").to_ascii_lowercase();
-    lower.contains("403")
+    let msg = format!("{err:#}");
+    let detail = msg
+        .find(crate::graph::GRAPH_API_ERROR_PREFIX)
+        .and_then(|idx| msg[idx + crate::graph::GRAPH_API_ERROR_PREFIX.len()..].split_once("): "))
+        .map(|(_, detail)| detail)
+        .unwrap_or(&msg);
+    let lower = detail.to_ascii_lowercase();
+    detail.starts_with("403 ")
         || lower.contains("forbidden")
         || lower.contains("authorization_requestdenied")
         || lower.contains("insufficient privileges")
