@@ -67,6 +67,7 @@ pub(crate) fn error_code(err: &anyhow::Error) -> &'static str {
         return "precondition_failed";
     }
     if msg.starts_with("Sign-in required")
+        || msg.starts_with("Not logged in")
         || graph_detail.starts_with("401 ")
         || graph_detail
             .to_ascii_lowercase()

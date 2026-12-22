@@ -398,7 +398,9 @@ fn task_tools() -> Vec<McpToolDef> {
                     "title": { "type": "string", "description": "Title of the new To Do task." },
                     "list": { "type": "string", "description": "Target To Do list name, alias, or ID from list_todo_lists (default 'tasks')." },
                     "notes": { "type": "string", "description": "Optional plain-text notes or body for the task." },
+                    "body": { "type": "string", "description": "Alias for notes." },
                     "due": { "type": "string", "description": "YYYY-MM-DD or ISO-8601" },
+                    "due_date_iso": { "type": "string", "description": "Alias for due." },
                     "importance": { "type": "string", "enum": ["low", "normal", "high"], "description": "Task priority level: low, normal, or high." }
                 },
                 "required": ["title"],

@@ -409,7 +409,11 @@ async fn test_gateway_errors_never_replay_non_idempotent_posts() {
         to: vec!["a@example.com".into()],
         ..Default::default()
     };
-    assert!(client.send_mail(&mail).await.is_err());
+    assert!(client
+        .send_mail(&mail)
+        .await
+        .unwrap_err()
+        .is::<MailActionUnconfirmed>());
     assert_eq!(hit_count("POST /v1.0/me/sendMail"), 1);
 
     assert!(client.reply_mail("m1", "<p>ok</p>", false).await.is_err());

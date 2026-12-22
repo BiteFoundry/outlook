@@ -876,9 +876,9 @@ async fn repeated_draft_save_uses_created_id_and_patches_only_changed_fields() {
 #[tokio::test]
 async fn submit_mail_compose_preserves_draft_on_send_failure_and_clears_on_success() {
     use axum::{http::StatusCode, routing::post, Json, Router};
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicU16, Ordering};
 
-    let should_fail = Arc::new(AtomicBool::new(true));
+    let should_fail = Arc::new(AtomicU16::new(400));
     let fail_c = Arc::clone(&should_fail);
 
     let app_router = Router::new().route(
@@ -886,9 +886,9 @@ async fn submit_mail_compose_preserves_draft_on_send_failure_and_clears_on_succe
         post(move || {
             let fail = fail_c.load(Ordering::SeqCst);
             async move {
-                if fail {
+                if fail != 0 {
                     (
-                        StatusCode::INTERNAL_SERVER_ERROR,
+                        StatusCode::from_u16(fail).unwrap(),
                         Json(serde_json::json!({
                             "error": { "code": "ErrorInternalServerError", "message": "SMTP failed" }
                         })),
@@ -937,7 +937,7 @@ async fn submit_mail_compose_preserves_draft_on_send_failure_and_clears_on_succe
     compose.subject = "Important Proposal".into();
     compose.body.load_text("Do not lose this body text.");
 
-    // 1. Send fails with 500 -> draft MUST remain preserved in draft_store
+    // 1. Send fails with 400 -> draft MUST remain preserved in draft_store
     assert!(app.submit_mail_compose(&mut ui, &compose));
     let msg = tokio::time::timeout(std::time::Duration::from_secs(2), ui_rx.recv())
         .await
@@ -953,7 +953,8 @@ async fn submit_mail_compose_preserves_draft_on_send_failure_and_clears_on_succe
     assert_eq!(saved_draft.to, "bob@example.com, ");
 
     // 2. Retry succeeds -> UiMsg::MailSent clears draft
-    should_fail.store(false, Ordering::SeqCst);
+    assert!(!saved_draft.synced.send_pending);
+    should_fail.store(0, Ordering::SeqCst);
     assert!(app.submit_mail_compose(&mut ui, &compose));
     for _ in 0..2 {
         let msg = tokio::time::timeout(std::time::Duration::from_secs(2), ui_rx.recv())
@@ -966,6 +967,35 @@ async fn submit_mail_compose_preserves_draft_on_send_failure_and_clears_on_succe
         app.draft_store.get_mail("compose:new").is_none(),
         "draft must be cleared once Graph send succeeds"
     );
+    // 3. A server error leaves the send unconfirmed, even after the draft moves.
+    should_fail.store(500, Ordering::SeqCst);
+    assert!(app.submit_mail_compose(&mut ui, &compose));
+    let other = MailComposeOverlay::new_to("other@example.com");
+    app.store_compose(&other).unwrap();
+    let msg = tokio::time::timeout(std::time::Duration::from_secs(2), ui_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        msg,
+        UiMsg::MailSendFailed {
+            unconfirmed: true,
+            ..
+        }
+    ));
+    app.handle_ui_msg(&mut ui, msg);
+    let key = app
+        .stored_compose_key("compose:new", &compose.compose_id)
+        .unwrap();
+    assert!(app.draft_store.get_mail(&key).unwrap().synced.send_pending);
+    assert!(
+        !app.draft_store
+            .get_mail("compose:new")
+            .unwrap()
+            .synced
+            .send_pending
+    );
+    assert!(!app.submit_mail_compose(&mut ui, &compose));
     app.sync_ctrl.request(SyncCommand::Shutdown);
 }
 

@@ -26,6 +26,12 @@ pub enum UiMsg {
         folder_id: String,
         messages: Vec<MailMessage>,
     },
+    MailSendFailed {
+        draft_key: String,
+        compose_id: String,
+        unconfirmed: bool,
+        error: String,
+    },
     MailSent {
         draft_key: String,
         compose_id: String,
