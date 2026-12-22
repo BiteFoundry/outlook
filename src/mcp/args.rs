@@ -41,6 +41,7 @@ fn only(args: &Args<'_>, tool: &str, fields: &[&str]) -> Result<(), String> {
 fn validate_mail_read_args(name: &str, args: &Args<'_>) -> Result<(), String> {
     match name {
         "list_mail_folders" => {
+            only(args, name, &["limit", "cursor", "refresh", "offline"])?;
             args.bounded_usize("limit", 50, 1, 200).map_err(err_msg)?;
             let cursor = args.optional_str("cursor").map_err(err_msg)?;
             let refresh = args
@@ -89,6 +90,17 @@ fn validate_mail_read_args(name: &str, args: &Args<'_>) -> Result<(), String> {
             Ok(())
         }
         "download_attachment" => {
+            only(
+                args,
+                name,
+                &[
+                    "message_id",
+                    "attachment_index",
+                    "attachment",
+                    "output_dir",
+                    "offline",
+                ],
+            )?;
             args.required_str("message_id").map_err(err_msg)?;
             args.optional_usize("attachment_index").map_err(err_msg)?;
             args.optional_str("attachment").map_err(err_msg)?;
@@ -117,6 +129,22 @@ fn validate_mail_read_args(name: &str, args: &Args<'_>) -> Result<(), String> {
 fn validate_mail_write_args(name: &str, args: &Args<'_>) -> Result<(), String> {
     match name {
         "send_mail" | "create_draft" => {
+            let fields = [
+                "to",
+                "subject",
+                "body",
+                "cc",
+                "bcc",
+                "importance",
+                "attachments",
+                "save_to_sent_items",
+            ];
+            if name == "send_mail" {
+                only(args, name, &fields)?;
+                args.optional_bool("save_to_sent_items").map_err(err_msg)?;
+            } else {
+                only(args, name, &fields[..fields.len() - 1])?;
+            }
             let to = args.required_str_array("to").map_err(err_msg)?;
             cli::check_recipient_addresses(&to).map_err(format_error)?;
             args.required_str("subject").map_err(err_msg)?;
@@ -131,7 +159,6 @@ fn validate_mail_write_args(name: &str, args: &Args<'_>) -> Result<(), String> {
                 cli::normalize_mail_importance(&imp).map_err(format_error)?;
             }
             args.optional_str_array("attachments").map_err(err_msg)?;
-            args.optional_bool("save_to_sent_items").map_err(err_msg)?;
             Ok(())
         }
         "send_draft" => {
@@ -140,12 +167,14 @@ fn validate_mail_write_args(name: &str, args: &Args<'_>) -> Result<(), String> {
             Ok(())
         }
         "reply_mail" => {
+            only(args, name, &["message_id", "body", "reply_all"])?;
             args.required_str("message_id").map_err(err_msg)?;
             args.required_text("body").map_err(err_msg)?;
             args.optional_bool("reply_all").map_err(err_msg)?;
             Ok(())
         }
         "forward_mail" => {
+            only(args, name, &["message_id", "to", "comment"])?;
             args.required_str("message_id").map_err(err_msg)?;
             let to = args.required_str_array("to").map_err(err_msg)?;
             cli::check_recipient_addresses(&to).map_err(format_error)?;
@@ -202,6 +231,7 @@ fn validate_mail_write_args(name: &str, args: &Args<'_>) -> Result<(), String> {
             Ok(())
         }
         "delete_message" => {
+            only(args, name, &["message_id", "confirm"])?;
             args.required_str("message_id").map_err(err_msg)?;
             args.required_true("confirm").map_err(err_msg)?;
             Ok(())
@@ -253,6 +283,21 @@ fn validate_calendar_args(name: &str, args: &Args<'_>) -> Result<(), String> {
             Ok(())
         }
         "create_event" => {
+            only(
+                args,
+                name,
+                &[
+                    "subject",
+                    "start",
+                    "end",
+                    "time_zone",
+                    "is_all_day",
+                    "location",
+                    "body",
+                    "attendees",
+                    "is_online_meeting",
+                ],
+            )?;
             args.required_str("subject").map_err(err_msg)?;
             let start = args.required_str("start").map_err(err_msg)?;
             let end = args.required_str("end").map_err(err_msg)?;
@@ -320,6 +365,7 @@ fn validate_calendar_args(name: &str, args: &Args<'_>) -> Result<(), String> {
             Ok(())
         }
         "respond_event" => {
+            only(args, name, &["event_id", "response", "comment"])?;
             args.required_str("event_id").map_err(err_msg)?;
             let resp = args.required_str("response").map_err(err_msg)?;
             cli::normalize_rsvp_response(&resp).map_err(format_error)?;
@@ -327,6 +373,7 @@ fn validate_calendar_args(name: &str, args: &Args<'_>) -> Result<(), String> {
             Ok(())
         }
         "delete_event" => {
+            only(args, name, &["event_id", "confirm"])?;
             args.required_str("event_id").map_err(err_msg)?;
             args.required_true("confirm").map_err(err_msg)?;
             Ok(())
@@ -337,8 +384,9 @@ fn validate_calendar_args(name: &str, args: &Args<'_>) -> Result<(), String> {
 
 fn validate_workspace_args(name: &str, args: &Args<'_>) -> Result<(), String> {
     match name {
-        "whoami" => Ok(()),
+        "whoami" => only(args, name, &[]),
         "list_todo_lists" => {
+            only(args, name, &["limit", "cursor", "refresh", "offline"])?;
             args.bounded_usize("limit", 50, 1, 200).map_err(err_msg)?;
             let cursor = args.optional_str("cursor").map_err(err_msg)?;
             let refresh = args
@@ -352,6 +400,11 @@ fn validate_workspace_args(name: &str, args: &Args<'_>) -> Result<(), String> {
             Ok(())
         }
         "list_tasks" => {
+            only(
+                args,
+                name,
+                &["list", "include_completed", "limit", "offline"],
+            )?;
             args.optional_str("list").map_err(err_msg)?;
             args.optional_bool("include_completed").map_err(err_msg)?;
             args.bounded_usize("limit", 50, 1, 200).map_err(err_msg)?;
@@ -359,6 +412,19 @@ fn validate_workspace_args(name: &str, args: &Args<'_>) -> Result<(), String> {
             Ok(())
         }
         "create_task" => {
+            only(
+                args,
+                name,
+                &[
+                    "title",
+                    "list",
+                    "notes",
+                    "body",
+                    "due",
+                    "due_date_iso",
+                    "importance",
+                ],
+            )?;
             args.required_str("title").map_err(err_msg)?;
             args.optional_str("list").map_err(err_msg)?;
             args.optional_str("notes").map_err(err_msg)?;
@@ -376,6 +442,7 @@ fn validate_workspace_args(name: &str, args: &Args<'_>) -> Result<(), String> {
             Ok(())
         }
         "complete_task" => {
+            only(args, name, &["task_id", "list", "completed"])?;
             args.required_str("task_id").map_err(err_msg)?;
             args.optional_str("list").map_err(err_msg)?;
             args.optional_bool("completed").map_err(err_msg)?;
@@ -403,6 +470,7 @@ fn validate_workspace_args(name: &str, args: &Args<'_>) -> Result<(), String> {
             Ok(())
         }
         "search_contacts" => {
+            only(args, name, &["query", "limit", "offline"])?;
             args.optional_str("query").map_err(err_msg)?;
             args.bounded_usize("limit", 25, 1, 200).map_err(err_msg)?;
             args.optional_bool("offline").map_err(err_msg)?;

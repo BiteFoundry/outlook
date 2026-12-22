@@ -22,8 +22,11 @@ async fn spawn_test_server(api_key: Option<String>) -> String {
 }
 
 async fn spawn_test_server_with(security: RouterSecurity) -> String {
-    let cfg = AppConfig::default();
-    let auth = AuthManager::new(cfg.clone()).unwrap();
+    let cfg = AppConfig {
+        share_m365_auth: false,
+        ..AppConfig::default()
+    };
+    let auth = AuthManager::empty_for_test(cfg.clone());
     let graph = GraphClient::new(cfg.clone(), auth)
         .unwrap()
         .with_my_user_id("me-123");
@@ -36,6 +39,22 @@ async fn spawn_test_server_with(security: RouterSecurity) -> String {
         axum::serve(listener, router).await.unwrap();
     });
     format!("http://{addr}")
+}
+
+#[tokio::test]
+async fn valid_bearer_distinguishes_missing_graph_login() {
+    let base = spawn_test_server(Some("secret-key".into())).await;
+    let response = reqwest::Client::new()
+        .get(format!("{base}/v1/mail/folders"))
+        .bearer_auth("secret-key")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        response.json::<Value>().await.unwrap()["error"]["code"],
+        "not_authenticated"
+    );
 }
 
 #[tokio::test]

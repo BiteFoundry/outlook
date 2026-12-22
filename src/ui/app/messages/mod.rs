@@ -15,6 +15,7 @@ impl AppState {
             }
             UiMsg::MailDraftProgress { .. }
             | UiMsg::MailDraftSaved { .. }
+            | UiMsg::MailSendFailed { .. }
             | UiMsg::MailSent { .. }
             | UiMsg::MailMoved { .. }
             | UiMsg::MailDeleteFailed { .. }

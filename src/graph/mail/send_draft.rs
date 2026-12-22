@@ -75,7 +75,8 @@ impl GraphClient {
                 "message": message,
                 "saveToSentItems": mail.save_to_sent_items,
             });
-            return self.post_json_empty("/me/sendMail", &payload).await;
+            self.post_mail_action("/me/sendMail", Some(payload)).await?;
+            return Ok(());
         }
 
         message["isDraft"] = serde_json::Value::Bool(true);
@@ -105,8 +106,7 @@ impl GraphClient {
             self.upload_draft_file_attachment(&draft_id_enc, &f).await?;
         }
 
-        self.post_empty(&format!("/me/messages/{draft_id_enc}/send"))
-            .await
+        self.send_saved_draft(&draft_id).await
     }
 
     /// Creates a new draft (`POST /me/messages`) or updates an existing draft (`PATCH /me/messages/{draft_id}`).

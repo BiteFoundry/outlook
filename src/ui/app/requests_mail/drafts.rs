@@ -47,11 +47,16 @@ impl AppState {
             );
             return false;
         }
-        if entry.draft_id.is_some() || !matches!(compose.mode, MailComposeMode::New) {
-            return self.start_draft_write(ui, compose, entry, true);
-        }
+        self.start_draft_write(ui, compose, entry, true)
+    }
 
-        let mut outgoing = Self::outgoing_draft(compose, &entry, true);
+    fn send_new_mail(
+        &self,
+        ui: &mut UiState,
+        compose: &MailComposeOverlay,
+        entry: &MailDraftEntry,
+    ) {
+        let mut outgoing = Self::outgoing_draft(compose, entry, true);
         outgoing.save_to_sent_items = true;
         let draft_key = compose.mode.draft_key();
         let compose_id = compose.compose_id.clone();
@@ -61,32 +66,26 @@ impl AppState {
         let graph = self.graph.clone();
         let tx = self.ui_tx.clone();
         tokio::spawn(async move {
-            let res = graph.send_mail(&outgoing).await;
-
-            if res.is_ok() {
-                let _ = tx.send(UiMsg::MailSent {
-                    draft_key,
+            if let Err(err) = graph.send_mail(&outgoing).await {
+                let _ = tx.send(UiMsg::MailSendFailed {
                     compose_id,
-                    draft_id: None,
+                    draft_key,
+                    unconfirmed: err.is::<crate::graph::client::MailActionUnconfirmed>(),
+                    error: err.to_string(),
                 });
+                return;
             }
-            let (error, toast) = match res {
-                Ok(()) => (None, ("Email sent".to_string(), ToastKind::Success)),
-                Err(err) => (
-                    Some(err.to_string()),
-                    (
-                        format!("Send failed (draft preserved): {err}"),
-                        ToastKind::Error,
-                    ),
-                ),
-            };
+            let _ = tx.send(UiMsg::MailSent {
+                draft_key,
+                compose_id,
+                draft_id: None,
+            });
             let _ = tx.send(UiMsg::TaskDone {
                 label: task_label,
-                error,
-                toast: Some(toast),
+                error: None,
+                toast: Some(("Email sent".to_string(), ToastKind::Success)),
             });
         });
-        true
     }
 
     pub fn stash_compose_draft(&mut self, compose: &MailComposeOverlay) -> anyhow::Result<()> {
@@ -272,6 +271,10 @@ impl AppState {
                 );
                 return false;
             }
+        }
+        if send && entry.draft_id.is_none() && !creating_thread {
+            self.send_new_mail(ui, compose, &entry);
+            return true;
         }
         let (fields, changed) = compute_draft_fields_and_changed(compose, &entry);
         let outgoing = Self::outgoing_draft(compose, &entry, changed.contains(&"body"));

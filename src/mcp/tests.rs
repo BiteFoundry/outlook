@@ -1468,3 +1468,60 @@ async fn list_messages_reads_a_fresh_fully_synced_folder_from_the_cache() {
     )
     .is_err());
 }
+
+#[test]
+fn every_tool_accepts_its_properties_and_rejects_unknown_keys() {
+    let catalog = tool_catalog();
+    assert_eq!(catalog.len(), 26);
+    for tool in catalog {
+        let name = tool["name"].as_str().unwrap();
+        let schema = &tool["inputSchema"];
+        let props = schema["properties"].as_object().unwrap();
+        let sample = |key: &str| match props[key]["type"].as_str().unwrap() {
+            "array" => json!(["a@example.com"]),
+            "integer" => json!(1),
+            "boolean" => json!(true),
+            _ => match key {
+                "importance" => json!("normal"),
+                "response" => json!("accept"),
+                "start" | "from" => json!("2026-01-01T10:00:00Z"),
+                "end" | "to" => json!("2026-01-01T11:00:00Z"),
+                "due" | "due_date_iso" => json!("2026-01-01"),
+                _ => json!("value"),
+            },
+        };
+        let mut base = match name {
+            "update_draft" | "update_event" => json!({"subject":"edit"}),
+            "update_task" => json!({"title":"edit"}),
+            "update_message" => json!({"is_read":true}),
+            _ => json!({}),
+        };
+        for key in schema["required"].as_array().into_iter().flatten() {
+            let key = key.as_str().unwrap();
+            base[key] = sample(key);
+        }
+        validate_tool_args(name, &base).unwrap_or_else(|e| panic!("{name}: {e}"));
+        for key in props.keys() {
+            let mut args = base.clone();
+            args[key] = sample(key);
+            validate_tool_args(name, &args).unwrap_or_else(|e| panic!("{name}.{key}: {e}"));
+        }
+        let mut bad = vec!["__unknown__"];
+        match name {
+            "reply_mail" => bad.push("reply_alls"),
+            "create_draft" => bad.push("save_to_sent_items"),
+            "create_task" => {
+                assert!(props.contains_key("body") && props.contains_key("due_date_iso"))
+            }
+            _ => {}
+        }
+        for key in bad {
+            let mut args = base.clone();
+            args[key] = json!(true);
+            assert_eq!(
+                validate_tool_args(name, &args).unwrap_err(),
+                format!("unsupported argument for {name}: {key}")
+            );
+        }
+    }
+}

@@ -24,6 +24,32 @@ impl AppState {
             } => {
                 self.handle_mail_draft_saved(ui, draft_key, compose_id, result, send, sent_draft_id)
             }
+            UiMsg::MailSendFailed {
+                draft_key,
+                compose_id,
+                unconfirmed,
+                error,
+            } => {
+                ui.tasks.finish("Send email", Some(error.clone()));
+                if unconfirmed {
+                    ui.toasts.warn("Outlook did not confirm send — check Sent Items before retrying (draft preserved)");
+                } else {
+                    if let Some(entry) = self
+                        .stored_compose_key(&draft_key, &compose_id)
+                        .and_then(|key| self.draft_store.mail.get_mut(&key))
+                    {
+                        entry.synced.send_pending = false;
+                        if let Err(err) = self.persist_draft_store() {
+                            ui.error(format!("Cannot record Outlook draft locally: {err:#}"));
+                        }
+                    }
+                    Self::show_draft_error(
+                        ui,
+                        &compose_id,
+                        format!("Send failed (draft preserved): {error}"),
+                    );
+                }
+            }
             UiMsg::MailSent {
                 draft_key,
                 compose_id,
